@@ -1,0 +1,42 @@
+# N-Queens in Rust (GPUI)
+
+A desktop app for placing N queens on an N×N board so that no two share a row, column, or diagonal. The UI is built with [GPUI](https://gpui.rs), Zed's GPU-accelerated UI framework.
+
+This is the GPUI edition of the N-Queens project. The solver library (`ga` and `min_conflicts`) comes from the command-line edition, `n_queens_problem_rust_cli`.
+
+## Status
+
+Early work in progress. The window currently solves a board with the min-conflicts baseline and draws it. You can change N (4 to 32) and solve again with the next seed. Planned: running the genetic algorithm with live progress, solver settings, and metrics.
+
+## Get started
+
+You need Git and Rust with Cargo. The repository selects stable Rust through `rust-toolchain.toml`. The first build downloads and compiles GPUI and its dependencies.
+
+```bash
+cargo run --release
+```
+
+On macOS, the Xcode Command Line Tools are enough. The `runtime_shaders` GPUI feature compiles the Metal shaders when the app starts, so you don't need the `metal` compiler from a full Xcode install. On Linux, GPUI needs the Wayland/X11, xkbcommon, and Vulkan development packages.
+
+## Library
+
+```rust
+use n_queens_problem_gpui::min_conflicts::{self, MinConflictsConfig};
+
+let result = min_conflicts::solve(MinConflictsConfig::new(8, 1_000, 42)).unwrap();
+println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().get_conflicts_sum());
+```
+
+`ga::build_genetic_algorithm()` builds the genetic algorithm. `start_run()` and `step_run()` let a caller drive it one epoch at a time, which the GUI can use for live progress.
+
+## Development
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
+cargo test --all-features
+```
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,29 @@
+[package]
+name = "n_queens_problem_gpui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rand = "0.10"
+log = "0.4"
+rayon = "1.12"
+serde_json = "1.0"
+# `runtime_shaders` compiles the Metal shaders at startup on macOS, so building
+# needs only the Command Line Tools instead of a full Xcode install.
+gpui = { version = "0.2.2" }
+
+[features]
+default = []
+bench-internals = []
+
+[dev-dependencies]
+criterion = "0.8"
+proptest = "1.11"
+
+[[bin]]
+name = "n_queens_problem_gpui"
+path = "src/main.rs"
+
+[[bench]]
+name = "ga"
+harness = false
