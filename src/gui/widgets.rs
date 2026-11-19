@@ -4,52 +4,84 @@ use std::{fmt::Display, time::Duration};
 
 use gpui::{Div, ElementId, Rgba, SharedString, Stateful, div, prelude::*, px, rgb};
 
-use super::theme;
+use super::theme::Theme;
 
 /// A button. A disabled one is dimmed and ignores the pointer; give it no click handler.
 pub fn button(
+    theme: &'static Theme,
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
+    styled_button(theme, id, text, enabled, false)
+}
+
+/// An enabled button, highlighted when `accent` is set: the selected option of a
+/// group, or the main action.
+pub fn accent_button(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    accent: bool,
+) -> Stateful<Div> {
+    styled_button(theme, id, text, true, accent)
+}
+
+// gpui allows one hover and one active style per element, so each is set exactly once.
+fn styled_button(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    enabled: bool,
+    accent: bool,
+) -> Stateful<Div> {
+    let (background, hover, active) = if accent {
+        (theme.accent, theme.accent_hover, theme.accent)
+    } else {
+        (theme.button, theme.button_hover, theme.button_active)
+    };
     let button = div()
         .id(id)
         .px_3()
         .py_1()
         .rounded_md()
-        .bg(rgb(theme::BUTTON))
+        .bg(rgb(background))
+        .when(accent, |button| button.text_color(rgb(theme.on_accent)))
         .child(text.into());
     if enabled {
         button
-            .hover(|style| style.bg(rgb(theme::BUTTON_HOVER)))
-            .active(|style| style.bg(rgb(theme::BUTTON_ACTIVE)))
+            .hover(move |style| style.bg(rgb(hover)))
+            .active(move |style| style.bg(rgb(active)))
             .cursor_pointer()
     } else {
-        button.text_color(rgb(theme::DISABLED_TEXT))
+        button.text_color(rgb(theme.disabled_text))
     }
 }
 
-/// Highlights a button as the selected option or the main action.
-pub fn accent(button: Stateful<Div>) -> Stateful<Div> {
-    button
-        .bg(rgb(theme::ACCENT))
-        .hover(|style| style.bg(rgb(theme::ACCENT_HOVER)))
-}
-
 /// A small `−` / `+` button for a stepper.
-pub fn step_button(id: impl Into<ElementId>, text: &'static str, enabled: bool) -> Stateful<Div> {
-    button(id, text, enabled).px_2().py_0()
+pub fn step_button(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    text: &'static str,
+    enabled: bool,
+) -> Stateful<Div> {
+    button(theme, id, text, enabled).px_2().py_0()
 }
 
-pub fn label(text: &'static str) -> Div {
+pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
     div()
         .text_sm()
-        .text_color(rgb(theme::MUTED_TEXT))
-        .child(text)
+        .text_color(rgb(theme.muted_text))
+        .child(text.into())
 }
 
 /// A named value in the stats row.
-pub fn stat(name: &'static str, value: impl Into<SharedString>, color: Option<Rgba>) -> Div {
+pub fn stat(
+    theme: &Theme,
+    name: &'static str,
+    value: impl Into<SharedString>,
+    color: Option<Rgba>,
+) -> Div {
     div()
         .w(px(112.0))
         .flex()
@@ -58,16 +90,16 @@ pub fn stat(name: &'static str, value: impl Into<SharedString>, color: Option<Rg
         .px_2()
         .py_1()
         .rounded_md()
-        .bg(rgb(theme::PANEL))
+        .bg(rgb(theme.panel))
         .child(
             div()
                 .text_xs()
-                .text_color(rgb(theme::MUTED_TEXT))
+                .text_color(rgb(theme.muted_text))
                 .child(name),
         )
         .child(
             div()
-                .text_color(color.unwrap_or_else(|| rgb(theme::TEXT)))
+                .text_color(color.unwrap_or_else(|| rgb(theme.text)))
                 .child(value.into()),
         )
 }

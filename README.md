@@ -6,7 +6,7 @@ This is the GPUI edition of the N-Queens project. The solver library (`ga` and `
 
 ## Status
 
-Early work in progress. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 32, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
+Early work in progress. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 100, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
 
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
 - **Speed** limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
@@ -15,7 +15,21 @@ Early work in progress. Pick the genetic algorithm or the min-conflicts baseline
 
 - The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Hover over a chart to read any epoch's values.
 
-Changing the solver, size, seed, or a setting clears the board until you run again.
+Changing the solver, size, seed, or a setting clears the board until you run again. The window follows the system's light or dark appearance.
+
+### Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| Space | Run, pause, or resume |
+| → | Step one epoch or pass |
+| Esc | Stop |
+| R | Reset the board |
+| ↑ / ↓ (or = / −) | Larger or smaller board |
+| N | New seed |
+| G / M | Genetic algorithm / min-conflicts |
+| 1–4 | Speed: 10/s, 100/s, 1k/s, max |
+| ⌘Q | Quit |
 
 ## Get started
 

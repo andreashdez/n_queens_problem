@@ -7,7 +7,7 @@
 use gpui::{Bounds, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
 use n_queens_problem_gpui::run::Sample;
 
-use super::theme;
+use super::theme::Theme;
 
 /// About one bucket per horizontal pixel of the chart.
 pub const BUCKETS: usize = 320;
@@ -37,10 +37,11 @@ pub struct ChartData {
     pub y_max: f32,
     /// The sample under the pointer, marked with a crosshair.
     pub hovered: Option<Sample>,
+    pub theme: &'static Theme,
 }
 
 impl ChartData {
-    pub fn new(samples: &[Sample], hovered: Option<Sample>) -> Self {
+    pub fn new(samples: &[Sample], hovered: Option<Sample>, theme: &'static Theme) -> Self {
         let y_max = samples
             .iter()
             .map(|sample| sample.average_conflicts.max(as_f32(sample.best_conflicts)))
@@ -50,6 +51,7 @@ impl ChartData {
             last_iteration: samples.last().map_or(0, |sample| sample.iteration),
             y_max: nice_ceiling(y_max),
             hovered,
+            theme,
         }
     }
 
@@ -126,12 +128,12 @@ pub fn sample_at(samples: &[Sample], fraction: f32) -> Option<Sample> {
 }
 
 pub fn paint_conflicts(bounds: Bounds<Pixels>, data: &ChartData, window: &mut Window) {
-    paint_grid(bounds, window);
+    paint_grid(bounds, data.theme, window);
     for bucket in data.buckets.iter().filter(|bucket| bucket.restarted) {
         paint_vertical(
             bounds,
             data.x(bucket.iteration),
-            theme::CHART_RESTART,
+            data.theme.chart_restart,
             window,
         );
     }
@@ -141,7 +143,8 @@ pub fn paint_conflicts(bounds: Bounds<Pixels>, data: &ChartData, window: &mut Wi
         data.buckets
             .iter()
             .map(|bucket| (data.x(bucket.iteration), y(bucket.average))),
-        theme::SERIES_AVERAGE,
+        data.theme.series_average,
+        data.theme.panel,
         window,
     );
     paint_line(
@@ -149,29 +152,32 @@ pub fn paint_conflicts(bounds: Bounds<Pixels>, data: &ChartData, window: &mut Wi
         data.buckets
             .iter()
             .map(|bucket| (data.x(bucket.iteration), y(bucket.best))),
-        theme::SERIES_BEST,
+        data.theme.series_best,
+        data.theme.panel,
         window,
     );
     if let Some(sample) = data.hovered {
         let x = data.x(sample.iteration);
-        paint_vertical(bounds, x, theme::CHART_CROSSHAIR, window);
+        paint_vertical(bounds, x, data.theme.chart_crosshair, window);
         paint_dot(
             bounds,
             (x, y(sample.average_conflicts)),
-            theme::SERIES_AVERAGE,
+            data.theme.series_average,
+            data.theme.panel,
             window,
         );
         paint_dot(
             bounds,
             (x, y(as_f32(sample.best_conflicts))),
-            theme::SERIES_BEST,
+            data.theme.series_best,
+            data.theme.panel,
             window,
         );
     }
 }
 
 pub fn paint_diversity(bounds: Bounds<Pixels>, data: &ChartData, window: &mut Window) {
-    paint_grid(bounds, window);
+    paint_grid(bounds, data.theme, window);
     paint_line(
         bounds,
         data.buckets.iter().filter_map(|bucket| {
@@ -179,26 +185,33 @@ pub fn paint_diversity(bounds: Bounds<Pixels>, data: &ChartData, window: &mut Wi
                 .diversity
                 .map(|diversity| (data.x(bucket.iteration), diversity))
         }),
-        theme::SERIES_DIVERSITY,
+        data.theme.series_diversity,
+        data.theme.panel,
         window,
     );
     if let Some(sample) = data.hovered {
         let x = data.x(sample.iteration);
-        paint_vertical(bounds, x, theme::CHART_CROSSHAIR, window);
+        paint_vertical(bounds, x, data.theme.chart_crosshair, window);
         if let Some(diversity) = sample.diversity {
-            paint_dot(bounds, (x, diversity), theme::SERIES_DIVERSITY, window);
+            paint_dot(
+                bounds,
+                (x, diversity),
+                data.theme.series_diversity,
+                data.theme.panel,
+                window,
+            );
         }
     }
 }
 
 /// Hairlines at the bottom, middle, and top of the plot.
-fn paint_grid(bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint_grid(bounds: Bounds<Pixels>, theme: &Theme, window: &mut Window) {
     for fraction in [0.0, 0.5, 1.0] {
         let y = to_pixel(bounds, (0.0, fraction)).y;
         let top = (y - px(0.5)).min(bounds.bottom() - px(1.0));
         window.paint_quad(fill(
             Bounds::new(point(bounds.left(), top), size(bounds.size.width, px(1.0))),
-            rgb(theme::CHART_GRID),
+            rgb(theme.chart_grid),
         ));
     }
 }
@@ -215,12 +228,13 @@ fn paint_line(
     bounds: Bounds<Pixels>,
     points: impl Iterator<Item = (f32, f32)>,
     color: u32,
+    ring: u32,
     window: &mut Window,
 ) {
     let points: Vec<_> = points.map(|value| to_pixel(bounds, value)).collect();
     match points.as_slice() {
         [] => {}
-        [only] => paint_dot_at(*only, color, window),
+        [only] => paint_dot_at(*only, color, ring, window),
         [first, rest @ ..] => {
             let mut builder = PathBuilder::stroke(px(LINE_WIDTH));
             builder.move_to(*first);
@@ -234,13 +248,19 @@ fn paint_line(
     }
 }
 
-fn paint_dot(bounds: Bounds<Pixels>, value: (f32, f32), color: u32, window: &mut Window) {
-    paint_dot_at(to_pixel(bounds, value), color, window);
+fn paint_dot(
+    bounds: Bounds<Pixels>,
+    value: (f32, f32),
+    color: u32,
+    ring: u32,
+    window: &mut Window,
+) {
+    paint_dot_at(to_pixel(bounds, value), color, ring, window);
 }
 
 /// A dot with a ring in the panel color, so it stays legible where it crosses a line.
-fn paint_dot_at(center: Point<Pixels>, color: u32, window: &mut Window) {
-    for (radius, color) in [(DOT_RADIUS + DOT_RING, theme::PANEL), (DOT_RADIUS, color)] {
+fn paint_dot_at(center: Point<Pixels>, color: u32, ring: u32, window: &mut Window) {
+    for (radius, color) in [(DOT_RADIUS + DOT_RING, ring), (DOT_RADIUS, color)] {
         let radius = px(radius);
         window.paint_quad(
             fill(
@@ -362,7 +382,11 @@ mod tests {
 
     #[test]
     fn y_axis_covers_every_value() {
-        let data = ChartData::new(&[sample(0, 3, 37.0), sample(1, 1, 12.0)], None);
+        let data = ChartData::new(
+            &[sample(0, 3, 37.0), sample(1, 1, 12.0)],
+            None,
+            &Theme::DARK,
+        );
         assert!((data.y_max - 40.0).abs() < 1e-4);
         assert_eq!(data.last_iteration, 1);
     }

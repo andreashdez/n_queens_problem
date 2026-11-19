@@ -1,34 +1,120 @@
-//! Window colors, as `0xRRGGBB`.
+//! Window colors for the dark and light system appearances, as `0xRRGGBB`.
 
-pub const BACKGROUND: u32 = 0x1e_21_27;
-pub const PANEL: u32 = 0x27_2b_33;
-pub const TEXT: u32 = 0xe6_e6_e6;
-pub const MUTED_TEXT: u32 = 0x9a_a0_ab;
-pub const DISABLED_TEXT: u32 = 0x5c_62_6d;
-pub const BUTTON: u32 = 0x3a_3f_4b;
-pub const BUTTON_HOVER: u32 = 0x4b_52_61;
-pub const BUTTON_ACTIVE: u32 = 0x2c_30_39;
-pub const ACCENT: u32 = 0x2f_6f_d0;
-pub const ACCENT_HOVER: u32 = 0x3a_7d_e0;
-/// Values that differ from their defaults.
-pub const CHANGED_TEXT: u32 = 0x8c_bc_ff;
-pub const RUNNING: u32 = 0x6c_a8_ff;
-pub const SOLVED: u32 = 0x5f_c9_7a;
-pub const WARNING: u32 = 0xe0_b0_4f;
-pub const ERROR: u32 = 0xff_6b_6b;
+use gpui::WindowAppearance;
 
-pub const LIGHT_SQUARE: u32 = 0xf0_d9_b5;
-pub const DARK_SQUARE: u32 = 0xb5_88_63;
-pub const BOARD_BORDER: u32 = 0x3d_2b_1f;
-pub const QUEEN: u32 = 0x1a_1a_1a;
-pub const ATTACKED_QUEEN: u32 = 0xc0_1c_28;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Theme {
+    pub background: u32,
+    pub panel: u32,
+    pub text: u32,
+    pub muted_text: u32,
+    pub disabled_text: u32,
+    pub button: u32,
+    pub button_hover: u32,
+    pub button_active: u32,
+    pub accent: u32,
+    pub accent_hover: u32,
+    /// Text on an accent background.
+    pub on_accent: u32,
+    /// Values that differ from their defaults.
+    pub changed_text: u32,
 
-// Chart series, validated as a pair against PANEL with the dataviz palette checker:
-// CVD ΔE 26.8, normal-vision ΔE 31.8, both at least 3:1 contrast.
-pub const SERIES_BEST: u32 = 0x39_87_e5;
-pub const SERIES_AVERAGE: u32 = 0xd9_59_26;
-/// Diversity has its own chart, so its hue only needs to differ from the conflicts series.
-pub const SERIES_DIVERSITY: u32 = 0x19_9e_70;
-pub const CHART_GRID: u32 = 0x34_39_43;
-pub const CHART_RESTART: u32 = 0x55_5b_67;
-pub const CHART_CROSSHAIR: u32 = 0x9a_a0_ab;
+    pub running: u32,
+    pub solved: u32,
+    pub warning: u32,
+    pub error: u32,
+
+    pub light_square: u32,
+    pub dark_square: u32,
+    pub board_border: u32,
+    pub queen: u32,
+    pub attacked_queen: u32,
+
+    /// Best conflicts. With `series_average`, validated as a pair against `panel` with
+    /// the dataviz palette checker for color-vision deficiency, normal-vision
+    /// separation, and at least 3:1 contrast.
+    pub series_best: u32,
+    pub series_average: u32,
+    /// Diversity has its own chart, so its hue only needs to differ from the conflicts series.
+    pub series_diversity: u32,
+    pub chart_grid: u32,
+    pub chart_restart: u32,
+    pub chart_crosshair: u32,
+}
+
+impl Theme {
+    pub const DARK: Self = Self {
+        background: 0x1e_21_27,
+        panel: 0x27_2b_33,
+        text: 0xe6_e6_e6,
+        muted_text: 0x9a_a0_ab,
+        disabled_text: 0x5c_62_6d,
+        button: 0x3a_3f_4b,
+        button_hover: 0x4b_52_61,
+        button_active: 0x2c_30_39,
+        accent: 0x2f_6f_d0,
+        accent_hover: 0x3a_7d_e0,
+        on_accent: 0xff_ff_ff,
+        changed_text: 0x8c_bc_ff,
+
+        running: 0x6c_a8_ff,
+        solved: 0x5f_c9_7a,
+        warning: 0xe0_b0_4f,
+        error: 0xff_6b_6b,
+
+        light_square: 0xf0_d9_b5,
+        dark_square: 0xb5_88_63,
+        board_border: 0x3d_2b_1f,
+        queen: 0x1a_1a_1a,
+        attacked_queen: 0xc0_1c_28,
+
+        // CVD ΔE 26.8, normal-vision ΔE 31.8 against the panel.
+        series_best: 0x39_87_e5,
+        series_average: 0xd9_59_26,
+        series_diversity: 0x19_9e_70,
+        chart_grid: 0x34_39_43,
+        chart_restart: 0x55_5b_67,
+        chart_crosshair: 0x9a_a0_ab,
+    };
+
+    pub const LIGHT: Self = Self {
+        background: 0xee_ef_f2,
+        panel: 0xff_ff_ff,
+        text: 0x1f_23_28,
+        muted_text: 0x5c_62_6d,
+        disabled_text: 0xa8_ad_b5,
+        button: 0xe2_e5_ea,
+        button_hover: 0xd4_d8_df,
+        button_active: 0xc6_cb_d3,
+        accent: 0x2a_78_d6,
+        accent_hover: 0x25_6a_bf,
+        on_accent: 0xff_ff_ff,
+        changed_text: 0x1c_5c_ab,
+
+        running: 0x25_6a_bf,
+        solved: 0x1a_7f_37,
+        warning: 0x9a_67_00,
+        error: 0xc0_1c_28,
+
+        light_square: 0xf0_d9_b5,
+        dark_square: 0xb5_88_63,
+        board_border: 0x8a_6a_4f,
+        queen: 0x1a_1a_1a,
+        attacked_queen: 0xc0_1c_28,
+
+        // CVD ΔE 24.7, normal-vision ΔE 33.6 against the panel.
+        series_best: 0x2a_78_d6,
+        series_average: 0xeb_68_34,
+        series_diversity: 0x00_83_00,
+        chart_grid: 0xe6_e8_ec,
+        chart_restart: 0xc3_c7_ce,
+        chart_crosshair: 0x5c_62_6d,
+    };
+
+    pub const fn for_appearance(appearance: WindowAppearance) -> &'static Self {
+        match appearance {
+            WindowAppearance::Light | WindowAppearance::VibrantLight => &Self::LIGHT,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => &Self::DARK,
+        }
+    }
+}

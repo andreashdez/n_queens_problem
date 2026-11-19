@@ -11,8 +11,8 @@ use std::{
 };
 
 use gpui::{
-    AsyncApp, Bounds, Context, Hsla, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Task,
-    WeakEntity, Window, canvas, div, prelude::*, px, rgb,
+    AsyncApp, Bounds, Context, FocusHandle, KeyBinding, MouseButton, MouseMoveEvent, Pixels, Point,
+    Rgba, SharedString, Task, WeakEntity, Window, canvas, div, prelude::*, px, rgb,
 };
 use n_queens_problem_gpui::{
     Solver,
@@ -21,14 +21,15 @@ use n_queens_problem_gpui::{
 };
 
 use super::{
+    board::BoardView,
     chart::{self, ChartData},
     settings::{Direction, Setting},
-    theme,
-    widgets::{accent, button, format_elapsed, group_digits, label, stat, step_button},
+    theme::Theme,
+    widgets::{accent_button, button, format_elapsed, group_digits, label, stat, step_button},
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
-const MAX_BOARD_SIZE: u16 = 32;
+const MAX_BOARD_SIZE: u16 = 100;
 const DEFAULT_BOARD_SIZE: u16 = 8;
 const DEFAULT_SEED: u64 = 42;
 const BOARD_PIXELS: f32 = 560.0;
@@ -38,6 +39,66 @@ const CHART_PANEL_WIDTH: f32 = 340.0;
 const AXIS_LABEL_WIDTH: f32 = 36.0;
 /// How often a speed-limited run checks whether it may take more steps.
 const PACE_TICK: Duration = Duration::from_millis(16);
+
+/// The window's keyboard actions.
+mod actions {
+    #![allow(
+        clippy::derive_partial_eq_without_eq,
+        reason = "gpui's actions! macro derives only PartialEq."
+    )]
+
+    gpui::actions!(
+        n_queens,
+        [
+            /// Run, pause, or resume.
+            ToggleRun,
+            StepOnce,
+            StopRun,
+            ResetBoard,
+            SmallerBoard,
+            LargerBoard,
+            NewSeed,
+            SelectGa,
+            SelectMinConflicts,
+            SpeedSlow,
+            SpeedMedium,
+            SpeedFast,
+            SpeedMax,
+        ]
+    );
+}
+
+use actions::{
+    LargerBoard, NewSeed, ResetBoard, SelectGa, SelectMinConflicts, SmallerBoard, SpeedFast,
+    SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ToggleRun,
+};
+
+const KEY_CONTEXT: &str = "NQueens";
+
+/// The window's keyboard shortcuts. They are listed for the user in [`SHORTCUT_HINT`].
+pub fn key_bindings() -> Vec<KeyBinding> {
+    let context = Some(KEY_CONTEXT);
+    vec![
+        KeyBinding::new("space", ToggleRun, context),
+        KeyBinding::new("right", StepOnce, context),
+        KeyBinding::new("escape", StopRun, context),
+        KeyBinding::new("r", ResetBoard, context),
+        KeyBinding::new("down", SmallerBoard, context),
+        KeyBinding::new("-", SmallerBoard, context),
+        KeyBinding::new("up", LargerBoard, context),
+        KeyBinding::new("=", LargerBoard, context),
+        KeyBinding::new("n", NewSeed, context),
+        KeyBinding::new("g", SelectGa, context),
+        KeyBinding::new("m", SelectMinConflicts, context),
+        KeyBinding::new("1", SpeedSlow, context),
+        KeyBinding::new("2", SpeedMedium, context),
+        KeyBinding::new("3", SpeedFast, context),
+        KeyBinding::new("4", SpeedMax, context),
+    ]
+}
+
+const SHORTCUT_HINT: &str =
+    "Space run/pause · → step · Esc stop · R reset · ↑↓ size · N new seed · G/M solver · 1–4 speed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Speed {
@@ -113,10 +174,22 @@ pub struct NQueensApp {
     chart_hover: Option<f32>,
     /// Where the conflicts plot was last painted, to map the pointer to an iteration.
     plot_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Keeps keyboard focus in the window, so shortcuts reach it.
+    focus_handle: FocusHandle,
 }
 
 impl NQueensApp {
-    pub fn new() -> Self {
+    /// The app as the root of `window`: focused for shortcuts, and redrawn when the
+    /// system switches between light and dark.
+    pub fn new_in_window(window: &mut Window, cx: &Context<Self>) -> Self {
+        let app = Self::new(cx);
+        app.focus_handle.focus(window);
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+        app
+    }
+
+    fn new(cx: &Context<Self>) -> Self {
         Self {
             config: RunConfig::new(Solver::Ga, DEFAULT_BOARD_SIZE, DEFAULT_SEED),
             speed: Speed::Max,
@@ -127,6 +200,16 @@ impl NQueensApp {
             history: Vec::new(),
             chart_hover: None,
             plot_bounds: Rc::default(),
+            focus_handle: cx.focus_handle(),
+        }
+    }
+
+    /// Run when idle, resume when paused, pause when playing.
+    fn toggle_run(&mut self, cx: &mut Context<Self>) {
+        if self.is_playing() {
+            self.pause(cx);
+        } else {
+            self.run(cx);
         }
     }
 
@@ -319,74 +402,56 @@ impl NQueensApp {
     }
 
     /// The run's state as a label and its color.
-    fn status(&self) -> (&'static str, Rgba) {
+    fn status(&self, theme: &Theme) -> (&'static str, Rgba) {
         if self.error.is_some() {
-            return ("Error", rgb(theme::ERROR));
+            return ("Error", rgb(theme.error));
         }
         match self.request {
-            Some(Request::Stop) => return ("Stopping", rgb(theme::WARNING)),
-            Some(Request::Pause) => return ("Pausing", rgb(theme::RUNNING)),
+            Some(Request::Stop) => return ("Stopping", rgb(theme.warning)),
+            Some(Request::Pause) => return ("Pausing", rgb(theme.running)),
             None => {}
         }
         if self.is_paused() {
-            return ("Paused", rgb(theme::TEXT));
+            return ("Paused", rgb(theme.text));
         }
         match self.progress.as_ref().map(|progress| progress.stop_reason) {
-            None if self.is_idle() => ("Ready", rgb(theme::MUTED_TEXT)),
-            None => ("Starting", rgb(theme::RUNNING)),
-            Some(None) => ("Running", rgb(theme::RUNNING)),
-            Some(Some(StopReason::Solved)) => ("Solved", rgb(theme::SOLVED)),
-            Some(Some(StopReason::EpochLimit)) => ("Limit reached", rgb(theme::WARNING)),
-            Some(Some(StopReason::Cancelled)) => ("Stopped", rgb(theme::WARNING)),
-            Some(Some(StopReason::Unsolvable)) => ("No solution", rgb(theme::ERROR)),
+            None if self.is_idle() => ("Ready", rgb(theme.muted_text)),
+            None => ("Starting", rgb(theme.running)),
+            Some(None) => ("Running", rgb(theme.running)),
+            Some(Some(StopReason::Solved)) => ("Solved", rgb(theme.solved)),
+            Some(Some(StopReason::EpochLimit)) => ("Limit reached", rgb(theme.warning)),
+            Some(Some(StopReason::Cancelled)) => ("Stopped", rgb(theme.warning)),
+            Some(Some(StopReason::Unsolvable)) => ("No solution", rgb(theme.error)),
         }
     }
 
-    fn render_board(&self) -> impl IntoElement {
-        let size = usize::from(self.config.size);
-        let cell = BOARD_PIXELS / f32::from(self.config.size);
+    fn render_board(&self, theme: &'static Theme) -> impl IntoElement {
         let (positions, conflicts) = self.progress.as_ref().map_or_default(|progress| {
             (
-                progress.board.get_positions(),
-                progress.board.get_conflicts(),
+                progress.board.get_positions().to_vec(),
+                progress.board.get_conflicts().to_vec(),
             )
         });
-
+        let board = BoardView {
+            size: self.config.size,
+            positions,
+            conflicts,
+            theme,
+        };
         div()
-            .flex()
-            .flex_col()
             .border_2()
-            .border_color(rgb(theme::BOARD_BORDER))
-            .children((0..size).map(|row| {
-                div().flex().children((0..size).map(move |column| {
-                    let square: Hsla = if (row + column) % 2 == 0 {
-                        rgb(theme::LIGHT_SQUARE).into()
-                    } else {
-                        rgb(theme::DARK_SQUARE).into()
-                    };
-                    let has_queen = positions.get(column).map(|&y| usize::from(y)) == Some(row);
-                    let attacked = conflicts.get(column).copied().unwrap_or(0) > 0;
-                    let queen_color = if attacked {
-                        rgb(theme::ATTACKED_QUEEN)
-                    } else {
-                        rgb(theme::QUEEN)
-                    };
-
-                    div()
-                        .size(px(cell))
-                        .bg(square)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(cell * 0.7))
-                        .text_color(queen_color)
-                        .when(has_queen, |square| square.child("♛"))
-                }))
-            }))
+            .border_color(rgb(theme.board_border))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, (), window, cx| board.paint(bounds, window, cx),
+                )
+                .size(px(BOARD_PIXELS)),
+            )
     }
 
-    fn render_stats(&self) -> impl IntoElement {
-        let (status, status_color) = self.status();
+    fn render_stats(&self, theme: &'static Theme) -> impl IntoElement {
+        let (status, status_color) = self.status(theme);
         let iteration_label = match self.config.solver {
             Solver::Ga => "Epoch",
             Solver::MinConflicts => "Pass",
@@ -404,8 +469,9 @@ impl NQueensApp {
                 div()
                     .flex()
                     .gap_2()
-                    .child(stat("Status", status, Some(status_color)))
+                    .child(stat(theme, "Status", status, Some(status_color)))
                     .child(stat(
+                        theme,
                         iteration_label,
                         show(|progress| {
                             format!(
@@ -417,32 +483,39 @@ impl NQueensApp {
                         None,
                     ))
                     .child(stat(
+                        theme,
                         "Conflicts",
                         show(|progress| group_digits(progress.board.get_conflicts_sum())),
                         None,
                     ))
                     .child(stat(
+                        theme,
                         "Restarts",
                         show(|progress| group_digits(progress.restarts)),
                         None,
                     ))
                     .child(stat(
+                        theme,
                         "Solver time",
                         show(|progress| format_elapsed(progress.elapsed)),
                         None,
                     )),
             )
             .when_some(self.error.clone(), |stats, error| {
-                stats.child(div().text_sm().text_color(rgb(theme::ERROR)).child(error))
+                stats.child(div().text_sm().text_color(rgb(theme.error)).child(error))
             })
     }
 
-    fn render_controls(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn render_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let size = self.config.size;
         let solver_buttons = Solver::ALL.map(|solver| {
-            button(solver.name(), solver_label(solver), true)
-                .when(solver == self.config.solver, accent)
-                .on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
+            accent_button(
+                theme,
+                solver.name(),
+                solver_label(solver),
+                solver == self.config.solver,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
         });
 
         div()
@@ -456,9 +529,9 @@ impl NQueensApp {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(label("Board"))
+                    .child(label(theme, "Board"))
                     .child(
-                        button("smaller", "−", size > MIN_BOARD_SIZE).when(
+                        button(theme, "smaller", "−", size > MIN_BOARD_SIZE).when(
                             size > MIN_BOARD_SIZE,
                             |button| {
                                 button.on_click(cx.listener(|this, _, _, cx| this.resize(-1, cx)))
@@ -473,7 +546,7 @@ impl NQueensApp {
                             .child(format!("{size}×{size}")),
                     )
                     .child(
-                        button("larger", "+", size < MAX_BOARD_SIZE).when(
+                        button(theme, "larger", "+", size < MAX_BOARD_SIZE).when(
                             size < MAX_BOARD_SIZE,
                             |button| {
                                 button.on_click(cx.listener(|this, _, _, cx| this.resize(1, cx)))
@@ -481,7 +554,7 @@ impl NQueensApp {
                         ),
                     )
                     .child(div().w(px(16.0)))
-                    .child(label("Seed"))
+                    .child(label(theme, "Seed"))
                     .child(
                         div()
                             .w(px(96.0))
@@ -490,37 +563,36 @@ impl NQueensApp {
                             .child(self.config.seed.to_string()),
                     )
                     .child(
-                        button("new-seed", "New seed", true)
+                        button(theme, "new-seed", "New seed", true)
                             .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
                     ),
             )
-            .child(self.render_run_row(cx))
+            .child(self.render_run_row(theme, cx))
     }
 
     /// Run, Step, Stop, and Reset, and the speed limit.
-    fn render_run_row(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn render_run_row(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let main_button = match self.phase {
-            Phase::Idle => accent(button("run", "▶ Run", true))
+            Phase::Idle => accent_button(theme, "run", "▶ Run", true)
                 .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
-            Phase::Paused(_) => accent(button("run", "▶ Resume", true))
+            Phase::Paused(_) => accent_button(theme, "run", "▶ Resume", true)
                 .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
             Phase::Driving {
                 mode: Drive::Play, ..
-            } => button("pause", "⏸ Pause", self.request.is_none())
+            } => button(theme, "pause", "⏸ Pause", self.request.is_none())
                 .when(self.request.is_none(), |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.pause(cx)))
                 }),
             Phase::Driving {
                 mode: Drive::Step, ..
-            } => button("run", "▶ Run", false),
+            } => button(theme, "run", "▶ Run", false),
         };
         let idle_or_paused = !matches!(self.phase, Phase::Driving { .. });
         let can_stop_run = !self.is_idle() && self.request != Some(Request::Stop);
         let reset_enabled = self.can_reset();
 
         let speed_buttons = Speed::ALL.map(|speed| {
-            button(speed.label(), speed.label(), true)
-                .when(speed == self.speed, accent)
+            accent_button(theme, speed.label(), speed.label(), speed == self.speed)
                 .on_click(cx.listener(move |this, _, _, cx| this.select_speed(speed, cx)))
         });
 
@@ -530,22 +602,22 @@ impl NQueensApp {
             .gap_2()
             .child(main_button)
             .child(
-                button("step", "Step", idle_or_paused).when(idle_or_paused, |button| {
+                button(theme, "step", "Step", idle_or_paused).when(idle_or_paused, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
                 }),
             )
             .child(
-                button("stop", "■ Stop", can_stop_run).when(can_stop_run, |button| {
+                button(theme, "stop", "■ Stop", can_stop_run).when(can_stop_run, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 }),
             )
             .child(
-                button("reset", "Reset", reset_enabled).when(reset_enabled, |button| {
+                button(theme, "reset", "Reset", reset_enabled).when(reset_enabled, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))
                 }),
             )
             .child(div().w(px(16.0)))
-            .child(label("Speed"))
+            .child(label(theme, "Speed"))
             .children(speed_buttons)
     }
 
@@ -590,12 +662,12 @@ impl NQueensApp {
         parts.join(" · ")
     }
 
-    fn render_charts(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn render_charts(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let hovered = self
             .chart_hover
             .and_then(|fraction| chart::sample_at(&self.history, fraction));
         let readout = self.chart_readout(hovered);
-        let data = Rc::new(ChartData::new(&self.history, hovered));
+        let data = Rc::new(ChartData::new(&self.history, hovered, theme));
         let (iteration_label, average_label) = series_labels(self.config.solver);
         let has_diversity = self.config.solver == Solver::Ga;
 
@@ -626,12 +698,12 @@ impl NQueensApp {
             .gap_2()
             .p_4()
             .rounded_lg()
-            .bg(rgb(theme::PANEL))
-            .child(chart_header(average_label))
+            .bg(rgb(theme.panel))
+            .child(chart_header(theme, average_label))
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(theme::MUTED_TEXT))
+                    .text_color(rgb(theme.muted_text))
                     .child(readout),
             )
             .child(
@@ -649,6 +721,7 @@ impl NQueensApp {
                         }
                     }))
                     .child(plot_row(
+                        theme,
                         group_digits(format!("{:.0}", data.y_max)),
                         "0",
                         conflicts_plot,
@@ -659,7 +732,7 @@ impl NQueensApp {
                             .justify_between()
                             .pl(px(AXIS_LABEL_WIDTH + 4.0))
                             .text_xs()
-                            .text_color(rgb(theme::MUTED_TEXT))
+                            .text_color(rgb(theme.muted_text))
                             .child("0")
                             .child(format!(
                                 "{iteration_label} {}",
@@ -673,18 +746,19 @@ impl NQueensApp {
                                     .pt_1()
                                     .flex()
                                     .justify_between()
-                                    .child(label("Diversity"))
+                                    .child(label(theme, "Diversity"))
                                     .child(legend_entry(
-                                        theme::SERIES_DIVERSITY,
+                                        theme,
+                                        theme.series_diversity,
                                         "Distinct boards",
                                     )),
                             )
-                            .child(plot_row("100 %".to_owned(), "0 %", plot))
+                            .child(plot_row(theme, "100 %".to_owned(), "0 %", plot))
                     }),
             )
     }
 
-    fn render_settings(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn render_settings(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let config = &self.config;
         let can_restore = !self.has_default_settings();
         let rows = Setting::visible(config).map(|setting| {
@@ -692,23 +766,25 @@ impl NQueensApp {
             let can_lower = setting.can_step(config, Direction::Down);
             let can_raise = setting.can_step(config, Direction::Up);
             let value_color = if setting.is_changed(config) {
-                theme::CHANGED_TEXT
+                theme.changed_text
             } else {
-                theme::TEXT
+                theme.text
             };
-            setting_row(setting.label()).child(
+            setting_row(theme, setting.label()).child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(step_button(("setting-down", id), "−", can_lower).when(
-                        can_lower,
-                        |button| {
-                            button.on_click(cx.listener(move |this, _, _, cx| {
-                                this.step_setting(setting, Direction::Down, cx);
-                            }))
-                        },
-                    ))
+                    .child(
+                        step_button(theme, ("setting-down", id), "−", can_lower).when(
+                            can_lower,
+                            |button| {
+                                button.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.step_setting(setting, Direction::Down, cx);
+                                }))
+                            },
+                        ),
+                    )
                     .child(
                         div()
                             .w(px(72.0))
@@ -717,7 +793,7 @@ impl NQueensApp {
                             .text_color(rgb(value_color))
                             .child(setting.value(config)),
                     )
-                    .child(step_button(("setting-up", id), "+", can_raise).when(
+                    .child(step_button(theme, ("setting-up", id), "+", can_raise).when(
                         can_raise,
                         |button| {
                             button.on_click(cx.listener(move |this, _, _, cx| {
@@ -733,10 +809,11 @@ impl NQueensApp {
                 (SelectionStrategy::Roulette, "Roulette"),
                 (SelectionStrategy::Tournament, "Tournament"),
             ];
-            setting_row("Selection").child(div().flex().gap_1().children(strategies.map(
+            setting_row(theme, "Selection").child(div().flex().gap_1().children(strategies.map(
                 |(strategy, name)| {
-                    step_button(name, name, true)
-                        .when(strategy == config.ga.selection_strategy, accent)
+                    accent_button(theme, name, name, strategy == config.ga.selection_strategy)
+                        .px_2()
+                        .py_0()
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.select_strategy(strategy, cx)),
                         )
@@ -751,7 +828,7 @@ impl NQueensApp {
             .gap_2()
             .p_4()
             .rounded_lg()
-            .bg(rgb(theme::PANEL))
+            .bg(rgb(theme.panel))
             .child(
                 div()
                     .flex()
@@ -759,7 +836,7 @@ impl NQueensApp {
                     .justify_between()
                     .child(div().text_lg().child("Settings"))
                     .child(
-                        step_button("defaults", "Defaults", can_restore).when(
+                        step_button(theme, "defaults", "Defaults", can_restore).when(
                             can_restore,
                             |button| {
                                 button.on_click(cx.listener(|this, _, _, cx| {
@@ -769,47 +846,82 @@ impl NQueensApp {
                         ),
                     ),
             )
-            .child(label(solver_label(config.solver)))
+            .child(label(theme, solver_label(config.solver)))
             .children(strategy_row)
             .children(rows)
             .child(
                 div()
                     .pt_2()
                     .text_xs()
-                    .text_color(rgb(theme::MUTED_TEXT))
+                    .text_color(rgb(theme.muted_text))
                     .child("Changing a setting clears the board. Values in blue differ from the defaults."),
             )
     }
 }
 
+impl NQueensApp {
+    fn bind_actions(root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        root.on_action(cx.listener(|this, _: &ToggleRun, _, cx| this.toggle_run(cx)))
+            .on_action(cx.listener(|this, _: &StepOnce, _, cx| this.step(cx)))
+            .on_action(cx.listener(|this, _: &StopRun, _, cx| this.stop(cx)))
+            .on_action(cx.listener(|this, _: &ResetBoard, _, cx| this.reset(cx)))
+            .on_action(cx.listener(|this, _: &SmallerBoard, _, cx| this.resize(-1, cx)))
+            .on_action(cx.listener(|this, _: &LargerBoard, _, cx| this.resize(1, cx)))
+            .on_action(cx.listener(|this, _: &NewSeed, _, cx| this.new_seed(cx)))
+            .on_action(cx.listener(|this, _: &SelectGa, _, cx| this.select_solver(Solver::Ga, cx)))
+            .on_action(cx.listener(|this, _: &SelectMinConflicts, _, cx| {
+                this.select_solver(Solver::MinConflicts, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SpeedSlow, _, cx| this.select_speed(Speed::Slow, cx)))
+            .on_action(cx.listener(|this, _: &SpeedMedium, _, cx| {
+                this.select_speed(Speed::Medium, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SpeedFast, _, cx| this.select_speed(Speed::Fast, cx)))
+            .on_action(cx.listener(|this, _: &SpeedMax, _, cx| this.select_speed(Speed::Max, cx)))
+    }
+}
+
 impl Render for NQueensApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::for_appearance(window.appearance());
+        Self::bind_actions(div(), cx)
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            // Clicking anywhere keeps the shortcuts working.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, _| this.focus_handle.focus(window)),
+            )
             .size_full()
             .flex()
             .items_center()
             .justify_center()
             .gap_6()
-            .bg(rgb(theme::BACKGROUND))
-            .text_color(rgb(theme::TEXT))
+            .bg(rgb(theme.background))
+            .text_color(rgb(theme.text))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap_4()
-                    .child(div().text_xl().child("N-Queens"))
-                    .child(self.render_controls(cx))
-                    .child(self.render_board())
-                    .child(self.render_stats()),
+                    .child(self.render_controls(theme, cx))
+                    .child(self.render_board(theme))
+                    .child(self.render_stats(theme))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme.muted_text))
+                            .child(SHORTCUT_HINT),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .child(self.render_settings(cx))
-                    .child(self.render_charts(cx)),
+                    .child(self.render_settings(theme, cx))
+                    .child(self.render_charts(theme, cx)),
             )
     }
 }
@@ -941,7 +1053,7 @@ const fn series_labels(solver: Solver) -> (&'static str, &'static str) {
 }
 
 /// The charts' title and the legend for the conflicts series.
-fn chart_header(average_label: &'static str) -> gpui::Div {
+fn chart_header(theme: &Theme, average_label: &'static str) -> gpui::Div {
     div()
         .flex()
         .items_center()
@@ -951,13 +1063,13 @@ fn chart_header(average_label: &'static str) -> gpui::Div {
             div()
                 .flex()
                 .gap_3()
-                .child(legend_entry(theme::SERIES_BEST, "Best"))
-                .child(legend_entry(theme::SERIES_AVERAGE, average_label)),
+                .child(legend_entry(theme, theme.series_best, "Best"))
+                .child(legend_entry(theme, theme.series_average, average_label)),
         )
 }
 
 /// A plot with its y-axis's top and bottom values to its left.
-fn plot_row(top: String, bottom: &'static str, plot: impl IntoElement) -> gpui::Div {
+fn plot_row(theme: &Theme, top: String, bottom: &'static str, plot: impl IntoElement) -> gpui::Div {
     div()
         .flex()
         .gap_1()
@@ -969,7 +1081,7 @@ fn plot_row(top: String, bottom: &'static str, plot: impl IntoElement) -> gpui::
                 .justify_between()
                 .items_end()
                 .text_xs()
-                .text_color(rgb(theme::MUTED_TEXT))
+                .text_color(rgb(theme.muted_text))
                 .child(top)
                 .child(bottom),
         )
@@ -977,13 +1089,13 @@ fn plot_row(top: String, bottom: &'static str, plot: impl IntoElement) -> gpui::
 }
 
 /// A short line in the series color beside the series name.
-fn legend_entry(color: u32, name: &'static str) -> gpui::Div {
+fn legend_entry(theme: &Theme, color: u32, name: &'static str) -> gpui::Div {
     div()
         .flex()
         .items_center()
         .gap_1()
         .text_xs()
-        .text_color(rgb(theme::MUTED_TEXT))
+        .text_color(rgb(theme.muted_text))
         .child(div().w(px(12.0)).h(px(2.0)).rounded_sm().bg(rgb(color)))
         .child(name)
 }
@@ -995,13 +1107,13 @@ const fn solver_label(solver: Solver) -> &'static str {
     }
 }
 
-fn setting_row(name: &'static str) -> gpui::Div {
+fn setting_row(theme: &Theme, name: &'static str) -> gpui::Div {
     div()
         .flex()
         .items_center()
         .justify_between()
         .gap_2()
-        .child(label(name))
+        .child(label(theme, name))
 }
 
 #[cfg(test)]
@@ -1010,9 +1122,12 @@ mod tests {
 
     use super::*;
 
+    /// Large enough that runs take many epochs, small enough to finish quickly in debug builds.
+    const TEST_SIZE: u16 = 32;
+
     fn new_app(cx: &mut TestAppContext, solver: Solver, size: u16) -> Entity<NQueensApp> {
-        cx.new(|_| {
-            let mut app = NQueensApp::new();
+        cx.new(|cx| {
+            let mut app = NQueensApp::new(cx);
             app.config.solver = solver;
             app.config.size = size;
             app
@@ -1026,7 +1141,7 @@ mod tests {
     }
 
     fn status(app: &Entity<NQueensApp>, cx: &TestAppContext) -> &'static str {
-        app.read_with(cx, |app, _| app.status().0)
+        app.read_with(cx, |app, _| app.status(&Theme::DARK).0)
     }
 
     #[gpui::test]
@@ -1050,7 +1165,7 @@ mod tests {
 
     #[gpui::test]
     fn stop_cancels_a_playing_run_and_keeps_its_board(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         app.update(cx, |app, cx| {
             app.run(cx);
             app.stop(cx);
@@ -1064,7 +1179,7 @@ mod tests {
 
     #[gpui::test]
     fn step_starts_paused_then_advances_one_epoch_at_a_time(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         app.update(cx, NQueensApp::step);
         cx.run_until_parked();
         assert_eq!(status(&app, cx), "Paused");
@@ -1084,7 +1199,7 @@ mod tests {
 
     #[gpui::test]
     fn pause_hands_the_run_back_and_resume_continues_it(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         app.update(cx, |app, cx| {
             app.run(cx);
             app.pause(cx);
@@ -1105,7 +1220,7 @@ mod tests {
 
     #[gpui::test]
     fn a_speed_limit_paces_the_run(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         app.update(cx, |app, cx| {
             app.select_speed(Speed::Slow, cx);
             app.run(cx);
@@ -1124,7 +1239,7 @@ mod tests {
 
     #[gpui::test]
     fn reset_cancels_a_run_and_clears_the_board(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         app.update(cx, |app, cx| {
             app.run(cx);
             app.reset(cx);
@@ -1172,7 +1287,7 @@ mod tests {
 
     #[gpui::test]
     fn a_changed_setting_reaches_the_next_run(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         app.update(cx, |app, cx| {
             app.config.ga.population = 10;
             while app.config.ga.max_epochs > 10 {
@@ -1202,7 +1317,7 @@ mod tests {
     #[gpui::test]
     fn history_covers_every_iteration_of_a_run(cx: &mut TestAppContext) {
         for solver in Solver::ALL {
-            let app = new_app(cx, solver, MAX_BOARD_SIZE);
+            let app = new_app(cx, solver, TEST_SIZE);
             app.update(cx, NQueensApp::run);
             cx.run_until_parked();
             assert_history_matches_progress(&app, cx);
@@ -1211,7 +1326,7 @@ mod tests {
 
     #[gpui::test]
     fn history_survives_pause_step_and_resume_without_gaps(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         app.update(cx, NQueensApp::step);
         cx.run_until_parked();
         assert_history_matches_progress(&app, cx);
@@ -1238,7 +1353,7 @@ mod tests {
 
     #[gpui::test]
     fn chart_readout_shows_the_hovered_or_latest_sample(cx: &mut TestAppContext) {
-        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
         let readout = app.read_with(cx, |app, _| app.chart_readout(None));
         assert_eq!(readout, "Run a search to chart its progress.");
 
@@ -1255,6 +1370,47 @@ mod tests {
             assert!(readout.starts_with("Epoch 0 · Best "), "{readout}");
             assert!(readout.contains("Diversity"), "{readout}");
         });
+    }
+
+    #[gpui::test]
+    fn space_toggles_between_running_and_paused(cx: &mut TestAppContext) {
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
+        app.update(cx, NQueensApp::toggle_run);
+        assert!(app.read_with(cx, |app, _| app.is_playing()));
+        app.update(cx, NQueensApp::toggle_run);
+        cx.run_until_parked();
+        assert_eq!(status(&app, cx), "Paused");
+        app.update(cx, NQueensApp::toggle_run);
+        assert!(app.read_with(cx, |app, _| app.is_playing()));
+    }
+
+    #[gpui::test]
+    fn every_shortcut_has_an_action_handler(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (app, cx) = cx.add_window_view(|window, cx| NQueensApp::new_in_window(window, cx));
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("up up");
+        assert_eq!(
+            app.read_with(cx, |app, _| app.config.size),
+            DEFAULT_BOARD_SIZE + 2
+        );
+        cx.simulate_keystrokes("m 1");
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.config.solver, Solver::MinConflicts);
+            assert_eq!(app.speed, Speed::Slow);
+        });
+        cx.simulate_keystrokes("4 g space");
+        cx.run_until_parked();
+        assert_eq!(
+            app.read_with(cx, |app, _| app.status(&Theme::DARK).0),
+            "Solved"
+        );
+        cx.simulate_keystrokes("r");
+        assert_eq!(
+            app.read_with(cx, |app, _| app.status(&Theme::DARK).0),
+            "Ready"
+        );
     }
 
     #[gpui::test]
