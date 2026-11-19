@@ -6,7 +6,7 @@ This is the GPUI edition of the N-Queens project. The solver library (`ga` and `
 
 ## Status
 
-Early work in progress. The window runs the genetic algorithm or the min-conflicts baseline in the background and redraws the board as the search progresses. You can change N (4 to 32), stop a run, and solve again with the next seed. Planned: solver settings and metrics.
+Early work in progress. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 32, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, time) update while it searches. You can stop a run or reset the board. Changing a setting clears the board until you run again. Planned: solver settings and metrics.
 
 ## Get started
 

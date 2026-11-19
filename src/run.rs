@@ -51,6 +51,10 @@ pub struct Progress {
     pub solver: Solver,
     /// GA epochs or min-conflicts repair passes completed; zero is the starting board.
     pub iteration: u32,
+    /// The most epochs or passes the run may take before it stops at its limit.
+    pub iteration_limit: u32,
+    /// GA soft restarts, or min-conflicts restarts from a new greedy board.
+    pub restarts: u32,
     /// The best board found so far.
     pub board: Chromosome,
     /// `None` while the run can still make progress.
@@ -80,6 +84,7 @@ struct GaSearch {
 pub struct Run {
     solver: Solver,
     search: Search,
+    iteration_limit: u32,
     started_at: Instant,
 }
 
@@ -90,12 +95,16 @@ impl Run {
     /// Returns [`RunError`] if the solver rejects the configuration, for example a zero board size.
     pub fn start(config: RunConfig) -> Result<Self, RunError> {
         let started_at = Instant::now();
+        let iteration_limit = match config.solver {
+            Solver::Ga => DEFAULT_MAX_EPOCHS,
+            Solver::MinConflicts => DEFAULT_MAX_PASSES,
+        };
         let search = match config.solver {
             Solver::Ga => {
                 let ga_config = GaConfig::try_new(
                     config.size,
                     DEFAULT_POPULATION_SIZE,
-                    DEFAULT_MAX_EPOCHS,
+                    iteration_limit,
                     config.seed,
                 )
                 .map_err(RunError::Ga)?;
@@ -106,7 +115,7 @@ impl Run {
             Solver::MinConflicts => Search::MinConflicts(Box::new(
                 MinConflictsSearch::new(MinConflictsConfig::new(
                     config.size,
-                    DEFAULT_MAX_PASSES,
+                    iteration_limit,
                     config.seed,
                 ))
                 .map_err(RunError::MinConflicts)?,
@@ -115,6 +124,7 @@ impl Run {
         Ok(Self {
             solver: config.solver,
             search,
+            iteration_limit,
             started_at,
         })
     }
@@ -150,29 +160,34 @@ impl Run {
 
     #[must_use]
     pub fn progress(&self) -> Progress {
-        let (iteration, board, stop_reason) = match &self.search {
-            Search::Ga(state) => (
-                state
-                    .run
-                    .metrics()
-                    .epochs()
-                    .last()
-                    .map_or(0, ga::EpochMetrics::epoch),
-                state.algorithm.get_best_chromosome().clone(),
-                state
-                    .run
-                    .is_finished()
-                    .then(|| state.run.metrics().stop_reason()),
-            ),
-            Search::MinConflicts(search) => (
-                search.metrics().pass(),
-                Chromosome::new_unchecked(search.best_rows().to_vec()),
-                search.stop_reason(),
-            ),
+        let (iteration, restarts, board, stop_reason) = match &self.search {
+            Search::Ga(state) => {
+                let latest = state.run.metrics().epochs().last();
+                (
+                    latest.map_or(0, ga::EpochMetrics::epoch),
+                    latest.map_or(0, ga::EpochMetrics::restart_count),
+                    state.algorithm.get_best_chromosome().clone(),
+                    state
+                        .run
+                        .is_finished()
+                        .then(|| state.run.metrics().stop_reason()),
+                )
+            }
+            Search::MinConflicts(search) => {
+                let metrics = search.metrics();
+                (
+                    metrics.pass(),
+                    metrics.restarts(),
+                    Chromosome::new_unchecked(search.best_rows().to_vec()),
+                    search.stop_reason(),
+                )
+            }
         };
         Progress {
             solver: self.solver,
             iteration,
+            iteration_limit: self.iteration_limit,
+            restarts,
             board,
             stop_reason,
             elapsed: self.started_at.elapsed(),
@@ -213,6 +228,7 @@ mod tests {
             assert_eq!(progress.stop_reason, Some(StopReason::Solved), "{solver}");
             assert_eq!(progress.board.get_conflicts_sum(), 0, "{solver}");
             assert_eq!(progress.board.get_positions().len(), 8);
+            assert!(progress.iteration <= progress.iteration_limit);
         }
     }
 
@@ -255,6 +271,18 @@ mod tests {
                 "{solver}"
             );
         }
+    }
+
+    #[test]
+    fn progress_reports_each_solvers_iteration_limit() {
+        let limit = |solver| {
+            Run::start(config(solver, 8))
+                .unwrap()
+                .progress()
+                .iteration_limit
+        };
+        assert_eq!(limit(Solver::Ga), DEFAULT_MAX_EPOCHS);
+        assert_eq!(limit(Solver::MinConflicts), DEFAULT_MAX_PASSES);
     }
 
     #[test]
