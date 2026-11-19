@@ -6,7 +6,7 @@ This is the GPUI edition of the N-Queens project. The solver library (`ga` and `
 
 ## Status
 
-Early work in progress. The window currently solves a board with the min-conflicts baseline and draws it. You can change N (4 to 32) and solve again with the next seed. Planned: running the genetic algorithm with live progress, solver settings, and metrics.
+Early work in progress. The window runs the genetic algorithm or the min-conflicts baseline in the background and redraws the board as the search progresses. You can change N (4 to 32), stop a run, and solve again with the next seed. Planned: solver settings and metrics.
 
 ## Get started
 
@@ -27,7 +27,9 @@ let result = min_conflicts::solve(MinConflictsConfig::new(8, 1_000, 42)).unwrap(
 println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().get_conflicts_sum());
 ```
 
-`ga::build_genetic_algorithm()` builds the genetic algorithm. `start_run()` and `step_run()` let a caller drive it one epoch at a time, which the GUI can use for live progress.
+`ga::build_genetic_algorithm()` builds the genetic algorithm. `start_run()` and `step_run()` let a caller drive it one epoch at a time.
+
+`run::Run` wraps either solver behind one interface. `Run::step_for()` advances it for a time budget and `Run::progress()` returns the best board so far, which is how the GUI shows live progress from a background thread.
 
 ## Development
 
