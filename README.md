@@ -13,7 +13,9 @@ Early work in progress. Pick the genetic algorithm or the min-conflicts baseline
 - **Stop** cancels a run and keeps its board. **Reset** clears the board.
 - The **Settings** panel changes the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Changed values show in blue, and **Defaults** restores them.
 
-Changing the solver, size, seed, or a setting clears the board until you run again. Planned: metrics charts.
+- The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Hover over a chart to read any epoch's values.
+
+Changing the solver, size, seed, or a setting clears the board until you run again.
 
 ## Get started
 
@@ -36,7 +38,7 @@ println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().
 
 `ga::build_genetic_algorithm()` builds the genetic algorithm. `start_run()` and `step_run()` let a caller drive it one epoch at a time.
 
-`run::Run` wraps either solver behind one interface, configured by `run::RunConfig`. `Run::step_for()` advances it for a time budget, `Run::step_up_to()` also caps the number of steps, and `Run::progress()` returns the best board so far. This is how the GUI shows live progress from a background thread.
+`run::Run` wraps either solver behind one interface, configured by `run::RunConfig`. `Run::step_for()` advances it for a time budget, `Run::step_up_to()` also caps the number of steps, `Run::progress()` returns the best board so far, and `Run::samples_since()` returns the per-iteration history added since a given sample. This is how the GUI shows live progress from a background thread.
 
 ## Development
 

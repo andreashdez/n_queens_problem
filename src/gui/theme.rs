@@ -22,3 +22,13 @@ pub const DARK_SQUARE: u32 = 0xb5_88_63;
 pub const BOARD_BORDER: u32 = 0x3d_2b_1f;
 pub const QUEEN: u32 = 0x1a_1a_1a;
 pub const ATTACKED_QUEEN: u32 = 0xc0_1c_28;
+
+// Chart series, validated as a pair against PANEL with the dataviz palette checker:
+// CVD ΔE 26.8, normal-vision ΔE 31.8, both at least 3:1 contrast.
+pub const SERIES_BEST: u32 = 0x39_87_e5;
+pub const SERIES_AVERAGE: u32 = 0xd9_59_26;
+/// Diversity has its own chart, so its hue only needs to differ from the conflicts series.
+pub const SERIES_DIVERSITY: u32 = 0x19_9e_70;
+pub const CHART_GRID: u32 = 0x34_39_43;
+pub const CHART_RESTART: u32 = 0x55_5b_67;
+pub const CHART_CROSSHAIR: u32 = 0x9a_a0_ab;

@@ -4,18 +4,24 @@
 //! plays or takes a step, or [`Phase::Paused`] while it waits. Pausing hands the run
 //! back to the app, so a paused run costs nothing.
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    AsyncApp, Context, Hsla, Rgba, SharedString, Task, WeakEntity, Window, div, prelude::*, px, rgb,
+    AsyncApp, Bounds, Context, Hsla, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Task,
+    WeakEntity, Window, canvas, div, prelude::*, px, rgb,
 };
 use n_queens_problem_gpui::{
     Solver,
     ga::{SelectionStrategy, StopReason},
-    run::{Progress, Run, RunConfig},
+    run::{Progress, Run, RunConfig, Sample},
 };
 
 use super::{
+    chart::{self, ChartData},
     settings::{Direction, Setting},
     theme,
     widgets::{accent, button, format_elapsed, group_digits, label, stat, step_button},
@@ -28,6 +34,8 @@ const DEFAULT_SEED: u64 = 42;
 const BOARD_PIXELS: f32 = 560.0;
 /// Solver time per slice; about one frame, so progress redraws at roughly display rate.
 const SLICE_BUDGET: Duration = Duration::from_millis(16);
+const CHART_PANEL_WIDTH: f32 = 340.0;
+const AXIS_LABEL_WIDTH: f32 = 36.0;
 /// How often a speed-limited run checks whether it may take more steps.
 const PACE_TICK: Duration = Duration::from_millis(16);
 
@@ -99,6 +107,12 @@ pub struct NQueensApp {
     error: Option<SharedString>,
     phase: Phase,
     request: Option<Request>,
+    /// The run's history, one sample per epoch or pass, appended as the driver reports.
+    history: Vec<Sample>,
+    /// The pointer's position across the charts, from 0.0 to 1.0, while it is over them.
+    chart_hover: Option<f32>,
+    /// Where the conflicts plot was last painted, to map the pointer to an iteration.
+    plot_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl NQueensApp {
@@ -110,6 +124,9 @@ impl NQueensApp {
             error: None,
             phase: Phase::Idle,
             request: None,
+            history: Vec::new(),
+            chart_hover: None,
+            plot_bounds: Rc::default(),
         }
     }
 
@@ -190,6 +207,7 @@ impl NQueensApp {
         self.request = None;
         self.progress = None;
         self.error = None;
+        self.history.clear();
         cx.notify();
     }
 
@@ -197,6 +215,7 @@ impl NQueensApp {
         if matches!(source, Source::New(_)) {
             self.progress = None;
             self.error = None;
+            self.history.clear();
         }
         self.request = None;
         let task = cx.spawn(async move |this, cx| drive_run(this, cx, source, mode).await);
@@ -205,7 +224,8 @@ impl NQueensApp {
         cx.notify();
     }
 
-    fn show_progress(&mut self, progress: Progress, cx: &mut Context<Self>) {
+    fn show_progress(&mut self, progress: Progress, samples: Vec<Sample>, cx: &mut Context<Self>) {
+        self.history.extend(samples);
         if progress.is_finished() {
             self.phase = Phase::Idle;
             self.request = None;
@@ -220,6 +240,7 @@ impl NQueensApp {
             run.cancel();
         }
         self.request = None;
+        self.history.extend(run.samples_since(self.history.len()));
         let progress = run.progress();
         self.phase = if progress.is_finished() {
             Phase::Idle
@@ -528,6 +549,141 @@ impl NQueensApp {
             .children(speed_buttons)
     }
 
+    fn hover_chart(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(bounds) = self.plot_bounds.get() else {
+            return;
+        };
+        let fraction = ((position.x - bounds.left()) / bounds.size.width).clamp(0.0, 1.0);
+        if self.chart_hover != Some(fraction) {
+            self.chart_hover = Some(fraction);
+            cx.notify();
+        }
+    }
+
+    fn leave_chart(&mut self, cx: &mut Context<Self>) {
+        if self.chart_hover.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The readout above the charts: the hovered sample, or else the latest one.
+    fn chart_readout(&self, hovered: Option<Sample>) -> String {
+        let Some(sample) = hovered.or_else(|| self.history.last().copied()) else {
+            return "Run a search to chart its progress.".to_owned();
+        };
+        let (iteration_label, average_label) = series_labels(self.config.solver);
+        let mut parts = vec![
+            format!("{iteration_label} {}", group_digits(sample.iteration)),
+            format!("Best {}", group_digits(sample.best_conflicts)),
+            // Min-conflicts' current board is one board, so its count is whole.
+            match sample.diversity {
+                Some(_) => format!("{average_label} {:.1}", sample.average_conflicts),
+                None => format!("{average_label} {:.0}", sample.average_conflicts),
+            },
+        ];
+        if let Some(diversity) = sample.diversity {
+            parts.push(format!("Diversity {:.0} %", diversity * 100.0));
+        }
+        if sample.restarted {
+            parts.push("Restart".to_owned());
+        }
+        parts.join(" · ")
+    }
+
+    fn render_charts(&self, cx: &Context<Self>) -> impl IntoElement {
+        let hovered = self
+            .chart_hover
+            .and_then(|fraction| chart::sample_at(&self.history, fraction));
+        let readout = self.chart_readout(hovered);
+        let data = Rc::new(ChartData::new(&self.history, hovered));
+        let (iteration_label, average_label) = series_labels(self.config.solver);
+        let has_diversity = self.config.solver == Solver::Ga;
+
+        let conflicts_plot = {
+            let data = Rc::clone(&data);
+            let plot_bounds = Rc::clone(&self.plot_bounds);
+            canvas(
+                move |bounds, _, _| plot_bounds.set(Some(bounds)),
+                move |bounds, (), window, _| chart::paint_conflicts(bounds, &data, window),
+            )
+            .flex_1()
+            .h(px(120.0))
+        };
+        let diversity_plot = has_diversity.then(|| {
+            let data = Rc::clone(&data);
+            canvas(
+                |_, _, _| {},
+                move |bounds, (), window, _| chart::paint_diversity(bounds, &data, window),
+            )
+            .flex_1()
+            .h(px(44.0))
+        });
+
+        div()
+            .w(px(CHART_PANEL_WIDTH))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_4()
+            .rounded_lg()
+            .bg(rgb(theme::PANEL))
+            .child(chart_header(average_label))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme::MUTED_TEXT))
+                    .child(readout),
+            )
+            .child(
+                div()
+                    .id("charts")
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                        this.hover_chart(event.position, cx);
+                    }))
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !hovered {
+                            this.leave_chart(cx);
+                        }
+                    }))
+                    .child(plot_row(
+                        group_digits(format!("{:.0}", data.y_max)),
+                        "0",
+                        conflicts_plot,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .pl(px(AXIS_LABEL_WIDTH + 4.0))
+                            .text_xs()
+                            .text_color(rgb(theme::MUTED_TEXT))
+                            .child("0")
+                            .child(format!(
+                                "{iteration_label} {}",
+                                group_digits(data.last_iteration)
+                            )),
+                    )
+                    .when_some(diversity_plot, |charts, plot| {
+                        charts
+                            .child(
+                                div()
+                                    .pt_1()
+                                    .flex()
+                                    .justify_between()
+                                    .child(label("Diversity"))
+                                    .child(legend_entry(
+                                        theme::SERIES_DIVERSITY,
+                                        "Distinct boards",
+                                    )),
+                            )
+                            .child(plot_row("100 %".to_owned(), "0 %", plot))
+                    }),
+            )
+    }
+
     fn render_settings(&self, cx: &Context<Self>) -> impl IntoElement {
         let config = &self.config;
         let can_restore = !self.has_default_settings();
@@ -589,7 +745,7 @@ impl NQueensApp {
         });
 
         div()
-            .w(px(320.0))
+            .w(px(CHART_PANEL_WIDTH))
             .flex()
             .flex_col()
             .gap_2()
@@ -647,7 +803,14 @@ impl Render for NQueensApp {
                     .child(self.render_board())
                     .child(self.render_stats()),
             )
-            .child(self.render_settings(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(self.render_settings(cx))
+                    .child(self.render_charts(cx)),
+            )
     }
 }
 
@@ -690,6 +853,8 @@ async fn drive_run(this: WeakEntity<NQueensApp>, cx: &mut AsyncApp, source: Sour
         return;
     }
 
+    // The app already holds a resumed run's history, so send only what comes next.
+    let mut sent = if is_new { 0 } else { run.sample_count() };
     let mut pacer = Pacer::new();
     loop {
         let Ok((request, speed)) = this.update(cx, |app, _| (app.request, app.speed)) else {
@@ -710,18 +875,20 @@ async fn drive_run(this: WeakEntity<NQueensApp>, cx: &mut AsyncApp, source: Sour
             },
         };
 
-        let (returned, progress) = background
+        let (returned, progress, samples) = background
             .spawn(async move {
                 run.step_up_to(max_steps, SLICE_BUDGET);
+                let samples = run.samples_since(sent);
                 let progress = run.progress();
-                (run, progress)
+                (run, progress, samples)
             })
             .await;
         run = returned;
+        sent += samples.len();
 
         let finished = progress.is_finished();
         let window_open = this
-            .update(cx, |app, cx| app.show_progress(progress, cx))
+            .update(cx, |app, cx| app.show_progress(progress, samples, cx))
             .is_ok();
         if finished || !window_open {
             return;
@@ -763,6 +930,62 @@ impl Pacer {
         self.credit -= allowed;
         allowed as u32
     }
+}
+
+/// The iteration name and the second conflicts series' name for a solver.
+const fn series_labels(solver: Solver) -> (&'static str, &'static str) {
+    match solver {
+        Solver::Ga => ("Epoch", "Average"),
+        Solver::MinConflicts => ("Pass", "Current board"),
+    }
+}
+
+/// The charts' title and the legend for the conflicts series.
+fn chart_header(average_label: &'static str) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(div().text_lg().child("Progress"))
+        .child(
+            div()
+                .flex()
+                .gap_3()
+                .child(legend_entry(theme::SERIES_BEST, "Best"))
+                .child(legend_entry(theme::SERIES_AVERAGE, average_label)),
+        )
+}
+
+/// A plot with its y-axis's top and bottom values to its left.
+fn plot_row(top: String, bottom: &'static str, plot: impl IntoElement) -> gpui::Div {
+    div()
+        .flex()
+        .gap_1()
+        .child(
+            div()
+                .w(px(AXIS_LABEL_WIDTH))
+                .flex()
+                .flex_col()
+                .justify_between()
+                .items_end()
+                .text_xs()
+                .text_color(rgb(theme::MUTED_TEXT))
+                .child(top)
+                .child(bottom),
+        )
+        .child(plot)
+}
+
+/// A short line in the series color beside the series name.
+fn legend_entry(color: u32, name: &'static str) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .text_xs()
+        .text_color(rgb(theme::MUTED_TEXT))
+        .child(div().w(px(12.0)).h(px(2.0)).rounded_sm().bg(rgb(color)))
+        .child(name)
 }
 
 const fn solver_label(solver: Solver) -> &'static str {
@@ -963,6 +1186,74 @@ mod tests {
             let progress = app.progress.as_ref().unwrap();
             assert_eq!(progress.iteration_limit, 10);
             assert!(progress.is_finished());
+        });
+    }
+
+    /// The history holds each iteration exactly once, from zero to the latest.
+    fn assert_history_matches_progress(app: &Entity<NQueensApp>, cx: &TestAppContext) {
+        app.read_with(cx, |app, _| {
+            let progress = app.progress.as_ref().unwrap();
+            let iterations: Vec<u32> = app.history.iter().map(|sample| sample.iteration).collect();
+            let expected: Vec<u32> = (0..=progress.iteration).collect();
+            assert_eq!(iterations, expected);
+        });
+    }
+
+    #[gpui::test]
+    fn history_covers_every_iteration_of_a_run(cx: &mut TestAppContext) {
+        for solver in Solver::ALL {
+            let app = new_app(cx, solver, MAX_BOARD_SIZE);
+            app.update(cx, NQueensApp::run);
+            cx.run_until_parked();
+            assert_history_matches_progress(&app, cx);
+        }
+    }
+
+    #[gpui::test]
+    fn history_survives_pause_step_and_resume_without_gaps(cx: &mut TestAppContext) {
+        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        app.update(cx, NQueensApp::step);
+        cx.run_until_parked();
+        assert_history_matches_progress(&app, cx);
+
+        app.update(cx, NQueensApp::step);
+        cx.run_until_parked();
+        assert_history_matches_progress(&app, cx);
+
+        app.update(cx, |app, cx| {
+            app.run(cx);
+            app.pause(cx);
+        });
+        cx.run_until_parked();
+        assert_history_matches_progress(&app, cx);
+
+        app.update(cx, NQueensApp::run);
+        cx.run_until_parked();
+        assert_eq!(status(&app, cx), "Solved");
+        assert_history_matches_progress(&app, cx);
+
+        app.update(cx, NQueensApp::reset);
+        assert!(app.read_with(cx, |app, _| app.history.is_empty()));
+    }
+
+    #[gpui::test]
+    fn chart_readout_shows_the_hovered_or_latest_sample(cx: &mut TestAppContext) {
+        let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+        let readout = app.read_with(cx, |app, _| app.chart_readout(None));
+        assert_eq!(readout, "Run a search to chart its progress.");
+
+        app.update(cx, NQueensApp::run);
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            let last = app.history.last().unwrap().iteration;
+            assert!(
+                app.chart_readout(None)
+                    .starts_with(&format!("Epoch {}", group_digits(last)))
+            );
+            let first = chart::sample_at(&app.history, 0.0);
+            let readout = app.chart_readout(first);
+            assert!(readout.starts_with("Epoch 0 · Best "), "{readout}");
+            assert!(readout.contains("Diversity"), "{readout}");
         });
     }
 

@@ -19,7 +19,7 @@ use crate::{
         DEFAULT_TOURNAMENT_SIZE, GaConfig, GaConfigError, GaRun, GeneticAlgorithm, RunOptions,
         SelectionStrategy, StopReason, chromosome::Chromosome,
     },
-    min_conflicts::{MinConflictsConfig, MinConflictsConfigError, MinConflictsSearch},
+    min_conflicts::{MinConflictsConfig, MinConflictsConfigError, MinConflictsSearch, PassMetrics},
 };
 
 /// Repair passes the min-conflicts baseline may spend across all restarts.
@@ -140,6 +140,47 @@ impl Progress {
     }
 }
 
+/// One epoch or pass in a run's history, for charting how the search went.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sample {
+    pub iteration: u32,
+    /// Conflicts on the best board found so far.
+    pub best_conflicts: u32,
+    /// The average conflicts over the boards being searched: the GA's whole
+    /// population, or min-conflicts' single board under repair.
+    pub average_conflicts: f32,
+    /// The share of distinct boards in the GA population; `None` for min-conflicts.
+    pub diversity: Option<f32>,
+    /// Whether the search restarted at this iteration.
+    pub restarted: bool,
+}
+
+impl Sample {
+    fn from_epoch(epoch: &ga::EpochMetrics) -> Self {
+        Self {
+            iteration: epoch.epoch(),
+            best_conflicts: epoch.best_conflicts_sum(),
+            average_conflicts: epoch.average_conflicts_sum(),
+            diversity: Some(epoch.diversity_ratio()),
+            restarted: epoch.last_restart_epoch() == Some(epoch.epoch()),
+        }
+    }
+
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "Conflict counts are far below f32's exact-integer range."
+    )]
+    fn from_pass(pass: &PassMetrics) -> Self {
+        Self {
+            iteration: pass.pass(),
+            best_conflicts: pass.best_conflicts_sum(),
+            average_conflicts: pass.current_conflicts_sum() as f32,
+            diversity: None,
+            restarted: pass.pass() > 0 && pass.last_restart_pass() == Some(pass.pass()),
+        }
+    }
+}
+
 // Both variants are boxed so moving a run between threads copies only a pointer.
 enum Search {
     Ga(Box<GaSearch>),
@@ -157,6 +198,9 @@ pub struct Run {
     search: Search,
     iteration_limit: u32,
     elapsed: Duration,
+    /// Min-conflicts' history, which its search does not keep. The GA's history is
+    /// read from its run metrics instead.
+    passes: Vec<Sample>,
 }
 
 impl Run {
@@ -190,11 +234,16 @@ impl Run {
                 .map_err(RunError::MinConflicts)?,
             )),
         };
+        let passes = match &search {
+            Search::Ga(_) => Vec::new(),
+            Search::MinConflicts(search) => vec![Sample::from_pass(&search.metrics())],
+        };
         Ok(Self {
             solver: config.solver,
             search,
             iteration_limit,
             elapsed: started_at.elapsed(),
+            passes,
         })
     }
 
@@ -202,7 +251,13 @@ impl Run {
     pub fn step(&mut self) -> bool {
         match &mut self.search {
             Search::Ga(state) => state.algorithm.step_run(&mut state.run),
-            Search::MinConflicts(search) => search.step(),
+            Search::MinConflicts(search) => {
+                let stepped = search.step();
+                if stepped {
+                    self.passes.push(Sample::from_pass(&search.metrics()));
+                }
+                stepped
+            }
         }
     }
 
@@ -245,6 +300,32 @@ impl Run {
         match &mut self.search {
             Search::Ga(state) => state.run.cancel(),
             Search::MinConflicts(search) => search.cancel(),
+        }
+    }
+
+    /// How many samples the run's history holds: one per epoch or pass, starting at zero.
+    #[must_use]
+    pub fn sample_count(&self) -> usize {
+        match &self.search {
+            Search::Ga(state) => state.run.metrics().epochs().len(),
+            Search::MinConflicts(_) => self.passes.len(),
+        }
+    }
+
+    /// The history from sample `start` on, so a caller can fetch only what is new.
+    #[must_use]
+    pub fn samples_since(&self, start: usize) -> Vec<Sample> {
+        match &self.search {
+            Search::Ga(state) => state
+                .run
+                .metrics()
+                .epochs()
+                .get(start..)
+                .unwrap_or_default()
+                .iter()
+                .map(Sample::from_epoch)
+                .collect(),
+            Search::MinConflicts(_) => self.passes.get(start..).unwrap_or_default().to_vec(),
         }
     }
 
@@ -403,6 +484,52 @@ mod tests {
         let expected = GaConfig::new(12, DEFAULT_POPULATION_SIZE, DEFAULT_MAX_EPOCHS, 7);
         let actual = GaSettings::default().to_config(12, 7);
         assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    }
+
+    #[test]
+    fn history_has_one_sample_per_iteration() {
+        for solver in Solver::ALL {
+            let mut run = Run::start(config(solver, 24)).unwrap();
+            assert_eq!(run.sample_count(), 1, "{solver}");
+            while run.step_for(Duration::from_millis(5)) {}
+
+            let progress = run.progress();
+            let samples = run.samples_since(0);
+            assert_eq!(samples.len(), run.sample_count(), "{solver}");
+            assert_eq!(samples.len(), progress.iteration as usize + 1, "{solver}");
+            for (index, sample) in samples.iter().enumerate() {
+                assert_eq!(sample.iteration as usize, index, "{solver}");
+                assert!(sample.average_conflicts >= 0.0, "{solver}");
+                assert_eq!(sample.diversity.is_some(), solver == Solver::Ga, "{solver}");
+            }
+            let last = samples.last().unwrap();
+            assert_eq!(last.best_conflicts, 0, "{solver}");
+            assert_eq!(
+                samples.iter().filter(|sample| sample.restarted).count(),
+                progress.restarts as usize,
+                "{solver}"
+            );
+            assert!(
+                samples
+                    .windows(2)
+                    .all(|pair| pair[1].best_conflicts <= pair[0].best_conflicts),
+                "{solver}: best conflicts never rise"
+            );
+        }
+    }
+
+    #[test]
+    fn samples_since_returns_only_new_samples() {
+        for solver in Solver::ALL {
+            let mut run = Run::start(config(solver, 32)).unwrap();
+            let mut fetched = run.samples_since(0);
+            for _ in 0..5 {
+                run.step_up_to(1, Duration::from_secs(1));
+                fetched.extend(run.samples_since(fetched.len()));
+            }
+            assert_eq!(fetched, run.samples_since(0), "{solver}");
+            assert!(run.samples_since(fetched.len() + 10).is_empty(), "{solver}");
+        }
     }
 
     #[test]

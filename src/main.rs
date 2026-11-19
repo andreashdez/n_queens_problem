@@ -12,7 +12,7 @@ use crate::gui::app::NQueensApp;
 
 fn main() {
     Application::new().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1120.0), px(900.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1160.0), px(940.0)), cx);
         let window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
