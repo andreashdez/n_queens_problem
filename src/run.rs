@@ -1,7 +1,8 @@
 //! One solver run behind a single interface, advanced in time-boxed slices.
 //!
-//! A GUI moves a [`Run`] to a worker thread, calls [`Run::step_for`] with a frame-sized
-//! budget, and draws the [`Progress`] it gets back between slices.
+//! A GUI moves a [`Run`] to a worker thread, calls [`Run::step_for`] or
+//! [`Run::step_up_to`] with a frame-sized budget, and draws the [`Progress`] it gets
+//! back between slices. A paused run is simply one nobody is stepping.
 
 use std::{
     error::Error,
@@ -12,8 +13,11 @@ use std::{
 use crate::{
     Solver,
     ga::{
-        self, DEFAULT_MAX_EPOCHS, DEFAULT_POPULATION_SIZE, GaConfig, GaConfigError, GaRun,
-        GeneticAlgorithm, RunOptions, StopReason, chromosome::Chromosome,
+        self, DEFAULT_ELITE_RATIO, DEFAULT_LOCAL_SEARCH_ATTEMPTS, DEFAULT_LOCAL_SEARCH_RATE,
+        DEFAULT_MAX_EPOCHS, DEFAULT_MIN_DIVERSITY_RATIO, DEFAULT_MUTATION_RATE,
+        DEFAULT_OFFSPRING_RATIO, DEFAULT_POPULATION_SIZE, DEFAULT_SELECTION_STRATEGY,
+        DEFAULT_TOURNAMENT_SIZE, GaConfig, GaConfigError, GaRun, GeneticAlgorithm, RunOptions,
+        SelectionStrategy, StopReason, chromosome::Chromosome,
     },
     min_conflicts::{MinConflictsConfig, MinConflictsConfigError, MinConflictsSearch},
 };
@@ -21,11 +25,76 @@ use crate::{
 /// Repair passes the min-conflicts baseline may spend across all restarts.
 pub const DEFAULT_MAX_PASSES: u32 = 1_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Everything a run needs. Only the settings of the chosen solver are used.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RunConfig {
     pub solver: Solver,
     pub size: u16,
     pub seed: u64,
+    pub ga: GaSettings,
+    /// Repair passes the min-conflicts baseline may spend across all restarts.
+    pub max_passes: u32,
+}
+
+impl RunConfig {
+    /// A configuration with the library's default solver settings.
+    #[must_use]
+    pub fn new(solver: Solver, size: u16, seed: u64) -> Self {
+        Self {
+            solver,
+            size,
+            seed,
+            ga: GaSettings::default(),
+            max_passes: DEFAULT_MAX_PASSES,
+        }
+    }
+}
+
+/// The genetic algorithm's tuning, which is [`GaConfig`] without the board size and seed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GaSettings {
+    pub population: usize,
+    pub max_epochs: u32,
+    pub mutation_rate: f32,
+    pub elite_ratio: f32,
+    pub offspring_ratio: f32,
+    pub min_diversity_ratio: f32,
+    pub selection_strategy: SelectionStrategy,
+    pub tournament_size: usize,
+    pub local_search_rate: f32,
+    pub local_search_attempts: usize,
+}
+
+impl Default for GaSettings {
+    fn default() -> Self {
+        Self {
+            population: DEFAULT_POPULATION_SIZE,
+            max_epochs: DEFAULT_MAX_EPOCHS,
+            mutation_rate: DEFAULT_MUTATION_RATE,
+            elite_ratio: DEFAULT_ELITE_RATIO,
+            offspring_ratio: DEFAULT_OFFSPRING_RATIO,
+            min_diversity_ratio: DEFAULT_MIN_DIVERSITY_RATIO,
+            selection_strategy: DEFAULT_SELECTION_STRATEGY,
+            tournament_size: DEFAULT_TOURNAMENT_SIZE,
+            local_search_rate: DEFAULT_LOCAL_SEARCH_RATE,
+            local_search_attempts: DEFAULT_LOCAL_SEARCH_ATTEMPTS,
+        }
+    }
+}
+
+impl GaSettings {
+    #[must_use]
+    pub const fn to_config(self, size: u16, seed: u64) -> GaConfig {
+        GaConfig::new(size, self.population, self.max_epochs, seed)
+            .with_mutation_rate(self.mutation_rate)
+            .with_elite_ratio(self.elite_ratio)
+            .with_offspring_ratio(self.offspring_ratio)
+            .with_min_diversity_ratio(self.min_diversity_ratio)
+            .with_selection_strategy(self.selection_strategy)
+            .with_tournament_size(self.tournament_size)
+            .with_local_search_rate(self.local_search_rate)
+            .with_local_search_attempts(self.local_search_attempts)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +128,8 @@ pub struct Progress {
     pub board: Chromosome,
     /// `None` while the run can still make progress.
     pub stop_reason: Option<StopReason>,
+    /// Time spent building and stepping the solver. Time while nobody steps it,
+    /// such as while paused, is not counted.
     pub elapsed: Duration,
 }
 
@@ -85,7 +156,7 @@ pub struct Run {
     solver: Solver,
     search: Search,
     iteration_limit: u32,
-    started_at: Instant,
+    elapsed: Duration,
 }
 
 impl Run {
@@ -96,18 +167,16 @@ impl Run {
     pub fn start(config: RunConfig) -> Result<Self, RunError> {
         let started_at = Instant::now();
         let iteration_limit = match config.solver {
-            Solver::Ga => DEFAULT_MAX_EPOCHS,
-            Solver::MinConflicts => DEFAULT_MAX_PASSES,
+            Solver::Ga => config.ga.max_epochs,
+            Solver::MinConflicts => config.max_passes,
         };
         let search = match config.solver {
             Solver::Ga => {
-                let ga_config = GaConfig::try_new(
-                    config.size,
-                    DEFAULT_POPULATION_SIZE,
-                    iteration_limit,
-                    config.seed,
-                )
-                .map_err(RunError::Ga)?;
+                let ga_config = config
+                    .ga
+                    .to_config(config.size, config.seed)
+                    .validated()
+                    .map_err(RunError::Ga)?;
                 let mut algorithm = ga::build_genetic_algorithm(ga_config).map_err(RunError::Ga)?;
                 let run = algorithm.start_run(RunOptions::default());
                 Search::Ga(Box::new(GaSearch { algorithm, run }))
@@ -125,7 +194,7 @@ impl Run {
             solver: config.solver,
             search,
             iteration_limit,
-            started_at,
+            elapsed: started_at.elapsed(),
         })
     }
 
@@ -141,13 +210,34 @@ impl Run {
     ///
     /// Always takes at least one step, so a slow epoch cannot stall the run.
     pub fn step_for(&mut self, budget: Duration) -> bool {
-        let deadline = Instant::now() + budget;
-        while self.step() {
-            if Instant::now() >= deadline {
-                return true;
+        self.step_up_to(u32::MAX, budget);
+        !self.is_finished()
+    }
+
+    /// Takes up to `max_steps` steps, stopping early once `budget` has elapsed or the
+    /// run stops, and returns how many steps it took.
+    ///
+    /// Takes at least one step when `max_steps` allows, so a slow epoch cannot stall the run.
+    pub fn step_up_to(&mut self, max_steps: u32, budget: Duration) -> u32 {
+        let started_at = Instant::now();
+        let mut taken = 0;
+        while taken < max_steps && self.step() {
+            taken += 1;
+            if started_at.elapsed() >= budget {
+                break;
             }
         }
-        false
+        self.elapsed += started_at.elapsed();
+        taken
+    }
+
+    /// Whether the run has stopped, for any reason.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        match &self.search {
+            Search::Ga(state) => state.run.is_finished(),
+            Search::MinConflicts(search) => search.stop_reason().is_some(),
+        }
     }
 
     /// Stops the run as [`StopReason::Cancelled`]; a stopped run keeps its stop reason.
@@ -190,7 +280,7 @@ impl Run {
             restarts,
             board,
             stop_reason,
-            elapsed: self.started_at.elapsed(),
+            elapsed: self.elapsed,
         }
     }
 }
@@ -199,12 +289,8 @@ impl Run {
 mod tests {
     use super::*;
 
-    const fn config(solver: Solver, size: u16) -> RunConfig {
-        RunConfig {
-            solver,
-            size,
-            seed: 42,
-        }
+    fn config(solver: Solver, size: u16) -> RunConfig {
+        RunConfig::new(solver, size, 42)
     }
 
     fn run_to_end(config: RunConfig) -> Progress {
@@ -283,6 +369,50 @@ mod tests {
         };
         assert_eq!(limit(Solver::Ga), DEFAULT_MAX_EPOCHS);
         assert_eq!(limit(Solver::MinConflicts), DEFAULT_MAX_PASSES);
+    }
+
+    #[test]
+    fn step_up_to_respects_its_step_limit() {
+        for solver in Solver::ALL {
+            let mut run = Run::start(config(solver, 32)).unwrap();
+            let before = run.progress().iteration;
+            let taken = run.step_up_to(1, Duration::from_secs(1));
+            let after = run.progress();
+            assert!(taken <= 1, "{solver}");
+            assert_eq!(after.iteration, before + taken, "{solver}");
+            assert_eq!(run.step_up_to(0, Duration::from_secs(1)), 0, "{solver}");
+        }
+    }
+
+    #[test]
+    fn settings_reach_the_solver() {
+        let mut ga = config(Solver::Ga, 32);
+        ga.ga.max_epochs = 3;
+        ga.ga.population = 10;
+        let progress = run_to_end(ga);
+        assert_eq!(progress.iteration_limit, 3);
+        assert!(progress.iteration <= 3);
+
+        let mut min_conflicts = config(Solver::MinConflicts, 32);
+        min_conflicts.max_passes = 7;
+        assert_eq!(run_to_end(min_conflicts).iteration_limit, 7);
+    }
+
+    #[test]
+    fn default_ga_settings_match_the_library_defaults() {
+        let expected = GaConfig::new(12, DEFAULT_POPULATION_SIZE, DEFAULT_MAX_EPOCHS, 7);
+        let actual = GaSettings::default().to_config(12, 7);
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    }
+
+    #[test]
+    fn invalid_settings_are_rejected() {
+        let mut ga = config(Solver::Ga, 8);
+        ga.ga.mutation_rate = 1.5;
+        assert!(matches!(
+            Run::start(ga),
+            Err(RunError::Ga(GaConfigError::InvalidMutationRate))
+        ));
     }
 
     #[test]

@@ -6,7 +6,14 @@ This is the GPUI edition of the N-Queens project. The solver library (`ga` and `
 
 ## Status
 
-Early work in progress. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 32, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, time) update while it searches. You can stop a run or reset the board. Changing a setting clears the board until you run again. Planned: solver settings and metrics.
+Early work in progress. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 32, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
+
+- **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
+- **Speed** limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
+- **Stop** cancels a run and keeps its board. **Reset** clears the board.
+- The **Settings** panel changes the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Changed values show in blue, and **Defaults** restores them.
+
+Changing the solver, size, seed, or a setting clears the board until you run again. Planned: metrics charts.
 
 ## Get started
 
@@ -29,7 +36,7 @@ println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().
 
 `ga::build_genetic_algorithm()` builds the genetic algorithm. `start_run()` and `step_run()` let a caller drive it one epoch at a time.
 
-`run::Run` wraps either solver behind one interface. `Run::step_for()` advances it for a time budget and `Run::progress()` returns the best board so far, which is how the GUI shows live progress from a background thread.
+`run::Run` wraps either solver behind one interface, configured by `run::RunConfig`. `Run::step_for()` advances it for a time budget, `Run::step_up_to()` also caps the number of steps, and `Run::progress()` returns the best board so far. This is how the GUI shows live progress from a background thread.
 
 ## Development
 
