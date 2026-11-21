@@ -8,6 +8,7 @@
 
 mod charts;
 mod side;
+mod toolbar;
 
 use std::{
     cell::Cell,
@@ -17,8 +18,8 @@ use std::{
 
 use gpui::{
     AsyncApp, Bounds, Context, FocusHandle, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Rgba, SharedString, Subscription, Task, WeakEntity, Window, canvas,
-    div, prelude::*, px, rgb,
+    MouseMoveEvent, Pixels, Rgba, SharedString, Size, Subscription, Task, WeakEntity, Window,
+    canvas, div, prelude::*, px, rgb,
 };
 use n_queens_problem_gpui::{
     Solver,
@@ -32,14 +33,14 @@ use super::{
     history::{RunHistory, Slot},
     presets::Preset,
     settings::{Direction, Setting},
-    theme::Theme,
+    store::{Saved, Store},
+    theme::{Theme, ThemeChoice},
     widgets::{accent_button, button, format_elapsed, group_digits, label, stat},
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
 const MAX_BOARD_SIZE: u16 = 100;
 const DEFAULT_BOARD_SIZE: u16 = ga::DEFAULT_BOARD_SIZE;
-const DEFAULT_SEED: u64 = 42;
 const BOARD_PIXELS: f32 = 560.0;
 /// Solver time per slice; about one frame, so progress redraws at roughly display rate.
 const SLICE_BUDGET: Duration = Duration::from_millis(16);
@@ -129,6 +130,20 @@ impl Speed {
             Self::Fast => "1k/s",
             Self::Max => "Max",
         }
+    }
+
+    /// The name saved in the settings file.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Slow => "slow",
+            Self::Medium => "medium",
+            Self::Fast => "fast",
+            Self::Max => "max",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|speed| speed.name() == name)
     }
 
     /// The most epochs or passes per second, or `None` for as fast as possible.
@@ -283,33 +298,67 @@ pub struct NQueensApp {
     /// Where the conflicts plot was last painted, to map the pointer to an iteration.
     plot_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 
+    theme_choice: ThemeChoice,
+    /// Where settings are saved; `None` keeps them in memory only, as in tests.
+    store: Option<Store>,
+    /// The window's size, saved so the next launch opens at the same size.
+    window_size: Option<Size<Pixels>>,
+    /// A short message about the last export or copy, and the task that clears it.
+    notice: Option<(SharedString, bool)>,
+    notice_task: Option<Task<()>>,
+
     /// Keeps keyboard focus in the window, so shortcuts reach it.
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
 impl NQueensApp {
-    /// The app as the root of `window`: focused for shortcuts, and redrawn when the
+    /// The app as the root of `window`, starting from `saved` settings and saving
+    /// changes to `store`. It takes keyboard focus for shortcuts and redraws when the
     /// system switches between light and dark.
-    pub fn new_in_window(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let app = Self::new(cx);
+    pub fn new_in_window(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        store: Option<Store>,
+        saved: &Saved,
+    ) -> Self {
+        let app = Self::from_saved(cx, saved);
         app.focus_handle.focus(window);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
-        // Clicking away from the seed field keeps a valid typed seed.
-        let seed_blur = cx.on_blur(&app.seed_focus, window, |this, window, cx| {
-            this.finish_seed_edit(window, cx);
-        });
+        let subscriptions = vec![
+            // Clicking away from the seed field keeps a valid typed seed.
+            cx.on_blur(&app.seed_focus, window, |this, window, cx| {
+                this.finish_seed_edit(window, cx);
+            }),
+            cx.observe_window_bounds(window, |this, window, _| {
+                this.window_size = Some(window.window_bounds().get_bounds().size);
+            }),
+            // Closing the window releases the app; quitting may not, so save on both.
+            cx.on_release(|this, _| this.persist()),
+            cx.on_app_quit(|this, _| {
+                this.persist();
+                async {}
+            }),
+        ];
         Self {
-            _subscriptions: vec![seed_blur],
+            store,
+            window_size: Some(window.window_bounds().get_bounds().size),
+            _subscriptions: subscriptions,
             ..app
         }
     }
 
+    /// The app with default settings, saving nothing.
+    #[cfg(test)]
     fn new(cx: &Context<Self>) -> Self {
+        Self::from_saved(cx, &Saved::default())
+    }
+
+    fn from_saved(cx: &Context<Self>, saved: &Saved) -> Self {
         Self {
-            config: Preset::Recommended.config(DEFAULT_SEED),
-            speed: Speed::Max,
+            config: saved.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE),
+            speed: Speed::from_name(&saved.speed).unwrap_or(Speed::Max),
             progress: None,
             error: None,
             phase: Phase::Idle,
@@ -327,15 +376,46 @@ impl NQueensApp {
             chart_hover: None,
             chart_span: None,
             chart_drag: None,
-            log_scale: true,
+            log_scale: saved.log_scale,
             shown_series: Shown {
                 best: true,
                 average: true,
             },
             shown_runs: [true; 2],
             plot_bounds: Rc::default(),
+            theme_choice: ThemeChoice::from_name(&saved.theme).unwrap_or(ThemeChoice::System),
+            store: None,
+            window_size: None,
+            notice: None,
+            notice_task: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: Vec::new(),
+        }
+    }
+
+    /// What the settings file should hold now.
+    fn saved(&self) -> Saved {
+        let mut saved = Saved {
+            speed: self.speed.name().to_owned(),
+            theme: self.theme_choice.name().to_owned(),
+            log_scale: self.log_scale,
+            window_width: self.window_size.map(|size| size.width.into()),
+            window_height: self.window_size.map(|size| size.height.into()),
+            ..Saved::default()
+        };
+        saved.set_config(&self.config);
+        saved
+    }
+
+    /// Saves the settings, if this app has a settings file.
+    fn persist(&self) {
+        if let Some(store) = &self.store
+            && let Err(error) = store.save(&self.saved())
+        {
+            log::warn!(
+                "could not save settings to {}: {error}",
+                store.path().display()
+            );
         }
     }
 
@@ -522,6 +602,7 @@ impl NQueensApp {
             return;
         };
         self.config = entry.config;
+        self.persist();
         self.progress = Some(entry.progress.clone());
         self.history.clone_from(&entry.samples);
         self.error = None;
@@ -539,6 +620,7 @@ impl NQueensApp {
         }
         if let Some(config) = self.runs.get(id).map(|entry| entry.config) {
             self.config = config;
+            self.persist();
             self.run(cx);
         }
     }
@@ -568,6 +650,7 @@ impl NQueensApp {
         let before = self.config;
         change(&mut self.config);
         if self.config != before {
+            self.persist();
             self.reset(cx);
         }
     }
@@ -621,6 +704,7 @@ impl NQueensApp {
     fn select_speed(&mut self, speed: Speed, cx: &mut Context<Self>) {
         // Speed only paces the driver, so a run in progress keeps going at the new pace.
         self.speed = speed;
+        self.persist();
         cx.notify();
     }
 
@@ -1050,7 +1134,7 @@ impl NQueensApp {
 
 impl Render for NQueensApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::for_appearance(window.appearance());
+        let theme = self.theme_choice.resolve(window.appearance());
         Self::bind_actions(div(), cx)
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
@@ -1076,12 +1160,8 @@ impl Render for NQueensApp {
                     .child(self.render_controls(theme, cx))
                     .child(self.render_board(theme, cx))
                     .child(self.render_stats(theme))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(theme.muted_text))
-                            .child(SHORTCUT_HINT),
-                    ),
+                    .child(self.render_toolbar(theme, cx))
+                    .child(self.render_hint_line(theme)),
             )
             .child(
                 div()
@@ -1627,7 +1707,9 @@ mod tests {
     #[gpui::test]
     fn every_shortcut_has_an_action_handler(cx: &mut TestAppContext) {
         cx.update(|cx| cx.bind_keys(key_bindings()));
-        let (app, cx) = cx.add_window_view(NQueensApp::new_in_window);
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            NQueensApp::new_in_window(window, cx, None, &Saved::default())
+        });
         cx.run_until_parked();
 
         cx.simulate_keystrokes("up up");
@@ -1656,7 +1738,9 @@ mod tests {
     #[gpui::test]
     fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContext) {
         cx.update(|cx| cx.bind_keys(key_bindings()));
-        let (app, cx) = cx.add_window_view(NQueensApp::new_in_window);
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            NQueensApp::new_in_window(window, cx, None, &Saved::default())
+        });
         cx.run_until_parked();
 
         cx.update(|window, cx| app.update(cx, |app, cx| app.start_seed_edit(window, cx)));
@@ -1697,5 +1781,67 @@ mod tests {
         let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
         app.update(cx, |app, cx| app.resize(1, cx));
         assert_eq!(app.read_with(cx, |app, _| app.config.size), MAX_BOARD_SIZE);
+    }
+
+    #[gpui::test]
+    fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
+        let directory =
+            std::env::temp_dir().join(format!("n_queens_app_settings_{}", std::process::id()));
+        let path = directory.join("settings.json");
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let store = Some(Store::new(path.clone()));
+            NQueensApp::new_in_window(window, cx, store, &Saved::default())
+        });
+        app.update(cx, |app, cx| {
+            app.apply_preset(Preset::MinConflicts, cx);
+            app.select_speed(Speed::Fast, cx);
+            app.select_theme(ThemeChoice::Light, cx);
+        });
+
+        let saved = Store::new(path.clone()).load();
+        assert_eq!(saved.speed, "fast");
+        assert_eq!(saved.theme, "light");
+        assert!(saved.window_width.is_some());
+        let expected = app.read_with(cx, |app, _| app.config);
+        assert_eq!(saved.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE), expected);
+
+        let restored = cx.update(|_, cx| cx.new(|cx| NQueensApp::from_saved(cx, &saved)));
+        restored.read_with(cx, |app, _| {
+            assert_eq!(app.config, expected);
+            assert_eq!(app.speed, Speed::Fast);
+            assert_eq!(app.theme_choice, ThemeChoice::Light);
+            assert!(app.store.is_none(), "an app without a store saves nothing");
+        });
+
+        // Closing the window saves state that changed without saving at once.
+        assert!(saved.log_scale);
+        app.update(cx, |app, _| app.log_scale = false);
+        // The window holds the only other handle, so closing it releases the app.
+        drop(app);
+        cx.update(|window, _| window.remove_window());
+        cx.run_until_parked();
+        let closed = Store::new(path).load();
+        let _ = std::fs::remove_dir_all(&directory);
+        assert!(!closed.log_scale);
+    }
+
+    #[gpui::test]
+    fn copy_cli_command_puts_the_current_settings_on_the_clipboard(cx: &mut TestAppContext) {
+        let app = new_app(cx, Solver::MinConflicts, 30);
+        app.update(cx, NQueensApp::copy_cli_command);
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        let expected = app.read_with(cx, |app, _| crate::gui::export::cli_command(&app.config));
+        assert_eq!(copied, Some(expected));
+        assert!(app.read_with(cx, |app, _| app.notice.is_some()));
+    }
+
+    #[gpui::test]
+    fn export_waits_for_a_run_that_is_not_moving(cx: &mut TestAppContext) {
+        let app = new_app(cx, Solver::Ga, TEST_SIZE);
+        assert!(!app.read_with(cx, |app, _| app.can_export()));
+        app.update(cx, NQueensApp::run);
+        assert!(!app.read_with(cx, |app, _| app.can_export()));
+        cx.run_until_parked();
+        assert!(app.read_with(cx, |app, _| app.can_export()));
     }
 }

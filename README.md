@@ -30,7 +30,20 @@ The **Progress** chart plots best and average conflicts per epoch (for min-confl
 
 The **History** tab keeps the last 10 finished or stopped runs of the session with their settings, outcome, best board, and up to 1,024 chart samples. Click a run to put it back on the board with its settings, or **Rerun** it. Pick one run as **A** and another as **B** to plot their best conflicts together under **Compare A/B**. The comparison notes whether the seeds match, and warns when board sizes or solvers differ.
 
-Changing the solver, size, seed, preset, or a setting clears the board until you run again. The window follows the system's light or dark appearance.
+Changing the solver, size, seed, preset, or a setting clears the board until you run again.
+
+### Export and reproduce
+
+- **Export CSV** saves the run on the board, once it has finished or is paused, through the system's save dialog; picking an existing file replaces it. Each row is one epoch or pass with the run's settings, stop reason, final epoch, restart count, and solver time repeated, so the file stays rectangular. For min-conflicts, `max_epochs` holds the pass limit and `current_conflicts_sum` the board under repair. A run reopened from the history holds at most 1,024 samples and is marked `downsampled`.
+- **Copy CLI command** copies a `cargo run` command with the current settings for the command-line edition. Run it in a checkout of `n_queens_problem_rust_cli`; the same seed gives the same result.
+
+A short confirmation, or the error if saving fails, replaces the shortcut line under the board for a few seconds.
+
+### Theme and saved settings
+
+**Theme** follows the system's light or dark appearance, or keeps the window **Dark** or **Light**. The title bar always follows the system.
+
+The app remembers the run settings, speed, theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. Run history is not saved. Missing or invalid values in the file fall back to the defaults; delete the file to start over.
 
 ### Keyboard shortcuts
 

@@ -3,8 +3,10 @@
 pub mod app;
 mod board;
 mod chart;
+mod export;
 mod history;
 mod presets;
 mod settings;
+pub mod store;
 mod theme;
 mod widgets;

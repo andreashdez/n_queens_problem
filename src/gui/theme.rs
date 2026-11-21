@@ -1,4 +1,5 @@
-//! Window colors for the dark and light system appearances, as `0xRRGGBB`.
+//! Window colors for the dark and light appearances, as `0xRRGGBB`, and the user's
+//! choice between them.
 
 use gpui::WindowAppearance;
 
@@ -127,6 +128,48 @@ impl Theme {
         match appearance {
             WindowAppearance::Light | WindowAppearance::VibrantLight => &Self::LIGHT,
             WindowAppearance::Dark | WindowAppearance::VibrantDark => &Self::DARK,
+        }
+    }
+}
+
+/// Which theme the window uses: the system's appearance, or one chosen by the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThemeChoice {
+    System,
+    Dark,
+    Light,
+}
+
+impl ThemeChoice {
+    pub const ALL: [Self; 3] = [Self::System, Self::Dark, Self::Light];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+        }
+    }
+
+    /// The name saved in the settings file.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.name() == name)
+    }
+
+    /// The theme to draw with while the system's appearance is `appearance`.
+    pub const fn resolve(self, appearance: WindowAppearance) -> &'static Theme {
+        match self {
+            Self::System => Theme::for_appearance(appearance),
+            Self::Dark => &Theme::DARK,
+            Self::Light => &Theme::LIGHT,
         }
     }
 }

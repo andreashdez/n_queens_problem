@@ -437,6 +437,7 @@ impl NQueensApp {
                     .py_0()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.log_scale = !this.log_scale;
+                        this.persist();
                         cx.notify();
                     })),
             )
