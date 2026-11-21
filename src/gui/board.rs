@@ -1,25 +1,42 @@
-//! Paints the chessboard and its queens straight onto a canvas.
+//! Paints the chessboard and its queens straight onto a canvas, and explains which
+//! queens attack the one being inspected.
 //!
 //! One canvas instead of one element per square keeps large boards cheap: a 100×100
 //! board is 5,000 quads and 100 queens, not 10,000 laid-out elements.
 
-use gpui::{App, Bounds, Pixels, SharedString, TextRun, Window, fill, point, px, rgb, size};
+use std::fmt::Write as _;
+
+use gpui::{
+    App, BorderStyle, Bounds, Pixels, Point, ShapedLine, SharedString, TextRun, Window, fill,
+    point, px, quad, rgb, rgba, size, transparent_black,
+};
 
 use super::theme::Theme;
 
 const QUEEN: &str = "♛";
 /// Below this many pixels per square, a queen is drawn as a dot instead of a glyph.
 const MIN_GLYPH_SQUARE: f32 = 14.0;
+/// Below this many pixels per square, attacked queens show no conflict count.
+const MIN_BADGE_SQUARE: f32 = 28.0;
 /// A queen glyph's font size relative to its square; the glyph draws smaller than its font size.
 const GLYPH_SCALE: f32 = 0.85;
 /// A queen dot's diameter relative to its square.
 const DOT_SCALE: f32 = 0.6;
+/// A conflict-count badge's diameter relative to its square.
+const BADGE_SCALE: f32 = 0.36;
+/// The most attackers the inspection text lists by position.
+const MAX_LISTED: usize = 6;
 
-/// What the board shows: queen rows by column, and each queen's conflict count.
+/// What the board shows: queen rows by column, each queen's conflict count, and
+/// what the user is pointing at.
 pub struct BoardView {
     pub size: u16,
     pub positions: Vec<u16>,
     pub conflicts: Vec<u32>,
+    /// The column of the queen being inspected.
+    pub selected: Option<usize>,
+    /// The square under the pointer, as `(column, row)`.
+    pub hovered: Option<(usize, usize)>,
     pub theme: &'static Theme,
 }
 
@@ -42,60 +59,73 @@ impl BoardView {
                 ),
             )
         };
+        let theme = self.theme;
 
-        window.paint_quad(fill(bounds, rgb(self.theme.light_square)));
+        window.paint_quad(fill(bounds, rgb(theme.light_square)));
         for row in 0..squares {
             for column in (0..squares).filter(|column| (row + column) % 2 == 1) {
-                window.paint_quad(fill(square(column, row), rgb(self.theme.dark_square)));
+                window.paint_quad(fill(square(column, row), rgb(theme.dark_square)));
             }
         }
 
-        let queens = self
+        let selected = self.selected.and_then(|column| {
+            let row = usize::from(*self.positions.get(column)?);
+            (row < squares).then_some((column, row))
+        });
+        if let Some((column, row)) = selected {
+            for (x, y) in diagonals(squares, column, row) {
+                window.paint_quad(fill(square(x, y), rgba(theme.diagonal)));
+            }
+        }
+        if let Some((column, row)) = self.hovered.filter(|(column, row)| {
+            *column < squares && *row < squares && selected != Some((*column, *row))
+        }) {
+            window.paint_quad(ring(square(column, row), px(2.0), theme.hover_ring));
+        }
+
+        let queens: Vec<_> = self
             .positions
             .iter()
             .enumerate()
             .filter(|(_, row)| usize::from(**row) < squares)
             .map(|(column, row)| {
-                let attacked = self.conflicts.get(column).copied().unwrap_or(0) > 0;
-                (square(column, usize::from(*row)), attacked)
-            });
+                let conflicts = self.conflicts.get(column).copied().unwrap_or(0);
+                (column, square(column, usize::from(*row)), conflicts)
+            })
+            .collect();
         let side = width / as_f32(squares);
         if side >= MIN_GLYPH_SQUARE {
-            self.paint_glyphs(queens, px(side * GLYPH_SCALE), window, cx);
+            self.paint_glyphs(&queens, px(side * GLYPH_SCALE), window, cx);
         } else {
-            self.paint_dots(queens, px(side * DOT_SCALE), window);
+            self.paint_dots(&queens, px(side * DOT_SCALE), window);
+        }
+
+        if let Some((column, row)) = selected {
+            let ring_width = px((side * 0.08).clamp(1.0, 3.0));
+            for attacker in attackers(&self.positions, column) {
+                if let Some((_, bounds, _)) = queens.iter().find(|(x, ..)| *x == attacker) {
+                    window.paint_quad(ring(*bounds, ring_width, theme.attacked_queen));
+                }
+            }
+            window.paint_quad(ring(square(column, row), ring_width, theme.selection));
+        }
+        if side >= MIN_BADGE_SQUARE {
+            paint_badges(&queens, px(side * BADGE_SCALE), theme, window, cx);
         }
     }
 
     fn paint_glyphs(
         &self,
-        queens: impl Iterator<Item = (Bounds<Pixels>, bool)>,
+        queens: &[(usize, Bounds<Pixels>, u32)],
         font_size: Pixels,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let font = window.text_style().font();
-        let shape = |color: u32, window: &Window| {
-            let run = TextRun {
-                len: QUEEN.len(),
-                font: font.clone(),
-                color: rgb(color).into(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            window.text_system().shape_line(
-                SharedString::new_static(QUEEN),
-                font_size,
-                &[run],
-                None,
-            )
-        };
-        let safe = shape(self.theme.queen, window);
-        let attacked = shape(self.theme.attacked_queen, window);
+        let safe = shape(QUEEN, font_size, self.theme.queen, window);
+        let attacked = shape(QUEEN, font_size, self.theme.attacked_queen, window);
 
-        for (square, is_attacked) in queens {
-            let glyph = if is_attacked { &attacked } else { &safe };
+        for (_, square, conflicts) in queens {
+            let glyph = if *conflicts > 0 { &attacked } else { &safe };
             let origin = point(
                 square.left() + (square.size.width - glyph.width) / 2.0,
                 square.top(),
@@ -110,12 +140,12 @@ impl BoardView {
     /// Every dot gets the same `diameter`, though rounding makes squares differ by a pixel.
     fn paint_dots(
         &self,
-        queens: impl Iterator<Item = (Bounds<Pixels>, bool)>,
+        queens: &[(usize, Bounds<Pixels>, u32)],
         diameter: Pixels,
         window: &mut Window,
     ) {
-        for (square, is_attacked) in queens {
-            let color = if is_attacked {
+        for (_, square, conflicts) in queens {
+            let color = if *conflicts > 0 {
                 self.theme.attacked_queen
             } else {
                 self.theme.queen
@@ -129,6 +159,165 @@ impl BoardView {
             );
             window.paint_quad(fill(dot, rgb(color)).corner_radii(diameter / 2.0));
         }
+    }
+}
+
+/// Each attacked queen's conflict count in a disc at its square's top-right corner,
+/// so conflicts read without relying on color.
+fn paint_badges(
+    queens: &[(usize, Bounds<Pixels>, u32)],
+    diameter: Pixels,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    for (_, square, conflicts) in queens.iter().filter(|(_, _, conflicts)| *conflicts > 0) {
+        let disc = Bounds::new(
+            point(square.right() - diameter - px(1.0), square.top() + px(1.0)),
+            size(diameter, diameter),
+        );
+        window.paint_quad(fill(disc, rgb(theme.attacked_queen)).corner_radii(diameter / 2.0));
+        let count = shape(
+            &conflicts.to_string(),
+            diameter * 0.75,
+            theme.on_accent,
+            window,
+        );
+        let origin = point(disc.left() + (diameter - count.width) / 2.0, disc.top());
+        if let Err(error) = count.paint(origin, diameter, window, cx) {
+            log::warn!("could not paint conflict count: {error}");
+        }
+    }
+}
+
+fn shape(text: &str, font_size: Pixels, color: u32, window: &Window) -> ShapedLine {
+    let run = TextRun {
+        len: text.len(),
+        font: window.text_style().font(),
+        color: rgb(color).into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(SharedString::from(text.to_owned()), font_size, &[run], None)
+}
+
+/// An outline drawn inside `bounds`.
+fn ring(bounds: Bounds<Pixels>, width: Pixels, color: u32) -> gpui::PaintQuad {
+    quad(
+        bounds,
+        px(0.0),
+        transparent_black(),
+        width,
+        rgb(color),
+        BorderStyle::Solid,
+    )
+}
+
+/// The other squares on the two diagonals through `(column, row)`.
+fn diagonals(squares: usize, column: usize, row: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..squares)
+        .filter(move |x| *x != column)
+        .flat_map(move |x| {
+            let distance = x.abs_diff(column);
+            [row.checked_sub(distance), Some(row + distance)]
+                .into_iter()
+                .flatten()
+                .filter(move |y| *y < squares)
+                .map(move |y| (x, y))
+        })
+}
+
+/// The square at `position`, as `(column, row)`, if it is on a board of `squares`
+/// squares a side painted in `bounds`.
+pub fn square_at(
+    bounds: Bounds<Pixels>,
+    squares: u16,
+    position: Point<Pixels>,
+) -> Option<(usize, usize)> {
+    let squares = usize::from(squares.max(1));
+    let x: f32 = (position.x - bounds.left()).into();
+    let y: f32 = (position.y - bounds.top()).into();
+    let index = |offset: f32, length: Pixels| {
+        let edges = edges(length.into(), squares);
+        (offset >= 0.0 && offset < edges[squares])
+            .then(|| edges.partition_point(|edge| *edge <= offset) - 1)
+    };
+    Some((index(x, bounds.size.width)?, index(y, bounds.size.height)?))
+}
+
+/// The columns of the queens sharing a diagonal with the queen in `column`.
+pub fn attackers(positions: &[u16], column: usize) -> Vec<usize> {
+    let Some(&row) = positions.get(column) else {
+        return Vec::new();
+    };
+    positions
+        .iter()
+        .enumerate()
+        .filter(|(other, other_row)| {
+            *other != column && usize::from(row.abs_diff(**other_row)) == other.abs_diff(column)
+        })
+        .map(|(other, _)| other)
+        .collect()
+}
+
+/// A line under the board about the inspected queen, or else the square under the
+/// pointer. Columns and rows count from 1 at the top left.
+pub fn inspection(
+    positions: &[u16],
+    selected: Option<usize>,
+    hovered: Option<(usize, usize)>,
+) -> String {
+    let at = |column: usize| (column + 1, usize::from(positions[column]) + 1);
+    if let Some(column) = selected.filter(|column| *column < positions.len()) {
+        let (x, y) = at(column);
+        let attackers = attackers(positions, column);
+        let mut text = format!("Queen at column {x}, row {y} ");
+        if attackers.is_empty() {
+            text.push_str("is safe: no queen shares its diagonals.");
+            return text;
+        }
+        let count = attackers.len();
+        let noun = if count == 1 { "queen" } else { "queens" };
+        let _ = write!(text, "is attacked by {count} {noun}: ");
+        let listed: Vec<String> = attackers
+            .iter()
+            .take(MAX_LISTED)
+            .map(|attacker| {
+                let (x, y) = at(*attacker);
+                format!("({x}, {y})")
+            })
+            .collect();
+        text.push_str(&listed.join(", "));
+        if count > MAX_LISTED {
+            let _ = write!(text, " and {} more", count - MAX_LISTED);
+        }
+        text.push_str(" as (column, row).");
+        return text;
+    }
+    match hovered {
+        Some((column, row)) => {
+            let mut text = format!("Column {}, row {}", column + 1, row + 1);
+            if positions
+                .get(column)
+                .is_some_and(|queen| usize::from(*queen) == row)
+            {
+                let count = attackers(positions, column).len();
+                match count {
+                    0 => text.push_str(" · safe queen"),
+                    1 => text.push_str(" · queen attacked by 1"),
+                    _ => {
+                        let _ = write!(text, " · queen attacked by {count}");
+                    }
+                }
+                text.push_str(" · click to inspect");
+            }
+            text
+        }
+        None if positions.is_empty() => String::new(),
+        None => "Click a queen to see which queens attack it.".to_owned(),
     }
 }
 
@@ -167,5 +356,81 @@ mod tests {
                 "{squares}: squares differ by at most a pixel"
             );
         }
+    }
+
+    #[test]
+    fn square_at_maps_the_pointer_to_a_square() {
+        let bounds = Bounds::new(point(px(100.0), px(50.0)), size(px(400.0), px(400.0)));
+        let at = |x: f32, y: f32| square_at(bounds, 8, point(px(x), px(y)));
+        assert_eq!(at(100.0, 50.0), Some((0, 0)));
+        assert_eq!(at(499.0, 449.0), Some((7, 7)));
+        assert_eq!(at(160.0, 110.0), Some((1, 1)));
+        assert_eq!(
+            at(150.0, 50.0),
+            Some((1, 0)),
+            "an edge belongs to the next square"
+        );
+        assert_eq!(at(99.0, 60.0), None);
+        assert_eq!(at(500.0, 60.0), None);
+        assert_eq!(at(200.0, 450.0), None);
+    }
+
+    #[test]
+    fn attackers_share_a_diagonal() {
+        let positions = [0, 1, 3, 2];
+        assert_eq!(attackers(&positions, 0), vec![1]);
+        assert_eq!(attackers(&positions, 1), vec![0]);
+        assert_eq!(attackers(&positions, 2), vec![3]);
+        assert_eq!(attackers(&positions, 9), Vec::<usize>::new());
+        let solved = [1, 3, 0, 2];
+        assert!((0..4).all(|column| attackers(&solved, column).is_empty()));
+    }
+
+    #[test]
+    fn diagonals_stay_on_the_board_and_skip_the_square_itself() {
+        let squares: Vec<_> = diagonals(4, 1, 1).collect();
+        assert_eq!(squares.len(), 5);
+        for square in [(0, 0), (0, 2), (2, 0), (2, 2), (3, 3)] {
+            assert!(squares.contains(&square), "{square:?}");
+        }
+        assert_eq!(diagonals(4, 0, 0).count(), 3);
+    }
+
+    #[test]
+    fn inspection_explains_the_selection_or_the_hovered_square() {
+        let positions = [0, 1, 3, 2];
+        assert_eq!(
+            inspection(&positions, Some(0), None),
+            "Queen at column 1, row 1 is attacked by 1 queen: (2, 2) as (column, row)."
+        );
+        assert_eq!(
+            inspection(&[1, 3, 0, 2], Some(2), Some((0, 0))),
+            "Queen at column 3, row 1 is safe: no queen shares its diagonals."
+        );
+        assert_eq!(
+            inspection(&positions, None, Some((2, 3))),
+            "Column 3, row 4 · queen attacked by 1 · click to inspect"
+        );
+        assert_eq!(
+            inspection(&positions, None, Some((2, 0))),
+            "Column 3, row 1"
+        );
+        assert_eq!(
+            inspection(&positions, None, None),
+            "Click a queen to see which queens attack it."
+        );
+        assert_eq!(inspection(&[], None, None), "");
+    }
+
+    #[test]
+    fn inspection_lists_a_few_attackers_and_counts_the_rest() {
+        // Every queen on the main diagonal attacks every other.
+        let positions: Vec<u16> = (0..10).collect();
+        let text = inspection(&positions, Some(0), None);
+        assert!(text.starts_with("Queen at column 1, row 1 is attacked by 9 queens: (2, 2), "));
+        assert!(
+            text.ends_with("(7, 7) and 3 more as (column, row)."),
+            "{text}"
+        );
     }
 }

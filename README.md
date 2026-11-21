@@ -8,14 +8,29 @@ This is the GPUI edition of the N-Queens project. The solver library (`ga` and `
 
 Early work in progress. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 100, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
 
+- **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **New seed**.
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
 - **Speed** limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board.
-- The **Settings** panel changes the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Changed values show in blue, and **Defaults** restores them.
+- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, the classic genetic algorithm, **Large board · 100×100**, and **Min-conflicts · 100×100**. A preset sets the solver, size, and every setting, and keeps the seed. Below them, change the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Changed values show in blue, and **Defaults** restores them.
 
-- The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Hover over a chart to read any epoch's values.
+### Inspect the board
 
-Changing the solver, size, seed, or a setting clears the board until you run again. The window follows the system's light or dark appearance.
+Attacked queens are red, with their number of attackers in a badge when the squares are large enough. Hover over a square to read its column and row, counted from 1 at the top left. Click a queen to inspect it: it gets a blue ring, its diagonals are tinted, its attackers get red rings, and the line under the board lists their positions. Click it again, click an empty square, or press Esc to clear the selection. The selection follows the column while a run continues.
+
+### Charts
+
+The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Hover over a chart to read any epoch's values.
+
+- **Log scale** (on by default) keeps small best counts readable next to the population average.
+- Scroll over a chart to zoom around the pointer, drag to pan, and double-click to show the whole run again. Both charts share the zoom.
+- Click a legend entry to hide or show its series.
+
+### Run history
+
+The **History** tab keeps the last 10 finished or stopped runs of the session with their settings, outcome, best board, and up to 1,024 chart samples. Click a run to put it back on the board with its settings, or **Rerun** it. Pick one run as **A** and another as **B** to plot their best conflicts together under **Compare A/B**. The comparison notes whether the seeds match, and warns when board sizes or solvers differ.
+
+Changing the solver, size, seed, preset, or a setting clears the board until you run again. The window follows the system's light or dark appearance.
 
 ### Keyboard shortcuts
 
@@ -23,7 +38,7 @@ Changing the solver, size, seed, or a setting clears the board until you run aga
 |---|---|
 | Space | Run, pause, or resume |
 | → | Step one epoch or pass |
-| Esc | Stop |
+| Esc | Stop, or clear the board's selection |
 | R | Reset the board |
 | ↑ / ↓ (or = / −) | Larger or smaller board |
 | N | New seed |

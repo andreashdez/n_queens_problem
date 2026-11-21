@@ -1,90 +1,358 @@
-//! The progress charts: conflicts per epoch or pass, and GA population diversity.
+//! The progress charts: conflicts per epoch or pass, GA population diversity, and two
+//! runs' best conflicts side by side.
 //!
 //! Each chart has one y-axis. Diversity is a share, not a conflict count, so it gets
 //! its own small chart under the conflicts chart, sharing its x-axis, rather than a
-//! second axis.
+//! second axis. Every chart shows a [`Span`] of iterations, the whole run unless the
+//! user has zoomed in.
 
-use gpui::{Bounds, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
+use gpui::{Bounds, ContentMask, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
 use n_queens_problem_gpui::run::Sample;
 
 use super::theme::Theme;
 
 /// About one bucket per horizontal pixel of the chart.
 pub const BUCKETS: usize = 320;
+/// The fewest iterations a zoomed chart shows.
+const MIN_SPAN: f64 = 8.0;
 const LINE_WIDTH: f32 = 2.0;
 const DOT_RADIUS: f32 = 4.0;
 const DOT_RING: f32 = 2.0;
 
-/// The samples that fall into one horizontal slot of the chart, merged.
+/// The iterations a chart shows across its width, from `start` to `end`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bucket {
-    /// The last iteration in the bucket, which sets its x-position.
-    pub iteration: u32,
-    /// The lowest best conflicts in the bucket.
-    pub best: f32,
-    /// The mean of the bucket's average conflicts.
-    pub average: f32,
-    /// The mean diversity, for GA runs.
-    pub diversity: Option<f32>,
-    pub restarted: bool,
+pub struct Span {
+    pub start: f64,
+    pub end: f64,
 }
 
-/// Everything the charts draw, prepared once per frame.
-pub struct ChartData {
-    pub buckets: Vec<Bucket>,
-    pub last_iteration: u32,
-    /// The top of the conflicts axis, a round number at or above every value.
-    pub y_max: f32,
-    /// The sample under the pointer, marked with a crosshair.
-    pub hovered: Option<Sample>,
+impl Span {
+    /// A whole run whose last iteration is `last`. It is at least one iteration
+    /// wide, so a run with only its starting board still has an x-axis.
+    pub fn full(last: u32) -> Self {
+        Self {
+            start: 0.0,
+            end: f64::from(last.max(1)),
+        }
+    }
+
+    pub fn width(self) -> f64 {
+        self.end - self.start
+    }
+
+    /// The iteration at a position across the chart, from 0.0 to 1.0.
+    pub fn at(self, fraction: f32) -> f64 {
+        f64::from(fraction).mul_add(self.width(), self.start)
+    }
+
+    /// Where an iteration sits across the chart; 0.0 to 1.0 when it is in the span.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "Positions on screen need far less than f32's precision."
+    )]
+    fn fraction(self, iteration: u32) -> f32 {
+        ((f64::from(iteration) - self.start) / self.width()) as f32
+    }
+
+    /// Scales the span by `factor` around the iteration at `anchor`, a position
+    /// across the chart, so that iteration stays under the pointer. A factor below
+    /// one zooms in. Returns `None` once the span covers the whole run.
+    pub fn zoom(self, anchor: f32, factor: f64, last: u32) -> Option<Self> {
+        let full = Self::full(last);
+        let width = (self.width() * factor).clamp(MIN_SPAN.min(full.width()), full.width());
+        if width >= full.width() {
+            return None;
+        }
+        let start = f64::from(anchor).mul_add(-width, self.at(anchor));
+        Some(
+            Self {
+                start,
+                end: start + width,
+            }
+            .within(full),
+        )
+    }
+
+    /// Moves the span by `fraction` of its width, staying within the whole run.
+    pub fn pan(self, fraction: f64, last: u32) -> Self {
+        let shift = fraction * self.width();
+        Self {
+            start: self.start + shift,
+            end: self.end + shift,
+        }
+        .within(Self::full(last))
+    }
+
+    /// The span shifted, keeping its width, so it lies inside `full`.
+    fn within(self, full: Self) -> Self {
+        let width = self.width().min(full.width());
+        let start = self.start.clamp(full.start, full.end - width);
+        Self {
+            start,
+            end: start + width,
+        }
+    }
+}
+
+/// How conflict counts map to height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scale {
+    Linear {
+        max: f32,
+    },
+    /// Logarithmic in one plus the value, so zero stays at the bottom and small
+    /// counts stay readable next to large ones.
+    Log {
+        max: f32,
+    },
+}
+
+impl Scale {
+    /// A conflicts axis whose top is a round number at or above `highest`.
+    pub fn conflicts(highest: f32, log: bool) -> Self {
+        let max = nice_ceiling(highest);
+        if log {
+            Self::Log { max }
+        } else {
+            Self::Linear { max }
+        }
+    }
+
+    /// The share axis for diversity, from 0 to 100 %.
+    pub const SHARE: Self = Self::Linear { max: 1.0 };
+
+    pub const fn max(self) -> f32 {
+        match self {
+            Self::Linear { max } | Self::Log { max } => max,
+        }
+    }
+
+    /// Where a value sits up the chart, from 0.0 at the bottom to 1.0 at the top.
+    fn fraction(self, value: f32) -> f32 {
+        match self {
+            Self::Linear { max } => value / max,
+            Self::Log { max } => value.max(0.0).ln_1p() / max.ln_1p(),
+        }
+    }
+}
+
+/// A series drawn as a line through `(iteration, value)` points.
+pub struct Line {
+    pub color: u32,
+    pub points: Vec<(u32, f32)>,
+}
+
+/// The iteration under the pointer, with a dot on each line there.
+pub struct Crosshair {
+    pub iteration: u32,
+    /// Each dot's value and color.
+    pub dots: Vec<(f32, u32)>,
+}
+
+/// Everything one chart draws, prepared once per frame.
+pub struct Plot {
+    pub span: Span,
+    pub scale: Scale,
+    /// Drawn in order, so later lines lie on top.
+    pub lines: Vec<Line>,
+    /// Iterations marked with a vertical line, such as restarts.
+    pub markers: Vec<u32>,
+    pub crosshair: Option<Crosshair>,
     pub theme: &'static Theme,
 }
 
-impl ChartData {
-    pub fn new(samples: &[Sample], hovered: Option<Sample>, theme: &'static Theme) -> Self {
-        let y_max = samples
-            .iter()
-            .map(|sample| sample.average_conflicts.max(as_f32(sample.best_conflicts)))
-            .fold(0.0, f32::max);
-        Self {
-            buckets: downsample(samples, BUCKETS),
-            last_iteration: samples.last().map_or(0, |sample| sample.iteration),
-            y_max: nice_ceiling(y_max),
-            hovered,
-            theme,
-        }
-    }
+/// Which conflict series a run's chart draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown {
+    pub best: bool,
+    pub average: bool,
+}
 
-    /// Where an iteration sits across the chart, from 0.0 to 1.0.
-    fn x(&self, iteration: u32) -> f32 {
-        if self.last_iteration == 0 {
-            0.0
-        } else {
-            as_f32(iteration) / as_f32(self.last_iteration)
-        }
+/// A run's best and average conflicts, with its restarts marked.
+pub fn conflicts_plot(
+    samples: &[Sample],
+    span: Span,
+    hovered: Option<Sample>,
+    shown: Shown,
+    log: bool,
+    theme: &'static Theme,
+) -> Plot {
+    let buckets = downsample(visible(samples, span), BUCKETS);
+    let highest = buckets
+        .iter()
+        .map(|bucket| {
+            let best = if shown.best {
+                as_f32(bucket.best_conflicts)
+            } else {
+                0.0
+            };
+            let average = if shown.average {
+                bucket.average_conflicts
+            } else {
+                0.0
+            };
+            best.max(average)
+        })
+        .fold(0.0, f32::max);
+    let series = |enabled: bool, color: u32, value: fn(&Sample) -> f32| {
+        enabled.then(|| Line {
+            color,
+            points: buckets
+                .iter()
+                .map(|bucket| (bucket.iteration, value(bucket)))
+                .collect(),
+        })
+    };
+    let average = series(shown.average, theme.series_average, |sample| {
+        sample.average_conflicts
+    });
+    let best = series(shown.best, theme.series_best, |sample| {
+        as_f32(sample.best_conflicts)
+    });
+    let crosshair = hovered.map(|sample| Crosshair {
+        iteration: sample.iteration,
+        dots: [
+            shown
+                .average
+                .then_some((sample.average_conflicts, theme.series_average)),
+            shown
+                .best
+                .then_some((as_f32(sample.best_conflicts), theme.series_best)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+    });
+    Plot {
+        span,
+        scale: Scale::conflicts(highest, log),
+        lines: average.into_iter().chain(best).collect(),
+        markers: buckets
+            .iter()
+            .filter(|bucket| bucket.restarted)
+            .map(|bucket| bucket.iteration)
+            .collect(),
+        crosshair,
+        theme,
     }
 }
 
+/// A GA run's share of distinct boards in its population.
+pub fn diversity_plot(
+    samples: &[Sample],
+    span: Span,
+    hovered: Option<Sample>,
+    theme: &'static Theme,
+) -> Plot {
+    let buckets = downsample(visible(samples, span), BUCKETS);
+    Plot {
+        span,
+        scale: Scale::SHARE,
+        lines: vec![Line {
+            color: theme.series_diversity,
+            points: buckets
+                .iter()
+                .filter_map(|bucket| bucket.diversity.map(|share| (bucket.iteration, share)))
+                .collect(),
+        }],
+        markers: Vec::new(),
+        crosshair: hovered.map(|sample| Crosshair {
+            iteration: sample.iteration,
+            dots: sample
+                .diversity
+                .map(|share| (share, theme.series_diversity))
+                .into_iter()
+                .collect(),
+        }),
+        theme,
+    }
+}
+
+/// Two runs' best conflicts on one axis: run A in the best-conflicts color and run B
+/// in the average color, a pair checked for color-vision deficiency.
+pub fn compare_plot(
+    runs: [&[Sample]; 2],
+    shown: [bool; 2],
+    span: Span,
+    hovered: Option<u32>,
+    log: bool,
+    theme: &'static Theme,
+) -> Plot {
+    let colors = [theme.series_best, theme.series_average];
+    let buckets = runs.map(|samples| downsample(visible(samples, span), BUCKETS));
+    let highest = buckets
+        .iter()
+        .zip(shown)
+        .filter(|(_, shown)| *shown)
+        .flat_map(|(buckets, _)| buckets.iter().map(|bucket| as_f32(bucket.best_conflicts)))
+        .fold(0.0, f32::max);
+    let lines = buckets
+        .iter()
+        .zip(colors)
+        .zip(shown)
+        .filter(|(_, shown)| *shown)
+        .map(|((buckets, color), _)| Line {
+            color,
+            points: buckets
+                .iter()
+                .map(|bucket| (bucket.iteration, as_f32(bucket.best_conflicts)))
+                .collect(),
+        })
+        .collect();
+    let crosshair = hovered.map(|iteration| Crosshair {
+        iteration,
+        dots: runs
+            .iter()
+            .zip(colors)
+            .zip(shown)
+            .filter(|(_, shown)| *shown)
+            .filter_map(|((samples, color), _)| {
+                sample_near(samples, f64::from(iteration))
+                    .map(|sample| (as_f32(sample.best_conflicts), color))
+            })
+            .collect(),
+    });
+    Plot {
+        span,
+        scale: Scale::conflicts(highest, log),
+        lines,
+        markers: Vec::new(),
+        crosshair,
+        theme,
+    }
+}
+
+/// The samples in `span`, plus one on each side so lines run to the chart's edges.
+pub fn visible(samples: &[Sample], span: Span) -> &[Sample] {
+    let first = samples
+        .partition_point(|sample| f64::from(sample.iteration) < span.start)
+        .saturating_sub(1);
+    let end = (samples.partition_point(|sample| f64::from(sample.iteration) <= span.end) + 1)
+        .min(samples.len());
+    samples.get(first..end).unwrap_or_default()
+}
+
 /// Merges samples into at most `buckets` slots by iteration, keeping each slot's
-/// lowest best, mean average and diversity, and any restart.
-pub fn downsample(samples: &[Sample], buckets: usize) -> Vec<Bucket> {
-    let Some(last) = samples.last() else {
+/// last iteration, lowest best, mean average and diversity, and any restart.
+pub fn downsample(samples: &[Sample], buckets: usize) -> Vec<Sample> {
+    let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
         return Vec::new();
     };
-    let span = u64::from(last.iteration) + 1;
+    let span = u64::from(last.iteration - first.iteration) + 1;
     let slots = u64::try_from(buckets.max(1)).unwrap_or(u64::MAX);
-    let mut merged: Vec<Bucket> = Vec::with_capacity(buckets.min(samples.len()));
+    let mut merged: Vec<Sample> = Vec::with_capacity(buckets.min(samples.len()));
     let mut current_slot = None;
     let mut count = 0.0_f32;
 
     for sample in samples {
-        let slot = u64::from(sample.iteration) * slots / span;
+        let slot = u64::from(sample.iteration - first.iteration) * slots / span;
         if current_slot == Some(slot) {
             let bucket = merged.last_mut().expect("a slot was opened");
             count += 1.0;
             bucket.iteration = sample.iteration;
-            bucket.best = bucket.best.min(as_f32(sample.best_conflicts));
-            bucket.average += (sample.average_conflicts - bucket.average) / count;
+            bucket.best_conflicts = bucket.best_conflicts.min(sample.best_conflicts);
+            bucket.average_conflicts +=
+                (sample.average_conflicts - bucket.average_conflicts) / count;
             if let (Some(mean), Some(value)) = (&mut bucket.diversity, sample.diversity) {
                 *mean += (value - *mean) / count;
             }
@@ -92,13 +360,7 @@ pub fn downsample(samples: &[Sample], buckets: usize) -> Vec<Bucket> {
         } else {
             current_slot = Some(slot);
             count = 1.0;
-            merged.push(Bucket {
-                iteration: sample.iteration,
-                best: as_f32(sample.best_conflicts),
-                average: sample.average_conflicts,
-                diversity: sample.diversity,
-                restarted: sample.restarted,
-            });
+            merged.push(*sample);
         }
     }
     merged
@@ -119,87 +381,56 @@ pub fn nice_ceiling(value: f32) -> f32 {
         .unwrap_or(10.0 * magnitude)
 }
 
-/// The sample nearest a position across the chart, from 0.0 to 1.0.
-pub fn sample_at(samples: &[Sample], fraction: f32) -> Option<Sample> {
-    let last = samples.last()?.iteration;
-    let target = (fraction.clamp(0.0, 1.0) * as_f32(last)).round();
-    let index = samples.partition_point(|sample| as_f32(sample.iteration) < target);
+/// The sample nearest a position across a chart showing `span`, from 0.0 to 1.0.
+pub fn sample_at(samples: &[Sample], span: Span, fraction: f32) -> Option<Sample> {
+    let last = samples.last()?;
+    let target = span
+        .at(fraction.clamp(0.0, 1.0))
+        .min(f64::from(last.iteration));
+    sample_near(samples, target)
+}
+
+/// The sample nearest `iteration`, or `None` past the run's last iteration.
+pub fn sample_near(samples: &[Sample], iteration: f64) -> Option<Sample> {
+    let last = samples.last()?;
+    let target = iteration.round();
+    if target > f64::from(last.iteration) {
+        return None;
+    }
+    let index = samples.partition_point(|sample| f64::from(sample.iteration) < target);
     samples.get(index.min(samples.len() - 1)).copied()
 }
 
-pub fn paint_conflicts(bounds: Bounds<Pixels>, data: &ChartData, window: &mut Window) {
-    paint_grid(bounds, data.theme, window);
-    for bucket in data.buckets.iter().filter(|bucket| bucket.restarted) {
-        paint_vertical(
-            bounds,
-            data.x(bucket.iteration),
-            data.theme.chart_restart,
-            window,
-        );
-    }
-    let y = |value: f32| value / data.y_max;
-    paint_line(
-        bounds,
-        data.buckets
-            .iter()
-            .map(|bucket| (data.x(bucket.iteration), y(bucket.average))),
-        data.theme.series_average,
-        data.theme.panel,
-        window,
-    );
-    paint_line(
-        bounds,
-        data.buckets
-            .iter()
-            .map(|bucket| (data.x(bucket.iteration), y(bucket.best))),
-        data.theme.series_best,
-        data.theme.panel,
-        window,
-    );
-    if let Some(sample) = data.hovered {
-        let x = data.x(sample.iteration);
-        paint_vertical(bounds, x, data.theme.chart_crosshair, window);
-        paint_dot(
-            bounds,
-            (x, y(sample.average_conflicts)),
-            data.theme.series_average,
-            data.theme.panel,
-            window,
-        );
-        paint_dot(
-            bounds,
-            (x, y(as_f32(sample.best_conflicts))),
-            data.theme.series_best,
-            data.theme.panel,
-            window,
-        );
-    }
-}
-
-pub fn paint_diversity(bounds: Bounds<Pixels>, data: &ChartData, window: &mut Window) {
-    paint_grid(bounds, data.theme, window);
-    paint_line(
-        bounds,
-        data.buckets.iter().filter_map(|bucket| {
-            bucket
-                .diversity
-                .map(|diversity| (data.x(bucket.iteration), diversity))
-        }),
-        data.theme.series_diversity,
-        data.theme.panel,
-        window,
-    );
-    if let Some(sample) = data.hovered {
-        let x = data.x(sample.iteration);
-        paint_vertical(bounds, x, data.theme.chart_crosshair, window);
-        if let Some(diversity) = sample.diversity {
-            paint_dot(
-                bounds,
-                (x, diversity),
-                data.theme.series_diversity,
-                data.theme.panel,
-                window,
-            );
+pub fn paint(bounds: Bounds<Pixels>, plot: &Plot, window: &mut Window) {
+    let theme = plot.theme;
+    paint_grid(bounds, theme, window);
+    let x = |iteration| plot.span.fraction(iteration);
+    let y = |value| plot.scale.fraction(value);
+    // Lines extend one sample past each edge, so clip them to the plot.
+    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        for iteration in &plot.markers {
+            paint_vertical(bounds, x(*iteration), theme.chart_restart, window);
+        }
+        for line in &plot.lines {
+            let points = line
+                .points
+                .iter()
+                .map(|(iteration, value)| to_pixel(bounds, (x(*iteration), y(*value))));
+            paint_line(points, line.color, theme.panel, window);
+        }
+    });
+    if let Some(crosshair) = &plot.crosshair {
+        let x = x(crosshair.iteration);
+        if (0.0..=1.0).contains(&x) {
+            paint_vertical(bounds, x, theme.chart_crosshair, window);
+            for (value, color) in &crosshair.dots {
+                paint_dot(
+                    to_pixel(bounds, (x, y(*value))),
+                    *color,
+                    theme.panel,
+                    window,
+                );
+            }
         }
     }
 }
@@ -225,16 +456,15 @@ fn paint_vertical(bounds: Bounds<Pixels>, x: f32, color: u32, window: &mut Windo
 }
 
 fn paint_line(
-    bounds: Bounds<Pixels>,
-    points: impl Iterator<Item = (f32, f32)>,
+    points: impl Iterator<Item = Point<Pixels>>,
     color: u32,
     ring: u32,
     window: &mut Window,
 ) {
-    let points: Vec<_> = points.map(|value| to_pixel(bounds, value)).collect();
+    let points: Vec<_> = points.collect();
     match points.as_slice() {
         [] => {}
-        [only] => paint_dot_at(*only, color, ring, window),
+        [only] => paint_dot(*only, color, ring, window),
         [first, rest @ ..] => {
             let mut builder = PathBuilder::stroke(px(LINE_WIDTH));
             builder.move_to(*first);
@@ -248,18 +478,8 @@ fn paint_line(
     }
 }
 
-fn paint_dot(
-    bounds: Bounds<Pixels>,
-    value: (f32, f32),
-    color: u32,
-    ring: u32,
-    window: &mut Window,
-) {
-    paint_dot_at(to_pixel(bounds, value), color, ring, window);
-}
-
 /// A dot with a ring in the panel color, so it stays legible where it crosses a line.
-fn paint_dot_at(center: Point<Pixels>, color: u32, ring: u32, window: &mut Window) {
+fn paint_dot(center: Point<Pixels>, color: u32, ring: u32, window: &mut Window) {
     for (radius, color) in [(DOT_RADIUS + DOT_RING, ring), (DOT_RADIUS, color)] {
         let radius = px(radius);
         window.paint_quad(
@@ -276,9 +496,11 @@ fn paint_dot_at(center: Point<Pixels>, color: u32, ring: u32, window: &mut Windo
 }
 
 /// Maps a chart position, with y measured up from the bottom, to window pixels.
+/// Heights are clamped to the plot; positions across it are not, so lines can run
+/// past its edges to be clipped there.
 fn to_pixel(bounds: Bounds<Pixels>, (x, y): (f32, f32)) -> Point<Pixels> {
     point(
-        bounds.left() + bounds.size.width * x.clamp(0.0, 1.0),
+        bounds.left() + bounds.size.width * x,
         bounds.bottom() - bounds.size.height * y.clamp(0.0, 1.0),
     )
 }
@@ -317,13 +539,15 @@ mod tests {
             .collect()
     }
 
+    const SHOW_BOTH: Shown = Shown {
+        best: true,
+        average: true,
+    };
+
     #[test]
     fn short_histories_keep_every_sample() {
         let samples = history(10);
-        let buckets = downsample(&samples, 320);
-        assert_eq!(buckets.len(), 10);
-        assert_eq!(buckets[3].iteration, 3);
-        assert!((buckets[3].best - 7.0).abs() < f32::EPSILON);
+        assert_eq!(downsample(&samples, 320), samples);
     }
 
     #[test]
@@ -333,13 +557,13 @@ mod tests {
         let buckets = downsample(&samples, 100);
         assert_eq!(buckets.len(), 100);
         assert_eq!(buckets.last().unwrap().iteration, 9_999);
-        assert!((buckets.last().unwrap().best - 1.0).abs() < f32::EPSILON);
+        assert_eq!(buckets.last().unwrap().best_conflicts, 1);
         assert_eq!(buckets.iter().filter(|bucket| bucket.restarted).count(), 1);
         // Each bucket averages 100 consecutive samples of 0..7, so means stay in range.
         assert!(
             buckets
                 .iter()
-                .all(|bucket| (0.0..=6.0).contains(&bucket.average))
+                .all(|bucket| (0.0..=6.0).contains(&bucket.average_conflicts))
         );
     }
 
@@ -348,9 +572,16 @@ mod tests {
         let samples = [sample(0, 9, 2.0), sample(1, 4, 4.0), sample(2, 6, 9.0)];
         let buckets = downsample(&samples, 1);
         assert_eq!(buckets.len(), 1);
-        assert!((buckets[0].best - 4.0).abs() < f32::EPSILON);
-        assert!((buckets[0].average - 5.0).abs() < 1e-5);
+        assert_eq!(buckets[0].best_conflicts, 4);
+        assert!((buckets[0].average_conflicts - 5.0).abs() < 1e-5);
         assert_eq!(buckets[0].iteration, 2);
+    }
+
+    #[test]
+    fn downsampling_a_slice_spreads_its_own_range_over_the_buckets() {
+        let samples = history(10_000);
+        let buckets = downsample(&samples[9_000..9_010], 320);
+        assert_eq!(buckets.len(), 10, "a narrow slice keeps every sample");
     }
 
     #[test]
@@ -371,23 +602,125 @@ mod tests {
     }
 
     #[test]
-    fn sample_at_finds_the_nearest_iteration() {
+    fn sample_at_finds_the_nearest_iteration_in_the_span() {
         let samples = history(101);
-        assert_eq!(sample_at(&samples, 0.0).unwrap().iteration, 0);
-        assert_eq!(sample_at(&samples, 0.5).unwrap().iteration, 50);
-        assert_eq!(sample_at(&samples, 1.0).unwrap().iteration, 100);
-        assert_eq!(sample_at(&samples, 2.0).unwrap().iteration, 100);
-        assert!(sample_at(&[], 0.5).is_none());
+        let full = Span::full(100);
+        assert_eq!(sample_at(&samples, full, 0.0).unwrap().iteration, 0);
+        assert_eq!(sample_at(&samples, full, 0.5).unwrap().iteration, 50);
+        assert_eq!(sample_at(&samples, full, 1.0).unwrap().iteration, 100);
+        assert_eq!(sample_at(&samples, full, 2.0).unwrap().iteration, 100);
+        assert!(sample_at(&[], full, 0.5).is_none());
+
+        let zoomed = Span {
+            start: 20.0,
+            end: 40.0,
+        };
+        assert_eq!(sample_at(&samples, zoomed, 0.0).unwrap().iteration, 20);
+        assert_eq!(sample_at(&samples, zoomed, 0.5).unwrap().iteration, 30);
     }
 
     #[test]
-    fn y_axis_covers_every_value() {
-        let data = ChartData::new(
-            &[sample(0, 3, 37.0), sample(1, 1, 12.0)],
+    fn sample_near_is_empty_past_the_end_of_a_run() {
+        let samples = history(11);
+        assert_eq!(sample_near(&samples, 4.4).unwrap().iteration, 4);
+        assert_eq!(sample_near(&samples, 10.0).unwrap().iteration, 10);
+        assert!(sample_near(&samples, 11.0).is_none());
+    }
+
+    #[test]
+    fn visible_keeps_the_span_and_one_sample_beyond_each_edge() {
+        let samples = history(100);
+        let span = Span {
+            start: 10.5,
+            end: 20.0,
+        };
+        let shown = visible(&samples, span);
+        assert_eq!(shown.first().unwrap().iteration, 10);
+        assert_eq!(shown.last().unwrap().iteration, 21);
+        assert_eq!(visible(&samples, Span::full(99)).len(), 100);
+    }
+
+    #[test]
+    fn zooming_keeps_the_anchor_under_the_pointer() {
+        let full = Span::full(1_000);
+        let zoomed = full.zoom(0.25, 0.5, 1_000).unwrap();
+        assert!((zoomed.width() - 500.0).abs() < 1e-9);
+        assert!((zoomed.at(0.25) - full.at(0.25)).abs() < 1e-9);
+
+        // Zooming out past the whole run returns to following it.
+        assert!(zoomed.zoom(0.5, 3.0, 1_000).is_none());
+        // Zooming in stops at the narrowest span.
+        let narrowest = full.zoom(0.5, 1e-6, 1_000).unwrap();
+        assert!((narrowest.width() - MIN_SPAN).abs() < 1e-9);
+    }
+
+    #[test]
+    fn panning_stays_within_the_run() {
+        let span = Span {
+            start: 100.0,
+            end: 200.0,
+        };
+        let moved = span.pan(0.5, 1_000);
+        assert!((moved.start - 150.0).abs() < 1e-9);
+        let left = span.pan(-5.0, 1_000);
+        assert!(left.start.abs() < 1e-9 && (left.width() - 100.0).abs() < 1e-9);
+        let right = span.pan(50.0, 1_000);
+        assert!((right.end - 1_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn log_scale_keeps_zero_at_the_bottom_and_lifts_small_values() {
+        let linear = Scale::conflicts(400.0, false);
+        let log = Scale::conflicts(400.0, true);
+        assert!(log.fraction(0.0).abs() < f32::EPSILON);
+        assert!((log.fraction(log.max()) - 1.0).abs() < 1e-6);
+        assert!(log.fraction(3.0) > 4.0 * linear.fraction(3.0));
+    }
+
+    #[test]
+    fn conflicts_axis_covers_only_the_shown_series() {
+        let samples = [sample(0, 3, 37.0), sample(1, 1, 12.0)];
+        let plot = conflicts_plot(
+            &samples,
+            Span::full(1),
             None,
+            SHOW_BOTH,
+            false,
             &Theme::DARK,
         );
-        assert!((data.y_max - 40.0).abs() < 1e-4);
-        assert_eq!(data.last_iteration, 1);
+        assert!((plot.scale.max() - 40.0).abs() < 1e-4);
+        assert_eq!(plot.lines.len(), 2);
+
+        let best_only = Shown {
+            best: true,
+            average: false,
+        };
+        let plot = conflicts_plot(
+            &samples,
+            Span::full(1),
+            None,
+            best_only,
+            false,
+            &Theme::DARK,
+        );
+        assert!((plot.scale.max() - 3.0).abs() < 1e-4);
+        assert_eq!(plot.lines.len(), 1);
+    }
+
+    #[test]
+    fn compare_marks_only_runs_that_reach_the_hovered_iteration() {
+        let short = history(5);
+        let long = history(50);
+        let plot = compare_plot(
+            [&short, &long],
+            [true, true],
+            Span::full(49),
+            Some(20),
+            true,
+            &Theme::DARK,
+        );
+        assert_eq!(plot.lines.len(), 2);
+        assert_eq!(plot.crosshair.unwrap().dots.len(), 1);
+        assert!((plot.scale.max() - 50.0).abs() < 1e-4);
     }
 }

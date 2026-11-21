@@ -29,6 +29,12 @@ pub struct Theme {
     pub board_border: u32,
     pub queen: u32,
     pub attacked_queen: u32,
+    /// The ring around the inspected queen.
+    pub selection: u32,
+    /// The tint over the inspected queen's diagonals, as `0xRRGGBBAA`.
+    pub diagonal: u32,
+    /// The outline of the square under the pointer.
+    pub hover_ring: u32,
 
     /// Best conflicts. With `series_average`, validated as a pair against `panel` with
     /// the dataviz palette checker for color-vision deficiency, normal-vision
@@ -67,6 +73,9 @@ impl Theme {
         board_border: 0x3d_2b_1f,
         queen: 0x1a_1a_1a,
         attacked_queen: 0xc0_1c_28,
+        selection: 0x1d_4e_d8,
+        diagonal: 0x3b_82_f6_66,
+        hover_ring: 0x5a_3e_2b,
 
         // CVD ΔE 26.8, normal-vision ΔE 31.8 against the panel.
         series_best: 0x39_87_e5,
@@ -101,6 +110,9 @@ impl Theme {
         board_border: 0x8a_6a_4f,
         queen: 0x1a_1a_1a,
         attacked_queen: 0xc0_1c_28,
+        selection: 0x1d_4e_d8,
+        diagonal: 0x3b_82_f6_66,
+        hover_ring: 0x5a_3e_2b,
 
         // CVD ΔE 24.7, normal-vision ΔE 33.6 against the panel.
         series_best: 0x2a_78_d6,
