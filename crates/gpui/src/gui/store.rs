@@ -5,7 +5,8 @@
 //! would reject fall back to the defaults too.
 
 use std::{
-    fs, io,
+    fs::{self, File},
+    io::{self, Write as _},
     ops::RangeInclusive,
     path::{Path, PathBuf},
 };
@@ -162,13 +163,24 @@ impl Store {
     }
 
     /// The saved settings; the defaults if there is no file or it cannot be read.
+    ///
+    /// A file that is not valid settings is renamed to `settings.json.bad` first, so
+    /// the next save does not overwrite what the user may want to repair.
     pub fn load(&self) -> Saved {
         match fs::read_to_string(&self.path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
-                log::warn!(
-                    "ignoring unreadable settings in {}: {error}",
-                    self.path.display()
-                );
+                let kept = self.path.with_extension("json.bad");
+                match fs::rename(&self.path, &kept) {
+                    Ok(()) => log::warn!(
+                        "ignoring unreadable settings in {}: {error}; kept them as {}",
+                        self.path.display(),
+                        kept.display()
+                    ),
+                    Err(rename_error) => log::warn!(
+                        "ignoring unreadable settings in {}: {error}; could not keep them: {rename_error}",
+                        self.path.display()
+                    ),
+                }
                 Saved::default()
             }),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Saved::default(),
@@ -182,15 +194,18 @@ impl Store {
         }
     }
 
-    /// Writes the settings through a temporary file, so a crash mid-write cannot
-    /// leave a half-written file behind.
+    /// Writes the settings through a temporary file that reaches the disk before it
+    /// replaces the old one, so neither a crash nor a power cut leaves a half-written
+    /// file behind.
     pub fn save(&self, saved: &Saved) -> io::Result<()> {
         if let Some(directory) = self.path.parent() {
             fs::create_dir_all(directory)?;
         }
         let text = serde_json::to_string_pretty(saved).map_err(io::Error::other)?;
         let temporary = self.path.with_extension("json.tmp");
-        fs::write(&temporary, text)?;
+        let mut file = File::create(&temporary)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
         fs::rename(&temporary, &self.path)
     }
 }
@@ -262,10 +277,15 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_file_loads_the_defaults() {
+    fn an_unreadable_file_loads_the_defaults_and_is_kept() {
         let temp = TempStore::new("corrupt");
         fs::create_dir_all(temp.store.path().parent().unwrap()).unwrap();
         fs::write(temp.store.path(), "{ not json").unwrap();
+        assert_eq!(temp.store.load(), Saved::default());
+
+        temp.store.save(&Saved::default()).unwrap();
+        let kept = temp.store.path().with_extension("json.bad");
+        assert_eq!(fs::read_to_string(kept).unwrap(), "{ not json");
         assert_eq!(temp.store.load(), Saved::default());
     }
 

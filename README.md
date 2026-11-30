@@ -51,7 +51,7 @@ A short confirmation, or the error if saving fails, replaces the shortcut line u
 
 **Theme** follows the system's light or dark appearance, or keeps the window **Dark** or **Light**. The title bar always follows the system.
 
-The app remembers the run settings, speed, theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. Run history is not saved. Missing or invalid values in the file fall back to the defaults; delete the file to start over.
+The app remembers the run settings, speed, theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. Run history is not saved. Missing or invalid values in the file fall back to the defaults; delete the file to start over. If the file is not valid JSON, the app starts with the defaults and keeps the old file as `settings.json.bad`.
 
 ### Keyboard shortcuts
 

@@ -1,0 +1,535 @@
+use gpui::{Entity, TestAppContext};
+
+use super::{driver::PACE_TICK, *};
+use crate::gui::chart;
+
+/// Large enough that runs take many epochs, small enough to finish quickly in debug builds.
+const TEST_SIZE: u16 = 32;
+
+fn new_app(cx: &mut TestAppContext, solver: Solver, size: u16) -> Entity<NQueensApp> {
+    cx.new(|cx| {
+        let mut app = NQueensApp::new(cx);
+        app.config.solver = solver;
+        app.config.size = size;
+        app
+    })
+}
+
+fn iteration(app: &Entity<NQueensApp>, cx: &TestAppContext) -> Option<u32> {
+    app.read_with(cx, |app, _| {
+        app.progress.as_ref().map(|progress| progress.iteration)
+    })
+}
+
+fn status(app: &Entity<NQueensApp>, cx: &TestAppContext) -> &'static str {
+    app.read_with(cx, |app, _| app.status(&Theme::DARK).0)
+}
+
+#[gpui::test]
+fn run_shows_a_solved_board(cx: &mut TestAppContext) {
+    for solver in Solver::ALL {
+        let app = new_app(cx, solver, 12);
+        app.update(cx, NQueensApp::run);
+        assert!(app.read_with(cx, |app, _| app.is_playing()));
+
+        cx.run_until_parked();
+        assert_eq!(status(&app, cx), "Solved", "{solver}");
+        app.read_with(cx, |app, _| {
+            assert!(app.is_idle());
+            assert!(app.can_reset());
+            let progress = app.progress.as_ref().unwrap();
+            assert_eq!(progress.board.get_positions().len(), 12);
+            assert_eq!(progress.board.get_conflicts_sum(), 0);
+        });
+    }
+}
+
+#[gpui::test]
+fn stop_cancels_a_playing_run_and_keeps_its_board(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.run(cx);
+        app.stop(cx);
+    });
+    assert_eq!(status(&app, cx), "Stopping");
+    cx.run_until_parked();
+
+    assert_eq!(status(&app, cx), "Stopped");
+    assert!(app.read_with(cx, |app, _| app.is_idle() && app.progress.is_some()));
+}
+
+#[gpui::test]
+fn step_starts_paused_then_advances_one_epoch_at_a_time(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, NQueensApp::step);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Paused");
+    assert_eq!(iteration(&app, cx), Some(0));
+
+    for expected in 1..=3 {
+        app.update(cx, NQueensApp::step);
+        cx.run_until_parked();
+        assert_eq!(iteration(&app, cx), Some(expected));
+        assert_eq!(status(&app, cx), "Paused");
+    }
+
+    app.update(cx, NQueensApp::run);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Solved");
+}
+
+#[gpui::test]
+fn pause_hands_the_run_back_and_resume_continues_it(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.run(cx);
+        app.pause(cx);
+    });
+    assert_eq!(status(&app, cx), "Pausing");
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Paused");
+    let paused_at = iteration(&app, cx).unwrap();
+
+    app.update(cx, NQueensApp::step);
+    cx.run_until_parked();
+    assert_eq!(iteration(&app, cx), Some(paused_at + 1));
+
+    app.update(cx, NQueensApp::stop);
+    assert_eq!(status(&app, cx), "Stopped");
+    assert_eq!(iteration(&app, cx), Some(paused_at + 1));
+}
+
+#[gpui::test]
+fn a_speed_limit_paces_the_run(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.select_speed(Speed::Slow, cx);
+        app.run(cx);
+    });
+    cx.run_until_parked();
+
+    // The first step is free; the next waits for credit at ten steps a second.
+    assert_eq!(status(&app, cx), "Running");
+    assert!(iteration(&app, cx).is_some_and(|iteration| iteration <= 2));
+
+    app.update(cx, NQueensApp::stop);
+    cx.executor().advance_clock(PACE_TICK);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Stopped");
+}
+
+#[gpui::test]
+fn reset_cancels_a_run_and_clears_the_board(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.run(cx);
+        app.reset(cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(status(&app, cx), "Ready");
+    app.read_with(cx, |app, _| {
+        assert!(app.progress.is_none());
+        assert!(!app.can_reset());
+        assert!(app.runs.is_empty(), "an abandoned run is not recorded");
+    });
+}
+
+#[gpui::test]
+fn settings_changes_reset_the_board_but_speed_does_not(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::MinConflicts, 8);
+    let run_to_end = |cx: &mut TestAppContext| {
+        app.update(cx, NQueensApp::run);
+        cx.run_until_parked();
+        assert_eq!(status(&app, cx), "Solved");
+    };
+
+    run_to_end(cx);
+    app.update(cx, |app, cx| {
+        app.select_solver(Solver::MinConflicts, cx);
+        app.select_speed(Speed::Fast, cx);
+    });
+    assert_eq!(status(&app, cx), "Solved");
+
+    app.update(cx, |app, cx| app.resize(1, cx));
+    assert_eq!(status(&app, cx), "Ready");
+
+    // A speed limit waits on timers, which only advance on request in tests.
+    app.update(cx, |app, cx| app.select_speed(Speed::Max, cx));
+    run_to_end(cx);
+    app.update(cx, |app, cx| {
+        app.step_setting(Setting::MaxPasses, Direction::Up, cx);
+    });
+    assert_eq!(status(&app, cx), "Ready");
+    assert!(!app.read_with(cx, |app, _| app.has_default_settings()));
+
+    app.update(cx, NQueensApp::restore_default_settings);
+    assert!(app.read_with(cx, |app, _| app.has_default_settings()));
+}
+
+#[gpui::test]
+fn a_changed_setting_reaches_the_next_run(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.config.ga.population = 10;
+        while app.config.ga.max_epochs > 10 {
+            app.step_setting(Setting::MaxEpochs, Direction::Down, cx);
+        }
+        app.run(cx);
+    });
+    cx.run_until_parked();
+
+    app.read_with(cx, |app, _| {
+        let progress = app.progress.as_ref().unwrap();
+        assert_eq!(progress.iteration_limit, 10);
+        assert!(progress.is_finished());
+    });
+}
+
+#[gpui::test]
+fn a_preset_fills_in_every_setting_but_the_seed(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.config.seed = 9;
+        app.apply_preset(Preset::MinConflicts, cx);
+    });
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config, Preset::MinConflicts.config(9));
+        assert_eq!(Preset::matching(&app.config), Some(Preset::MinConflicts));
+    });
+    app.update(cx, |app, cx| app.resize(-1, cx));
+    assert_eq!(
+        app.read_with(cx, |app, _| Preset::matching(&app.config)),
+        None
+    );
+}
+
+/// The history holds each iteration exactly once, from zero to the latest.
+fn assert_history_matches_progress(app: &Entity<NQueensApp>, cx: &TestAppContext) {
+    app.read_with(cx, |app, _| {
+        let progress = app.progress.as_ref().unwrap();
+        let iterations: Vec<u32> = app.history.iter().map(|sample| sample.iteration).collect();
+        let expected: Vec<u32> = (0..=progress.iteration).collect();
+        assert_eq!(iterations, expected);
+    });
+}
+
+#[gpui::test]
+fn history_covers_every_iteration_of_a_run(cx: &mut TestAppContext) {
+    for solver in Solver::ALL {
+        let app = new_app(cx, solver, TEST_SIZE);
+        app.update(cx, NQueensApp::run);
+        cx.run_until_parked();
+        assert_history_matches_progress(&app, cx);
+    }
+}
+
+#[gpui::test]
+fn history_survives_pause_step_and_resume_without_gaps(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, NQueensApp::step);
+    cx.run_until_parked();
+    assert_history_matches_progress(&app, cx);
+
+    app.update(cx, NQueensApp::step);
+    cx.run_until_parked();
+    assert_history_matches_progress(&app, cx);
+
+    app.update(cx, |app, cx| {
+        app.run(cx);
+        app.pause(cx);
+    });
+    cx.run_until_parked();
+    assert_history_matches_progress(&app, cx);
+
+    app.update(cx, NQueensApp::run);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Solved");
+    assert_history_matches_progress(&app, cx);
+
+    app.update(cx, NQueensApp::reset);
+    assert!(app.read_with(cx, |app, _| app.history.is_empty()));
+}
+
+#[gpui::test]
+fn finished_and_stopped_runs_are_recorded_and_can_be_shown_again(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::MinConflicts, 12);
+    app.update(cx, NQueensApp::run);
+    cx.run_until_parked();
+    let (first, first_board) = app.read_with(cx, |app, _| {
+        let positions = app.positions().to_vec();
+        (app.shown_entry.unwrap(), positions)
+    });
+
+    // A run stopped while paused is recorded too.
+    app.update(cx, |app, cx| {
+        app.config.solver = Solver::Ga;
+        app.config.size = TEST_SIZE;
+        app.step(cx);
+    });
+    cx.run_until_parked();
+    app.update(cx, NQueensApp::stop);
+    let second = app.read_with(cx, |app, _| {
+        assert_eq!(app.runs.len(), 2);
+        app.shown_entry.unwrap()
+    });
+    assert_ne!(first, second);
+
+    app.update(cx, |app, cx| app.show_entry(first, cx));
+    assert_eq!(status(&app, cx), "Solved");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config.solver, Solver::MinConflicts);
+        assert_eq!(app.config.size, 12);
+        assert_eq!(app.positions(), first_board);
+        assert_eq!(app.history[..], app.runs.get(first).unwrap().samples[..]);
+        assert_eq!(app.shown_entry, Some(first));
+    });
+
+    // Rerunning gives the same result, since the seed is the same.
+    app.update(cx, |app, cx| app.rerun(first, cx));
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.runs.len(), 3);
+        assert_eq!(app.positions(), first_board);
+    });
+}
+
+#[gpui::test]
+fn picking_two_runs_shows_their_comparison(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::MinConflicts, 12);
+    for seed in [1, 2] {
+        app.update(cx, |app, cx| {
+            app.config.seed = seed;
+            app.run(cx);
+        });
+        cx.run_until_parked();
+    }
+    let ids: Vec<u32> = app.read_with(cx, |app, _| {
+        app.runs.entries().map(|entry| entry.id).collect()
+    });
+
+    app.update(cx, |app, cx| app.pick_run(Slot::A, ids[0], cx));
+    assert_eq!(app.read_with(cx, |app, _| app.chart_tab), ChartTab::Run);
+    app.update(cx, |app, cx| app.pick_run(Slot::B, ids[1], cx));
+    assert_eq!(app.read_with(cx, |app, _| app.chart_tab), ChartTab::Compare);
+    app.update(cx, |app, cx| app.pick_run(Slot::B, ids[1], cx));
+    assert_eq!(app.read_with(cx, |app, _| app.chart_tab), ChartTab::Run);
+}
+
+#[gpui::test]
+fn clicking_a_queen_inspects_it_and_escape_clears_it(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::MinConflicts, 8);
+    app.update(cx, NQueensApp::run);
+    cx.run_until_parked();
+    let row = app.read_with(cx, |app, _| usize::from(app.positions()[3]));
+
+    app.update(cx, |app, cx| app.click_square((3, row), cx));
+    assert_eq!(app.read_with(cx, |app, _| app.selected_queen), Some(3));
+    app.update(cx, NQueensApp::escape);
+    assert_eq!(app.read_with(cx, |app, _| app.selected_queen), None);
+
+    app.update(cx, |app, cx| app.click_square((3, row), cx));
+    app.update(cx, |app, cx| app.click_square((3, row), cx));
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected_queen),
+        None,
+        "clicking the selected queen again clears it"
+    );
+    app.update(cx, |app, cx| {
+        app.click_square((3, row), cx);
+        app.click_square((3, (row + 1) % 8), cx);
+    });
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected_queen),
+        None,
+        "clicking an empty square clears it"
+    );
+
+    app.update(cx, |app, cx| {
+        app.click_square((3, row), cx);
+        app.run(cx);
+    });
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected_queen),
+        None,
+        "a new run clears it"
+    );
+}
+
+#[gpui::test]
+fn chart_readout_shows_the_hovered_or_latest_sample(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    let readout = app.read_with(cx, |app, _| app.chart_readout(None));
+    assert_eq!(readout, "Run a search to chart its progress.");
+
+    app.update(cx, NQueensApp::run);
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let last = app.history.last().unwrap().iteration;
+        assert!(
+            app.chart_readout(None)
+                .starts_with(&format!("Epoch {}", group_digits(last)))
+        );
+        let first = chart::sample_at(&app.history, Span::full(last), 0.0);
+        let readout = app.chart_readout(first);
+        assert!(readout.starts_with("Epoch 0 · Best "), "{readout}");
+        assert!(readout.contains("Diversity"), "{readout}");
+    });
+}
+
+#[gpui::test]
+fn space_toggles_between_running_and_paused(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, NQueensApp::toggle_run);
+    assert!(app.read_with(cx, |app, _| app.is_playing()));
+    app.update(cx, NQueensApp::toggle_run);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Paused");
+    app.update(cx, NQueensApp::toggle_run);
+    assert!(app.read_with(cx, |app, _| app.is_playing()));
+}
+
+#[gpui::test]
+fn every_shortcut_has_an_action_handler(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("up up");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.config.size),
+        DEFAULT_BOARD_SIZE + 2
+    );
+    cx.simulate_keystrokes("m 1");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config.solver, Solver::MinConflicts);
+        assert_eq!(app.speed, Speed::Slow);
+    });
+    cx.simulate_keystrokes("4 g space");
+    cx.run_until_parked();
+    assert_eq!(
+        app.read_with(cx, |app, _| app.status(&Theme::DARK).0),
+        "Solved"
+    );
+    cx.simulate_keystrokes("r");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.status(&Theme::DARK).0),
+        "Ready"
+    );
+}
+
+#[gpui::test]
+fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.run_until_parked();
+
+    cx.update(|window, cx| app.update(cx, |app, cx| app.start_seed_edit(window, cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("1 2 x 3 backspace 4 space");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.seed_draft.as_ref().unwrap().text, "124");
+        assert_eq!(app.speed, Speed::Max, "digits are not speed shortcuts");
+        assert!(app.is_idle(), "space does not start a run");
+    });
+    cx.simulate_keystrokes("enter");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config.seed, 124);
+        assert!(app.seed_draft.is_none());
+    });
+    // Shortcuts work again once the seed is applied.
+    cx.simulate_keystrokes("1");
+    assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Slow);
+
+    // A seed too large for 64 bits is flagged and not applied; Esc cancels it.
+    cx.update(|window, cx| app.update(cx, |app, cx| app.start_seed_edit(window, cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 enter");
+    assert!(app.read_with(cx, |app, _| app.seed_draft.as_ref().unwrap().invalid));
+    cx.simulate_keystrokes("escape");
+    app.read_with(cx, |app, _| {
+        assert!(app.seed_draft.is_none());
+        assert_eq!(app.config.seed, 124);
+    });
+}
+
+#[gpui::test]
+fn resize_stays_within_the_supported_range(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, MIN_BOARD_SIZE);
+    app.update(cx, |app, cx| app.resize(-1, cx));
+    assert_eq!(app.read_with(cx, |app, _| app.config.size), MIN_BOARD_SIZE);
+
+    let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
+    app.update(cx, |app, cx| app.resize(1, cx));
+    assert_eq!(app.read_with(cx, |app, _| app.config.size), MAX_BOARD_SIZE);
+}
+
+#[gpui::test]
+fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
+    let directory =
+        std::env::temp_dir().join(format!("n_queens_app_settings_{}", std::process::id()));
+    let path = directory.join("settings.json");
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let store = Some(Store::new(path.clone()));
+        NQueensApp::new_in_window(window, cx, store, &Saved::default())
+    });
+    app.update(cx, |app, cx| {
+        app.apply_preset(Preset::MinConflicts, cx);
+        app.select_speed(Speed::Fast, cx);
+        app.select_theme(ThemeChoice::Light, cx);
+    });
+    assert!(!path.exists(), "nothing is written before the save delay");
+    // Changes are written together once the save delay has passed.
+    cx.executor().advance_clock(SAVE_DELAY);
+    cx.run_until_parked();
+
+    let saved = Store::new(path.clone()).load();
+    assert_eq!(saved.speed, "fast");
+    assert_eq!(saved.theme, "light");
+    assert!(saved.window_width.is_some());
+    let expected = app.read_with(cx, |app, _| app.config);
+    assert_eq!(saved.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE), expected);
+
+    let restored = cx.update(|_, cx| cx.new(|cx| NQueensApp::from_saved(cx, &saved)));
+    restored.read_with(cx, |app, _| {
+        assert_eq!(app.config, expected);
+        assert_eq!(app.speed, Speed::Fast);
+        assert_eq!(app.theme_choice, ThemeChoice::Light);
+        assert!(app.store.is_none(), "an app without a store saves nothing");
+    });
+
+    // Closing the window saves state that changed without saving at once.
+    assert!(saved.log_scale);
+    app.update(cx, |app, _| app.log_scale = false);
+    // The window holds the only other handle, so closing it releases the app.
+    drop(app);
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    let closed = Store::new(path).load();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(!closed.log_scale);
+}
+
+#[gpui::test]
+fn copy_cli_command_puts_the_current_settings_on_the_clipboard(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::MinConflicts, 30);
+    app.update(cx, NQueensApp::copy_cli_command);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    let expected = app.read_with(cx, |app, _| crate::gui::export::cli_command(&app.config));
+    assert_eq!(copied, Some(expected));
+    assert!(app.read_with(cx, |app, _| app.notice.is_some()));
+}
+
+#[gpui::test]
+fn export_waits_for_a_run_that_is_not_moving(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    assert!(!app.read_with(cx, |app, _| app.can_export()));
+    app.update(cx, NQueensApp::run);
+    assert!(!app.read_with(cx, |app, _| app.can_export()));
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |app, _| app.can_export()));
+}
