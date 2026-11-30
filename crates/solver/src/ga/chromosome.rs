@@ -1,4 +1,4 @@
-use std::{error::Error, fmt, sync::OnceLock};
+use std::{cell::RefCell, error::Error, fmt, sync::OnceLock};
 
 use rand::{Rng, RngExt, seq::SliceRandom};
 
@@ -257,9 +257,8 @@ pub fn generate_distinct_random_values_with_rng(size: u16, rng: &mut impl Rng) -
 
 fn count_conflicts(positions: &[u16]) -> Vec<u32> {
     let size = positions.len();
-    let mut conflicts = vec![0; size];
     if size < 2 {
-        return conflicts;
+        return vec![0; size];
     }
 
     if positions.iter().any(|&y| usize::from(y) >= size) {
@@ -269,29 +268,17 @@ fn count_conflicts(positions: &[u16]) -> Vec<u32> {
         return count_conflicts_pairwise(positions);
     }
 
-    let diagonal_span = size * 2 - 1;
-    let diagonal_offset = size - 1;
-    let mut descending_diagonals = vec![0u32; diagonal_span];
-    let mut ascending_diagonals = vec![0u32; diagonal_span];
-
-    for (x, &y) in positions.iter().enumerate() {
-        let y = usize::from(y);
-        let descending_diagonal = x + diagonal_offset - y;
-        let ascending_diagonal = x + y;
-        descending_diagonals[descending_diagonal] += 1;
-        ascending_diagonals[ascending_diagonal] += 1;
-    }
-
-    for (x, &y) in positions.iter().enumerate() {
-        let y = usize::from(y);
-        let descending_diagonal = x + diagonal_offset - y;
-        let ascending_diagonal = x + y;
-        let descending_conflicts = descending_diagonals[descending_diagonal].saturating_sub(1);
-        let ascending_conflicts = ascending_diagonals[ascending_diagonal].saturating_sub(1);
-        conflicts[x] = descending_conflicts + ascending_conflicts;
-    }
-
-    conflicts
+    with_diagonal_counts(positions, |descending, ascending| {
+        positions
+            .iter()
+            .enumerate()
+            .map(|(x, &y)| {
+                let (descending_diagonal, ascending_diagonal) = diagonals_of(size, x, y);
+                descending[descending_diagonal].saturating_sub(1)
+                    + ascending[ascending_diagonal].saturating_sub(1)
+            })
+            .collect()
+    })
 }
 
 fn count_conflicts_sum(positions: &[u16]) -> u32 {
@@ -307,24 +294,43 @@ fn count_conflicts_sum(positions: &[u16]) -> u32 {
         return count_conflicts_sum_pairwise(positions);
     }
 
+    with_diagonal_counts(positions, |descending, ascending| {
+        descending
+            .iter()
+            .chain(ascending)
+            .map(|&count| conflicting_pair_count(count))
+            .sum()
+    })
+}
+
+thread_local! {
+    /// Scratch space for diagonal counts, reused so counting a board allocates nothing.
+    /// Every chromosome built counts its conflicts, and rayon builds them on many threads.
+    static DIAGONAL_COUNTS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Calls `count` with the number of queens on each descending and each ascending
+/// diagonal. `positions` must hold rows inside the board.
+fn with_diagonal_counts<R>(positions: &[u16], count: impl FnOnce(&[u32], &[u32]) -> R) -> R {
+    let size = positions.len();
     let diagonal_span = size * 2 - 1;
-    let diagonal_offset = size - 1;
-    let mut descending_diagonals = vec![0u32; diagonal_span];
-    let mut ascending_diagonals = vec![0u32; diagonal_span];
+    DIAGONAL_COUNTS.with_borrow_mut(|counts| {
+        counts.clear();
+        counts.resize(diagonal_span * 2, 0);
+        let (descending, ascending) = counts.split_at_mut(diagonal_span);
+        for (x, &y) in positions.iter().enumerate() {
+            let (descending_diagonal, ascending_diagonal) = diagonals_of(size, x, y);
+            descending[descending_diagonal] += 1;
+            ascending[ascending_diagonal] += 1;
+        }
+        count(descending, ascending)
+    })
+}
 
-    for (x, &y) in positions.iter().enumerate() {
-        let y = usize::from(y);
-        let descending_diagonal = x + diagonal_offset - y;
-        let ascending_diagonal = x + y;
-        descending_diagonals[descending_diagonal] += 1;
-        ascending_diagonals[ascending_diagonal] += 1;
-    }
-
-    descending_diagonals
-        .into_iter()
-        .chain(ascending_diagonals)
-        .map(conflicting_pair_count)
-        .sum()
+/// The descending and ascending diagonal indices of the queen at column `x`, row `y`.
+fn diagonals_of(size: usize, x: usize, y: u16) -> (usize, usize) {
+    let y = usize::from(y);
+    (x + size - 1 - y, x + y)
 }
 
 const fn conflicting_pair_count(count: u32) -> u32 {

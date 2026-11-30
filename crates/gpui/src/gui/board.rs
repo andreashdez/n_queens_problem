@@ -1,13 +1,14 @@
 //! Paints the chessboard and its queens straight onto a canvas, and explains which
 //! queens attack the one being inspected.
 //!
-//! One canvas instead of one element per square keeps large boards cheap: a 100×100
-//! board is 5,000 quads and 100 queens, not 10,000 laid-out elements.
+//! One canvas instead of one element per square keeps large boards cheap, and the
+//! dark squares go out as one path: each painted quad costs gpui's scene a sorted
+//! insertion, so a 100×100 board's 5,000 dark squares as quads took about 3 ms a frame.
 
 use std::fmt::Write as _;
 
 use gpui::{
-    App, BorderStyle, Bounds, Pixels, Point, ShapedLine, SharedString, TextRun, Window, fill,
+    App, BorderStyle, Bounds, Path, Pixels, Point, ShapedLine, SharedString, TextRun, Window, fill,
     point, px, quad, rgb, rgba, size, transparent_black,
 };
 
@@ -62,20 +63,20 @@ impl BoardView {
         let theme = self.theme;
 
         window.paint_quad(fill(bounds, rgb(theme.light_square)));
-        for row in 0..squares {
-            for column in (0..squares).filter(|column| (row + column) % 2 == 1) {
-                window.paint_quad(fill(square(column, row), rgb(theme.dark_square)));
-            }
-        }
+        let dark = (0..squares).flat_map(|row| {
+            (0..squares)
+                .filter(move |column| (row + column) % 2 == 1)
+                .map(move |column| (column, row))
+        });
+        window.paint_path(squares_path(bounds, dark, square), rgb(theme.dark_square));
 
         let selected = self.selected.and_then(|column| {
             let row = usize::from(*self.positions.get(column)?);
             (row < squares).then_some((column, row))
         });
         if let Some((column, row)) = selected {
-            for (x, y) in diagonals(squares, column, row) {
-                window.paint_quad(fill(square(x, y), rgba(theme.diagonal)));
-            }
+            let tinted = squares_path(bounds, diagonals(squares, column, row), square);
+            window.paint_path(tinted, rgba(theme.diagonal));
         }
         if let Some((column, row)) = self.hovered.filter(|(column, row)| {
             *column < squares && *row < squares && selected != Some((*column, *row))
@@ -214,6 +215,26 @@ fn ring(bounds: Bounds<Pixels>, width: Pixels, color: u32) -> gpui::PaintQuad {
         rgb(color),
         BorderStyle::Solid,
     )
+}
+
+/// The given squares filled as one path, two triangles each.
+fn squares_path(
+    bounds: Bounds<Pixels>,
+    squares: impl Iterator<Item = (usize, usize)>,
+    square: impl Fn(usize, usize) -> Bounds<Pixels>,
+) -> Path<Pixels> {
+    // Texture coordinates of (0, 1) mark a triangle as fully covered, as for straight lines.
+    let solid = (point(0.0, 1.0), point(0.0, 1.0), point(0.0, 1.0));
+    let mut path = Path::new(bounds.origin);
+    for (column, row) in squares {
+        let square = square(column, row);
+        let (top_left, bottom_right) = (square.origin, square.bottom_right());
+        let top_right = point(bottom_right.x, top_left.y);
+        let bottom_left = point(top_left.x, bottom_right.y);
+        path.push_triangle((top_left, top_right, bottom_right), solid);
+        path.push_triangle((top_left, bottom_right, bottom_left), solid);
+    }
+    path
 }
 
 /// The other squares on the two diagonals through `(column, row)`.

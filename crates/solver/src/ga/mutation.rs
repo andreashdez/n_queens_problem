@@ -1,7 +1,6 @@
 //! Swap mutation for the non-elite population.
 
 use rand::RngExt;
-use rayon::prelude::*;
 
 use super::{
     GeneticAlgorithm,
@@ -22,14 +21,10 @@ impl GeneticAlgorithm {
         );
         select_elites_to_front(&mut self.population, elite_count);
 
-        let mut planned_swaps = vec![None; self.population.len()];
+        // Draw every swap serially so a seed always mutates the same way, and apply each
+        // as it is drawn: a swap is one O(n) recount, too little work to hand to rayon.
         let rng = &mut self.rng;
-
-        for (index, chromosome) in self.population.iter().enumerate() {
-            if index < elite_count {
-                continue;
-            }
-
+        for chromosome in self.population.iter_mut().skip(elite_count) {
             if rng.random::<f32>() < mutation_rate {
                 let chromosome_size = chromosome.get_positions().len();
                 if chromosome_size < 2 {
@@ -42,18 +37,9 @@ impl GeneticAlgorithm {
                     index_two += 1;
                 }
 
-                planned_swaps[index] = Some((index_one, index_two));
+                chromosome.mutate_swap_at(index_one, index_two);
             }
         }
-
-        self.population
-            .par_iter_mut()
-            .enumerate()
-            .for_each(|(index, chromosome)| {
-                if let Some((index_one, index_two)) = planned_swaps[index] {
-                    chromosome.mutate_swap_at(index_one, index_two);
-                }
-            });
     }
 }
 
