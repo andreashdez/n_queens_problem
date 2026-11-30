@@ -13,15 +13,15 @@ env:
 
 jobs:
   ci:
-    name: Format, lint, build, test
+    name: Format, lint, test
     if: github.event_name != 'schedule'
     # gpui's Linux backends need extra system packages; macOS builds out of the box.
     runs-on: macos-latest
 
     steps:
     - uses: actions/checkout@v4
-    - name: Install rustfmt and clippy
-      run: rustup component add rustfmt clippy
+    - name: Install the toolchain from rust-toolchain.toml
+      run: rustup toolchain install
     - name: Cache Rust dependencies and build output
       uses: Swatinem/rust-cache@v2
       with:
@@ -30,8 +30,6 @@ jobs:
       run: cargo fmt --all --check
     - name: Run clippy
       run: cargo clippy --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
-    - name: Build
-      run: cargo build --workspace --verbose
     - name: Run default-feature tests
       run: cargo test --workspace --verbose
     - name: Run all-features tests
@@ -46,8 +44,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: Install clippy
-      run: rustup component add clippy
+    - name: Install the toolchain from rust-toolchain.toml
+      run: rustup toolchain install
     - name: Cache Rust dependencies and build output
       uses: Swatinem/rust-cache@v2
       with:
@@ -68,8 +66,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: Install clippy
-      run: rustup component add clippy
+    - name: Install the toolchain from rust-toolchain.toml
+      run: rustup toolchain install
     - name: Cache Rust dependencies and build output
       uses: Swatinem/rust-cache@v2
       with:
