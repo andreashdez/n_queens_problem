@@ -4,7 +4,10 @@ use rand::{Rng, RngExt};
 use rayon::prelude::*;
 
 use super::{
-    GeneticAlgorithm, SelectionStrategy, chromosome::Chromosome, selection::cumulative_fitness,
+    GeneticAlgorithm, SelectionStrategy,
+    chromosome::Chromosome,
+    selection::cumulative_fitness,
+    share::{Rounding, share_of},
 };
 
 impl GeneticAlgorithm {
@@ -104,12 +107,6 @@ fn build_offspring(population: &[Chromosome], plans: &[OffspringPlan]) -> Vec<Ch
         .collect()
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "A finite positive ratio is rounded to a nonnegative count; float-to-integer conversion saturates."
-)]
 pub(super) fn offspring_count_for_population(
     target_population_size: usize,
     offspring_ratio: f32,
@@ -118,9 +115,7 @@ pub(super) fn offspring_count_for_population(
         return 0;
     }
 
-    ((target_population_size as f64) * f64::from(offspring_ratio))
-        .round()
-        .max(1.0) as usize
+    share_of(target_population_size, offspring_ratio, Rounding::Nearest).max(1)
 }
 
 /// Reusable buffers for [`pmx_with_crossover_points`].

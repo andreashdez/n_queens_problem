@@ -2,7 +2,11 @@
 
 use rand::RngExt;
 
-use super::{GeneticAlgorithm, SelectionStrategy, chromosome::Chromosome};
+use super::{
+    GeneticAlgorithm, SelectionStrategy,
+    chromosome::Chromosome,
+    share::{Rounding, share_of},
+};
 
 impl GeneticAlgorithm {
     pub(super) fn select_parent_index(
@@ -115,27 +119,18 @@ impl GeneticAlgorithm {
     }
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "The validated positive ratio is rounded and bounded by both population sizes."
-)]
 pub(super) fn elite_count_for_population(
     target_population_size: usize,
     population_size: usize,
     elite_ratio: f32,
 ) -> usize {
-    if target_population_size == 0
-        || population_size == 0
-        || elite_ratio <= 0.0
-        || !elite_ratio.is_finite()
-    {
+    if population_size == 0 {
         return 0;
     }
 
-    let elite_count = ((target_population_size as f32) * elite_ratio).round() as usize;
-    elite_count.min(target_population_size).min(population_size)
+    share_of(target_population_size, elite_ratio, Rounding::Nearest)
+        .min(target_population_size)
+        .min(population_size)
 }
 
 pub(super) fn select_elites_to_front(population: &mut [Chromosome], elite_count: usize) {

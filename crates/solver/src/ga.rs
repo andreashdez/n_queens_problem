@@ -37,6 +37,7 @@ mod local_search;
 mod metrics;
 mod mutation;
 mod selection;
+mod share;
 
 const TARGET_EPOCH_PROGRESS_LOGS: u32 = 20;
 const TARGET_STAGNATION_RESETS: u32 = 20;

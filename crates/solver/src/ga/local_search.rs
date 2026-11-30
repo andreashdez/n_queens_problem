@@ -6,6 +6,7 @@ use super::{
     GeneticAlgorithm,
     chromosome::Chromosome,
     selection::{elite_count_for_population, normalize_unit_interval, select_elites_to_front},
+    share::{Rounding, share_of},
 };
 
 impl GeneticAlgorithm {
@@ -52,15 +53,7 @@ fn local_search_candidate_count(non_elite_count: usize, local_search_rate: f32) 
         return 0;
     }
 
-    #[allow(clippy::cast_precision_loss)]
-    let non_elite_count = non_elite_count as f32;
-    let count = (non_elite_count * local_search_rate)
-        .round()
-        .clamp(1.0, non_elite_count);
-
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let count = count as usize;
-    count
+    share_of(non_elite_count, local_search_rate, Rounding::Nearest).clamp(1, non_elite_count)
 }
 
 fn improve_chromosome_with_local_search(

@@ -4,9 +4,11 @@ use super::{
     GeneticAlgorithm,
     chromosome::{self, Chromosome},
     selection::{elite_count_for_population, normalize_unit_interval},
+    share::{Rounding, scaled_share_of, share_of},
 };
 
-const SOFT_RESTART_ELITE_RATIO_SCALE: f32 = 0.4;
+/// A soft restart keeps 40 % of the usual elites, as a fraction so it scales exactly.
+const SOFT_RESTART_ELITE_RATIO_SCALE: (u128, u128) = (2, 5);
 
 impl GeneticAlgorithm {
     pub(super) fn refresh_low_diversity_population(
@@ -73,15 +75,12 @@ impl GeneticAlgorithm {
             .map_or(0, |chromosome| chromosome.get_positions().len());
         let board_size = u16::try_from(board_size).expect("board size should fit into u16");
 
-        #[allow(
-            clippy::cast_precision_loss,
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "Rounded restart survivor count is clamped to the available population below."
-        )]
-        let mut elite_count =
-            ((self.target_population_size as f32) * elite_ratio * SOFT_RESTART_ELITE_RATIO_SCALE)
-                .round() as usize;
+        let mut elite_count = scaled_share_of(
+            self.target_population_size,
+            elite_ratio,
+            SOFT_RESTART_ELITE_RATIO_SCALE,
+            Rounding::Nearest,
+        );
         elite_count = elite_count
             .max(1)
             .min(self.target_population_size)
@@ -105,19 +104,13 @@ impl GeneticAlgorithm {
     }
 }
 
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "The validated positive ratio is rounded up and bounded by the population size."
-)]
 fn minimum_unique_chromosomes(target_population_size: usize, min_diversity_ratio: f32) -> usize {
     if target_population_size == 0 || min_diversity_ratio <= 0.0 || !min_diversity_ratio.is_finite()
     {
         return 0;
     }
 
-    let minimum = ((target_population_size as f32) * min_diversity_ratio).ceil() as usize;
+    let minimum = share_of(target_population_size, min_diversity_ratio, Rounding::Up);
     if target_population_size > 1 {
         minimum.max(2).min(target_population_size)
     } else {
