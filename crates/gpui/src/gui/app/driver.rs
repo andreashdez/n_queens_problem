@@ -308,7 +308,7 @@ async fn drive_run(this: WeakEntity<NQueensApp>, cx: &mut AsyncApp, source: Sour
 
     // The app already holds a resumed run's history, so send only what comes next.
     let mut sent = if is_new { 0 } else { run.sample_count() };
-    let mut pacer = Pacer::new();
+    let mut pacer = Pacer::new(Instant::now());
     loop {
         let Ok((request, speed)) = this.update(cx, |app, _| (app.request, app.speed)) else {
             return;
@@ -319,7 +319,7 @@ async fn drive_run(this: WeakEntity<NQueensApp>, cx: &mut AsyncApp, source: Sour
         }
         let max_steps = match speed.steps_per_second() {
             None => u32::MAX,
-            Some(rate) => match pacer.allowance(rate) {
+            Some(rate) => match pacer.allowance(rate, Instant::now()) {
                 0 => {
                     background.timer(PACE_TICK).await;
                     continue;
@@ -357,22 +357,21 @@ struct Pacer {
 }
 
 impl Pacer {
-    fn new() -> Self {
+    const fn new(now: Instant) -> Self {
         // Start with one step's credit, so a run starts moving at once.
         Self {
             credit: 1.0,
-            last: Instant::now(),
+            last: now,
         }
     }
 
-    /// How many steps may be taken now.
+    /// How many steps may be taken at `now`.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "The credit is non-negative and capped well below u32::MAX."
     )]
-    fn allowance(&mut self, steps_per_second: u32) -> u32 {
-        let now = Instant::now();
+    fn allowance(&mut self, steps_per_second: u32, now: Instant) -> u32 {
         let rate = f64::from(steps_per_second);
         // Cap the credit at a tenth of a second, so a stall doesn't cause a burst.
         self.credit = rate
@@ -382,5 +381,24 @@ impl Pacer {
         let allowed = self.credit.floor();
         self.credit -= allowed;
         allowed as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pacer_spreads_steps_at_the_rate_and_caps_bursts() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let mut pacer = Pacer::new(start);
+        assert_eq!(pacer.allowance(100, start), 1, "the first step is free");
+        assert_eq!(pacer.allowance(100, start), 0);
+        // 25 ms at 100 steps a second is 2.5 steps: two now, and half a step kept.
+        assert_eq!(pacer.allowance(100, at(25)), 2);
+        assert_eq!(pacer.allowance(100, at(30)), 1);
+        // A long stall earns at most a tenth of a second's steps, plus one.
+        assert_eq!(pacer.allowance(100, at(10_030)), 11);
     }
 }

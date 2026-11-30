@@ -20,6 +20,44 @@ fn ga_seed_reproduces_its_run() {
     );
 }
 
+/// The run's best board and per-epoch conflicts on a rayon pool of `threads`.
+fn ga_run_on_threads(threads: usize) -> (Vec<u16>, Vec<(u32, u32, u32)>) {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap();
+    pool.install(|| {
+        // 1,000 offspring an epoch is past the size where crossover goes parallel,
+        // and local search draws its own candidates.
+        let config = GaConfig::new(24, 2_000, 20, 7).with_local_search_rate(0.05);
+        let mut solver = ga::build_genetic_algorithm(config).unwrap();
+        let mut epochs = Vec::new();
+        solver.run_algorithm_with_progress(|snapshot| {
+            let metrics = snapshot.metrics();
+            epochs.push((
+                metrics.epoch(),
+                metrics.best_conflicts_sum(),
+                metrics.average_conflicts_sum().to_bits(),
+            ));
+            true
+        });
+        (
+            solver.get_best_chromosome().get_positions().to_vec(),
+            epochs,
+        )
+    })
+}
+
+#[test]
+fn ga_results_do_not_depend_on_the_thread_count() {
+    let single = ga_run_on_threads(1);
+    assert!(
+        single.1.len() > 1,
+        "the run lasts more than its starting epoch"
+    );
+    assert_eq!(single, ga_run_on_threads(4));
+}
+
 #[test]
 fn unsolved_ga_seed_reproduces_its_best_board() {
     let mut solver = ga::build_genetic_algorithm(GaConfig::new(32, 200, 25, 7)).unwrap();

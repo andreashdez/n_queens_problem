@@ -137,7 +137,10 @@ pub fn cli_command(config: &RunConfig) -> String {
 mod tests {
     use std::time::Duration;
 
-    use n_queens_problem::run::Run;
+    use n_queens_problem::{
+        ga::{SelectionStrategy, StopReason},
+        run::Run,
+    };
 
     use super::*;
 
@@ -207,6 +210,31 @@ mod tests {
         let csv = csv(&config, &progress, &thinned);
         let last = columns(csv.lines().last().unwrap());
         assert_eq!(column(&last, "downsampled"), "true");
+    }
+
+    /// The CSV has no quoting, so no value written as text may contain a separator.
+    #[test]
+    fn every_strategy_and_stop_reason_keeps_rows_rectangular() {
+        let mut config = RunConfig::new(Solver::Ga, 8, 5);
+        let (mut progress, samples) = finished(config);
+        let width = columns(CSV_HEADER).len();
+        for strategy in [SelectionStrategy::Roulette, SelectionStrategy::Tournament] {
+            for reason in [
+                StopReason::Solved,
+                StopReason::EpochLimit,
+                StopReason::Cancelled,
+                StopReason::Unsolvable,
+            ] {
+                config.ga.selection_strategy = strategy;
+                progress.stop_reason = Some(reason);
+                let csv = csv(&config, &progress, &samples);
+                assert!(!csv.contains('"'), "{strategy} {reason}");
+                assert!(
+                    csv.lines().all(|line| columns(line).len() == width),
+                    "{strategy} {reason}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -28,12 +28,17 @@ impl SeedDraft {
     }
 
     /// Types the digits in `typed`, ignoring anything else and digits past the 20th.
+    /// Text without digits, such as a pasted word, leaves the field as it was.
     fn insert(&mut self, typed: &str) {
+        let mut digits = typed.chars().filter(char::is_ascii_digit).peekable();
+        if digits.peek().is_none() {
+            return;
+        }
         if self.selected {
             self.text.clear();
             self.selected = false;
         }
-        for digit in typed.chars().filter(char::is_ascii_digit) {
+        for digit in digits {
             if self.text.len() < MAX_SEED_DIGITS {
                 self.text.push(digit);
             }
@@ -167,5 +172,53 @@ impl NQueensApp {
                     .child(div().w(px(1.5)).h(px(16.0)).bg(rgb(theme.text)))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing_replaces_the_selected_seed_and_keeps_only_digits() {
+        let mut draft = SeedDraft::new(42);
+        draft.insert("7");
+        assert_eq!(draft.text, "7");
+        draft.insert("a1-2 ");
+        assert_eq!(draft.text, "712");
+        assert_eq!(draft.seed(), Some(712));
+    }
+
+    #[test]
+    fn pasting_text_without_digits_keeps_the_seed() {
+        let mut draft = SeedDraft::new(42);
+        draft.insert("seed");
+        assert_eq!(draft.text, "42");
+        assert!(
+            draft.selected,
+            "the seed stays selected for the next keystroke"
+        );
+    }
+
+    #[test]
+    fn the_field_stops_at_twenty_digits_and_flags_seeds_past_u64() {
+        let mut draft = SeedDraft::new(0);
+        draft.insert(&"9".repeat(25));
+        assert_eq!(draft.text.len(), 20);
+        assert_eq!(draft.seed(), None, "twenty nines do not fit in a u64");
+
+        let mut draft = SeedDraft::new(0);
+        draft.insert(&u64::MAX.to_string());
+        assert_eq!(draft.seed(), Some(u64::MAX));
+    }
+
+    #[test]
+    fn backspace_clears_a_selected_seed_or_deletes_one_digit() {
+        let mut draft = SeedDraft::new(123);
+        draft.backspace();
+        assert_eq!(draft.text, "");
+        draft.insert("45");
+        draft.backspace();
+        assert_eq!(draft.text, "4");
     }
 }
