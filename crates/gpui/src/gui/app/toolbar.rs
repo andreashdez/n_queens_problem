@@ -18,7 +18,7 @@ const NOTICE_DURATION: Duration = Duration::from_secs(6);
 impl NQueensApp {
     /// Whether the run on the board can be exported: one has samples, and no driver
     /// is changing it.
-    pub(super) const fn can_export(&self) -> bool {
+    pub(super) fn can_export(&self) -> bool {
         !matches!(self.phase, Phase::Driving { .. })
             && self.progress.is_some()
             && !self.history.is_empty()
@@ -33,7 +33,7 @@ impl NQueensApp {
             return;
         };
         let config = self.config;
-        let samples = self.history.clone();
+        let samples = self.history.to_vec();
         let chosen = cx.prompt_for_new_path(
             &export::export_directory(),
             Some(&export::file_name(&config)),

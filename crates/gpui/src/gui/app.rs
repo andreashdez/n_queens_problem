@@ -29,7 +29,7 @@ use n_queens_problem::{
 
 use super::{
     board::{self, BoardView},
-    chart::{Shown, Span},
+    chart::{Samples, Shown, Span},
     history::{RunHistory, Slot},
     presets::Preset,
     settings::{Direction, Setting},
@@ -266,7 +266,7 @@ pub struct NQueensApp {
     phase: Phase,
     request: Option<Request>,
     /// The run's history, one sample per epoch or pass, appended as the driver reports.
-    history: Vec<Sample>,
+    history: Samples,
 
     /// The column of the queen being inspected.
     selected_queen: Option<usize>,
@@ -363,7 +363,7 @@ impl NQueensApp {
             error: None,
             phase: Phase::Idle,
             request: None,
-            history: Vec::new(),
+            history: Samples::default(),
             selected_queen: None,
             hovered_square: None,
             board_bounds: Rc::default(),
@@ -604,7 +604,7 @@ impl NQueensApp {
         self.config = entry.config;
         self.persist();
         self.progress = Some(entry.progress.clone());
-        self.history.clone_from(&entry.samples);
+        self.history.replace(&entry.samples);
         self.error = None;
         self.selected_queen = None;
         self.shown_entry = Some(id);
@@ -1596,7 +1596,7 @@ mod tests {
             assert_eq!(app.config.solver, Solver::MinConflicts);
             assert_eq!(app.config.size, 12);
             assert_eq!(app.positions(), first_board);
-            assert_eq!(app.history, app.runs.get(first).unwrap().samples);
+            assert_eq!(app.history[..], app.runs.get(first).unwrap().samples[..]);
             assert_eq!(app.shown_entry, Some(first));
         });
 

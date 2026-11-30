@@ -6,6 +6,8 @@
 //! second axis. Every chart shows a [`Span`] of iterations, the whole run unless the
 //! user has zoomed in.
 
+use std::{cell::RefCell, ops::Deref, rc::Rc};
+
 use gpui::{Bounds, ContentMask, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
 use n_queens_problem::run::Sample;
 
@@ -168,16 +170,16 @@ pub struct Shown {
     pub average: bool,
 }
 
-/// A run's best and average conflicts, with its restarts marked.
+/// A run's best and average conflicts, with its restarts marked. `buckets` is the
+/// run merged for `span`, from [`Samples::buckets`].
 pub fn conflicts_plot(
-    samples: &[Sample],
+    buckets: &[Sample],
     span: Span,
     hovered: Option<Sample>,
     shown: Shown,
     log: bool,
     theme: &'static Theme,
 ) -> Plot {
-    let buckets = downsample(visible(samples, span), BUCKETS);
     let highest = buckets
         .iter()
         .map(|bucket| {
@@ -237,14 +239,14 @@ pub fn conflicts_plot(
     }
 }
 
-/// A GA run's share of distinct boards in its population.
+/// A GA run's share of distinct boards in its population. `buckets` is the run
+/// merged for `span`, from [`Samples::buckets`].
 pub fn diversity_plot(
-    samples: &[Sample],
+    buckets: &[Sample],
     span: Span,
     hovered: Option<Sample>,
     theme: &'static Theme,
 ) -> Plot {
-    let buckets = downsample(visible(samples, span), BUCKETS);
     Plot {
         span,
         scale: Scale::SHARE,
@@ -330,6 +332,58 @@ pub fn visible(samples: &[Sample], span: Span) -> &[Sample] {
     let end = (samples.partition_point(|sample| f64::from(sample.iteration) <= span.end) + 1)
         .min(samples.len());
     samples.get(first..end).unwrap_or_default()
+}
+
+/// A run's samples, with the buckets last drawn from them.
+///
+/// Merging a long run is linear in its length, and the panel redraws on every pointer
+/// move and every slice of a running search. Frames that add no samples and keep the
+/// span reuse the buckets. Samples only change through methods that drop them.
+#[derive(Debug, Default)]
+pub struct Samples {
+    samples: Vec<Sample>,
+    buckets: RefCell<Option<(Span, Rc<[Sample]>)>>,
+}
+
+impl Samples {
+    pub fn extend(&mut self, samples: impl IntoIterator<Item = Sample>) {
+        let before = self.samples.len();
+        self.samples.extend(samples);
+        if self.samples.len() != before {
+            self.buckets.get_mut().take();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.samples.clear();
+        self.buckets.get_mut().take();
+    }
+
+    pub fn replace(&mut self, samples: &[Sample]) {
+        self.samples.clear();
+        self.samples.extend_from_slice(samples);
+        self.buckets.get_mut().take();
+    }
+
+    /// The samples in `span` merged into at most [`BUCKETS`] slots.
+    pub fn buckets(&self, span: Span) -> Rc<[Sample]> {
+        if let Some((cached_span, buckets)) = &*self.buckets.borrow()
+            && *cached_span == span
+        {
+            return Rc::clone(buckets);
+        }
+        let buckets: Rc<[Sample]> = downsample(visible(&self.samples, span), BUCKETS).into();
+        *self.buckets.borrow_mut() = Some((span, Rc::clone(&buckets)));
+        buckets
+    }
+}
+
+impl Deref for Samples {
+    type Target = [Sample];
+
+    fn deref(&self) -> &[Sample] {
+        &self.samples
+    }
 }
 
 /// Merges samples into at most `buckets` slots by iteration, keeping each slot's
@@ -722,5 +776,25 @@ mod tests {
         assert_eq!(plot.lines.len(), 2);
         assert_eq!(plot.crosshair.unwrap().dots.len(), 1);
         assert!((plot.scale.max() - 50.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn buckets_follow_new_samples_and_spans() {
+        let mut samples = Samples::default();
+        samples.extend(history(100));
+        let full = Span::full(99);
+        assert_eq!(samples.buckets(full).last().unwrap().iteration, 99);
+
+        samples.extend(history(150).into_iter().skip(100));
+        assert_eq!(samples.buckets(full).last().unwrap().iteration, 100);
+        assert_eq!(
+            samples.buckets(Span::full(149)).last().unwrap().iteration,
+            149
+        );
+
+        samples.replace(&history(10));
+        assert_eq!(samples.buckets(Span::full(149)).len(), 10);
+        samples.clear();
+        assert!(samples.buckets(Span::full(149)).is_empty());
     }
 }

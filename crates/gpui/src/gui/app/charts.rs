@@ -80,10 +80,29 @@ impl NQueensApp {
         self.chart_span = span.filter(|span| *span != full);
     }
 
+    /// The iteration under the pointer, which is all that hovering changes on screen.
+    fn hovered_iteration(&self, span: Span) -> Option<u32> {
+        let fraction = self.chart_hover?;
+        if self.compared().is_some() {
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "The span lies within the runs' iterations, which fit u32."
+            )]
+            Some(span.at(fraction).round().max(0.0) as u32)
+        } else {
+            chart::sample_at(&self.history, span, fraction).map(|sample| sample.iteration)
+        }
+    }
+
+    /// Redraws only when the span or the hovered iteration changes, not on every
+    /// pixel the pointer moves.
     fn move_over_chart(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let Some((fraction, width)) = self.plot_fraction(event.position) else {
             return;
         };
+        let span_before = self.visible_span();
+        let hovered_before = self.hovered_iteration(span_before);
         if let Some(drag) = self
             .chart_drag
             .filter(|_| event.pressed_button == Some(MouseButton::Left))
@@ -93,7 +112,10 @@ impl NQueensApp {
             self.set_span(Some(drag.span.pan(moved, last)));
         }
         self.chart_hover = Some(fraction);
-        cx.notify();
+        let span = self.visible_span();
+        if span != span_before || self.hovered_iteration(span) != hovered_before {
+            cx.notify();
+        }
     }
 
     fn leave_chart(&mut self, cx: &mut Context<Self>) {
@@ -175,18 +197,12 @@ impl NQueensApp {
             .and_then(|fraction| chart::sample_at(&self.history, span, fraction));
         let (iteration_name, average_label) = series_labels(self.config.solver);
         let shown = self.shown_series;
+        let buckets = self.history.buckets(span);
         Charts {
             readout: self.chart_readout(hovered),
-            conflicts: chart::conflicts_plot(
-                &self.history,
-                span,
-                hovered,
-                shown,
-                self.log_scale,
-                theme,
-            ),
+            conflicts: chart::conflicts_plot(&buckets, span, hovered, shown, self.log_scale, theme),
             diversity: (self.config.solver == Solver::Ga)
-                .then(|| chart::diversity_plot(&self.history, span, hovered, theme)),
+                .then(|| chart::diversity_plot(&buckets, span, hovered, theme)),
             legend: vec![
                 LegendEntry {
                     id: "legend-best",
@@ -213,14 +229,7 @@ impl NQueensApp {
         let [a, b] = pair;
         let iteration_name = history::iteration_name(pair);
         let last = |entry: &Entry| entry.samples.last().map_or(0, |sample| sample.iteration);
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "The span lies within the runs' iterations, which fit u32."
-        )]
-        let hovered = self
-            .chart_hover
-            .map(|fraction| span.at(fraction).round().max(0.0) as u32);
+        let hovered = self.hovered_iteration(span);
         let readout = hovered.map_or_else(
             || {
                 let summary = |slot: &str, entry: &Entry| {
