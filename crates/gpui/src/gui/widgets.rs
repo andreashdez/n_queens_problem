@@ -58,6 +58,16 @@ fn styled_button(
     }
 }
 
+/// Widens `button` to fit the longest of `labels`, centering its own label, so a
+/// button whose label changes keeps its width and the controls beside it stay put.
+pub fn fit_labels(button: Stateful<Div>, labels: &[&'static str]) -> Stateful<Div> {
+    button.flex().flex_col().items_center().children(
+        labels
+            .iter()
+            .map(|label| div().invisible().h_0().child(*label)),
+    )
+}
+
 /// A small `−` / `+` button for a stepper.
 pub fn step_button(
     theme: &'static Theme,

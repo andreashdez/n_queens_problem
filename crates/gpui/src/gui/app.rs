@@ -15,8 +15,8 @@ mod toolbar;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
-    Bounds, Context, FocusHandle, MouseButton, Pixels, Rgba, SharedString, Size, Subscription,
-    Task, Window, div, prelude::*, px, rgb,
+    Bounds, Context, Div, FocusHandle, MouseButton, Pixels, Rgba, SharedString, Size, Stateful,
+    Subscription, Task, Window, div, prelude::*, px, rgb,
 };
 use n_queens_problem::{
     Solver,
@@ -37,7 +37,7 @@ use super::{
     settings::{Direction, Setting},
     store::{Saved, Store},
     theme::{Theme, ThemeChoice},
-    widgets::{accent_button, button, format_elapsed, group_digits, label, stat},
+    widgets::{accent_button, button, fit_labels, format_elapsed, group_digits, label, stat},
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
@@ -46,6 +46,9 @@ const CHART_PANEL_WIDTH: f32 = 340.0;
 /// How long a settings change waits before it is written, so a burst of changes,
 /// such as holding ↑ to grow the board, costs one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+const RUN_LABEL: &str = "▶ Run";
+const RESUME_LABEL: &str = "▶ Resume";
+const PAUSE_LABEL: &str = "⏸ Pause";
 
 /// The board size one step from `size`: steps of 1 below 100, 10 below 1,000, and
 /// 100 above, landing on multiples of the step, so the whole range takes a couple of
@@ -522,21 +525,10 @@ impl NQueensApp {
 
     /// Run, Step, Stop, and Reset, and the speed limit.
     fn render_run_row(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
-        let main_button = match self.phase {
-            Phase::Idle => accent_button(theme, "run", "▶ Run", true)
-                .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
-            Phase::Paused(_) => accent_button(theme, "run", "▶ Resume", true)
-                .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
-            Phase::Driving {
-                mode: Drive::Play, ..
-            } => button(theme, "pause", "⏸ Pause", self.request.is_none())
-                .when(self.request.is_none(), |button| {
-                    button.on_click(cx.listener(|this, _, _, cx| this.pause(cx)))
-                }),
-            Phase::Driving {
-                mode: Drive::Step, ..
-            } => button(theme, "run", "▶ Run", false),
-        };
+        let main_button = fit_labels(
+            self.render_main_button(theme, cx),
+            &[RUN_LABEL, RESUME_LABEL, PAUSE_LABEL],
+        );
         let idle_or_paused = !matches!(self.phase, Phase::Driving { .. });
         let can_stop_run = !self.is_idle() && self.request != Some(Request::Stop);
         let reset_enabled = self.can_reset();
@@ -569,6 +561,25 @@ impl NQueensApp {
             .child(div().w(px(16.0)))
             .child(label(theme, "Speed"))
             .children(speed_buttons)
+    }
+
+    /// Run, Resume, or Pause, whichever the run's phase allows.
+    fn render_main_button(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
+        match self.phase {
+            Phase::Idle => accent_button(theme, "run", RUN_LABEL, true)
+                .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
+            Phase::Paused(_) => accent_button(theme, "run", RESUME_LABEL, true)
+                .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
+            Phase::Driving {
+                mode: Drive::Play, ..
+            } => button(theme, "pause", PAUSE_LABEL, self.request.is_none())
+                .when(self.request.is_none(), |button| {
+                    button.on_click(cx.listener(|this, _, _, cx| this.pause(cx)))
+                }),
+            Phase::Driving {
+                mode: Drive::Step, ..
+            } => button(theme, "run", RUN_LABEL, false),
+        }
     }
 }
 
