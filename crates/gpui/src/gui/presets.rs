@@ -12,9 +12,9 @@ pub enum Preset {
     Demo,
     Recommended,
     Hybrid,
-    Classic,
     LargeBoard,
     MinConflicts,
+    HugeBoard,
 }
 
 impl Preset {
@@ -22,9 +22,9 @@ impl Preset {
         Self::Demo,
         Self::Recommended,
         Self::Hybrid,
-        Self::Classic,
         Self::LargeBoard,
         Self::MinConflicts,
+        Self::HugeBoard,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -32,9 +32,9 @@ impl Preset {
             Self::Demo => "Quick demo · 8×8",
             Self::Recommended => "Recommended · 18×18",
             Self::Hybrid => "Local-search hybrid · 18×18",
-            Self::Classic => "Classic GA · 18×18",
             Self::LargeBoard => "Large board · 100×100",
             Self::MinConflicts => "Min-conflicts · 100×100",
+            Self::HugeBoard => "Min-conflicts · 5000×5000",
         }
     }
 
@@ -62,15 +62,6 @@ impl Preset {
                 ga.population = 4_000;
                 ga.local_search_rate = 0.05;
             }
-            // A large population with roulette selection and no local search, spelled
-            // out so it stays the classic algorithm as the defaults move.
-            Self::Classic => {
-                ga.population = 40_000;
-                ga.mutation_rate = 0.08;
-                ga.offspring_ratio = 0.10;
-                ga.selection_strategy = SelectionStrategy::Roulette;
-                ga.local_search_rate = 0.0;
-            }
             // A small population with frequent local search beats the defaults on
             // large boards, where crossover dominates each epoch.
             Self::LargeBoard => {
@@ -83,6 +74,12 @@ impl Preset {
             Self::MinConflicts => {
                 config.solver = Solver::MinConflicts;
                 config.size = 100;
+            }
+            // The largest board. Min-conflicts solves it in milliseconds; the genetic
+            // algorithm ran out of its 5,000 epochs on it with seed 1.
+            Self::HugeBoard => {
+                config.solver = Solver::MinConflicts;
+                config.size = 5_000;
             }
         }
         config

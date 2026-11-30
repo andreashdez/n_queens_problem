@@ -4,6 +4,7 @@ use gpui::{Context, KeyBinding, prelude::*};
 use n_queens_problem::Solver;
 
 use super::{NQueensApp, driver::Speed};
+use crate::gui::settings::Direction;
 
 /// The window's keyboard actions.
 mod actions {
@@ -73,8 +74,10 @@ impl NQueensApp {
             .on_action(cx.listener(|this, _: &StepOnce, _, cx| this.step(cx)))
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.escape(cx)))
             .on_action(cx.listener(|this, _: &ResetBoard, _, cx| this.reset(cx)))
-            .on_action(cx.listener(|this, _: &SmallerBoard, _, cx| this.resize(-1, cx)))
-            .on_action(cx.listener(|this, _: &LargerBoard, _, cx| this.resize(1, cx)))
+            .on_action(cx.listener(|this, _: &SmallerBoard, _, cx| {
+                this.resize(Direction::Down, cx);
+            }))
+            .on_action(cx.listener(|this, _: &LargerBoard, _, cx| this.resize(Direction::Up, cx)))
             .on_action(cx.listener(|this, _: &NewSeed, _, cx| this.new_seed(cx)))
             .on_action(cx.listener(|this, _: &SelectGa, _, cx| this.select_solver(Solver::Ga, cx)))
             .on_action(cx.listener(|this, _: &SelectMinConflicts, _, cx| {

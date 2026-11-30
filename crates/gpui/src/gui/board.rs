@@ -4,6 +4,8 @@
 //! One canvas instead of one element per square keeps large boards cheap, and the
 //! dark squares go out as one path: each painted quad costs gpui's scene a sorted
 //! insertion, so a 100×100 board's 5,000 dark squares as quads took about 3 ms a frame.
+//! Boards too fine for a visible checker pattern, up to 5,000×5,000, skip the dark
+//! squares and paint their queens as square markers, one path per color.
 
 use std::fmt::Write as _;
 
@@ -23,6 +25,13 @@ const MIN_BADGE_SQUARE: f32 = 28.0;
 const GLYPH_SCALE: f32 = 0.85;
 /// A queen dot's diameter relative to its square.
 const DOT_SCALE: f32 = 0.6;
+/// Below this many pixels per square, the board shows no checker pattern and queens
+/// are square markers instead of dots.
+const MIN_CHECKER_SQUARE: f32 = 3.0;
+/// A queen marker's smallest side in pixels, however fine the board.
+const MIN_MARKER: f32 = 2.0;
+/// The smallest box a hover, selection, or attacker ring outlines, in pixels.
+const MIN_RING: f32 = 8.0;
 /// A conflict-count badge's diameter relative to its square.
 const BADGE_SCALE: f32 = 0.36;
 /// The most attackers the inspection text lists by position.
@@ -61,27 +70,33 @@ impl BoardView {
             )
         };
         let theme = self.theme;
+        let side = width / as_f32(squares);
 
         window.paint_quad(fill(bounds, rgb(theme.light_square)));
-        let dark = (0..squares).flat_map(|row| {
-            (0..squares)
-                .filter(move |column| (row + column) % 2 == 1)
-                .map(move |column| (column, row))
-        });
-        window.paint_path(squares_path(bounds, dark, square), rgb(theme.dark_square));
+        if side >= MIN_CHECKER_SQUARE {
+            let dark = (0..squares).flat_map(|row| {
+                (0..squares)
+                    .filter(move |column| (row + column) % 2 == 1)
+                    .map(move |column| square(column, row))
+            });
+            window.paint_path(rects_path(bounds, dark), rgb(theme.dark_square));
+        }
 
         let selected = self.selected.and_then(|column| {
             let row = usize::from(*self.positions.get(column)?);
             (row < squares).then_some((column, row))
         });
         if let Some((column, row)) = selected {
-            let tinted = squares_path(bounds, diagonals(squares, column, row), square);
-            window.paint_path(tinted, rgba(theme.diagonal));
+            // At least a pixel each, so the tint shows on boards finer than the screen.
+            let tinted = diagonals(squares, column, row)
+                .map(|(column, row)| at_least(square(column, row), px(1.0)));
+            window.paint_path(rects_path(bounds, tinted), rgba(theme.diagonal));
         }
         if let Some((column, row)) = self.hovered.filter(|(column, row)| {
             *column < squares && *row < squares && selected != Some((*column, *row))
         }) {
-            window.paint_quad(ring(square(column, row), px(2.0), theme.hover_ring));
+            let hovered = at_least(square(column, row), px(MIN_RING));
+            window.paint_quad(ring(hovered, px(2.0), theme.hover_ring));
         }
 
         let queens: Vec<_> = self
@@ -94,21 +109,24 @@ impl BoardView {
                 (column, square(column, usize::from(*row)), conflicts)
             })
             .collect();
-        let side = width / as_f32(squares);
         if side >= MIN_GLYPH_SQUARE {
             self.paint_glyphs(&queens, px(side * GLYPH_SCALE), window, cx);
-        } else {
+        } else if side >= MIN_CHECKER_SQUARE {
             self.paint_dots(&queens, px(side * DOT_SCALE), window);
+        } else {
+            self.paint_markers(bounds, &queens, window);
         }
 
         if let Some((column, row)) = selected {
             let ring_width = px((side * 0.08).clamp(1.0, 3.0));
             for attacker in attackers(&self.positions, column) {
                 if let Some((_, bounds, _)) = queens.iter().find(|(x, ..)| *x == attacker) {
-                    window.paint_quad(ring(*bounds, ring_width, theme.attacked_queen));
+                    let bounds = at_least(*bounds, px(MIN_RING));
+                    window.paint_quad(ring(bounds, ring_width, theme.attacked_queen));
                 }
             }
-            window.paint_quad(ring(square(column, row), ring_width, theme.selection));
+            let selected = at_least(square(column, row), px(MIN_RING));
+            window.paint_quad(ring(selected, ring_width, theme.selection));
         }
         if side >= MIN_BADGE_SQUARE {
             paint_badges(&queens, px(side * BADGE_SCALE), theme, window, cx);
@@ -159,6 +177,27 @@ impl BoardView {
                 size(diameter, diameter),
             );
             window.paint_quad(fill(dot, rgb(color)).corner_radii(diameter / 2.0));
+        }
+    }
+
+    /// Queens as squares of at least [`MIN_MARKER`] pixels, one path per color.
+    /// Markers can overlap on boards finer than the screen, so attacked queens go
+    /// last to keep conflicts visible.
+    fn paint_markers(
+        &self,
+        bounds: Bounds<Pixels>,
+        queens: &[(usize, Bounds<Pixels>, u32)],
+        window: &mut Window,
+    ) {
+        for (attacked, color) in [(false, self.theme.queen), (true, self.theme.attacked_queen)] {
+            let mut markers = queens
+                .iter()
+                .filter(|(_, _, conflicts)| (*conflicts > 0) == attacked)
+                .map(|(_, square, _)| at_least(*square, px(MIN_MARKER)))
+                .peekable();
+            if markers.peek().is_some() {
+                window.paint_path(rects_path(bounds, markers), rgb(color));
+            }
         }
     }
 }
@@ -217,18 +256,23 @@ pub fn ring(bounds: Bounds<Pixels>, width: Pixels, color: u32) -> gpui::PaintQua
     )
 }
 
-/// The given squares filled as one path, two triangles each.
-fn squares_path(
-    bounds: Bounds<Pixels>,
-    squares: impl Iterator<Item = (usize, usize)>,
-    square: impl Fn(usize, usize) -> Bounds<Pixels>,
-) -> Path<Pixels> {
+/// `bounds` grown around its center to at least `min` a side.
+fn at_least(bounds: Bounds<Pixels>, min: Pixels) -> Bounds<Pixels> {
+    let grown = size(bounds.size.width.max(min), bounds.size.height.max(min));
+    let center = bounds.center();
+    Bounds::new(
+        point(center.x - grown.width / 2.0, center.y - grown.height / 2.0),
+        grown,
+    )
+}
+
+/// The given rectangles filled as one path, two triangles each.
+fn rects_path(bounds: Bounds<Pixels>, rects: impl Iterator<Item = Bounds<Pixels>>) -> Path<Pixels> {
     // Texture coordinates of (0, 1) mark a triangle as fully covered, as for straight lines.
     let solid = (point(0.0, 1.0), point(0.0, 1.0), point(0.0, 1.0));
     let mut path = Path::new(bounds.origin);
-    for (column, row) in squares {
-        let square = square(column, row);
-        let (top_left, bottom_right) = (square.origin, square.bottom_right());
+    for rect in rects {
+        let (top_left, bottom_right) = (rect.origin, rect.bottom_right());
         let top_right = point(bottom_right.x, top_left.y);
         let bottom_left = point(top_left.x, bottom_right.y);
         path.push_triangle((top_left, top_right, bottom_right), solid);
@@ -405,6 +449,16 @@ mod tests {
         assert_eq!(attackers(&positions, 9), Vec::<usize>::new());
         let solved = [1, 3, 0, 2];
         assert!((0..4).all(|column| attackers(&solved, column).is_empty()));
+    }
+
+    #[test]
+    fn at_least_grows_small_bounds_around_their_center() {
+        let tiny = Bounds::new(point(px(10.0), px(20.0)), size(px(0.0), px(1.0)));
+        let grown = at_least(tiny, px(2.0));
+        assert_eq!(grown.size, size(px(2.0), px(2.0)));
+        assert_eq!(grown.center(), tiny.center());
+        let large = Bounds::new(point(px(10.0), px(20.0)), size(px(5.0), px(5.0)));
+        assert_eq!(at_least(large, px(2.0)), large);
     }
 
     #[test]

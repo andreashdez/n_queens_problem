@@ -20,7 +20,7 @@ use gpui::{
 };
 use n_queens_problem::{
     Solver,
-    ga::{self, SelectionStrategy, StopReason},
+    ga::{SelectionStrategy, StopReason},
     run::{Progress, RunConfig},
 };
 
@@ -41,12 +41,35 @@ use super::{
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
-const MAX_BOARD_SIZE: u16 = 100;
-const DEFAULT_BOARD_SIZE: u16 = ga::DEFAULT_BOARD_SIZE;
+const MAX_BOARD_SIZE: u16 = 5_000;
 const CHART_PANEL_WIDTH: f32 = 340.0;
 /// How long a settings change waits before it is written, so a burst of changes,
 /// such as holding ↑ to grow the board, costs one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+
+/// The board size one step from `size`: steps of 1 below 100, 10 below 1,000, and
+/// 100 above, landing on multiples of the step, so the whole range takes a couple of
+/// hundred steps.
+fn step_board_size(size: u16, direction: Direction) -> u16 {
+    const fn step_above(size: u16) -> u16 {
+        match size {
+            0..100 => 1,
+            100..1_000 => 10,
+            _ => 100,
+        }
+    }
+    let next = match direction {
+        Direction::Up => {
+            let step = step_above(size);
+            (size / step + 1) * step
+        }
+        Direction::Down => {
+            let below = size.saturating_sub(1);
+            below / step_above(below) * step_above(below)
+        }
+    };
+    next.clamp(MIN_BOARD_SIZE, MAX_BOARD_SIZE)
+}
 
 /// What the top of the side panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,13 +332,9 @@ impl NQueensApp {
         }
     }
 
-    fn resize(&mut self, delta: i32, cx: &mut Context<Self>) {
+    fn resize(&mut self, direction: Direction, cx: &mut Context<Self>) {
         self.update_config(
-            |config| {
-                let next = (i32::from(config.size) + delta)
-                    .clamp(i32::from(MIN_BOARD_SIZE), i32::from(MAX_BOARD_SIZE));
-                config.size = u16::try_from(next).unwrap_or(DEFAULT_BOARD_SIZE);
-            },
+            |config| config.size = step_board_size(config.size, direction),
             cx,
         );
     }
@@ -467,29 +486,29 @@ impl NQueensApp {
                     .items_center()
                     .gap_2()
                     .child(label(theme, "Board"))
-                    .child(
-                        button(theme, "smaller", "−", size > MIN_BOARD_SIZE).when(
-                            size > MIN_BOARD_SIZE,
-                            |button| {
-                                button.on_click(cx.listener(|this, _, _, cx| this.resize(-1, cx)))
-                            },
-                        ),
-                    )
+                    .child(button(theme, "smaller", "−", size > MIN_BOARD_SIZE).when(
+                        size > MIN_BOARD_SIZE,
+                        |button| {
+                            button.on_click(
+                                cx.listener(|this, _, _, cx| this.resize(Direction::Down, cx)),
+                            )
+                        },
+                    ))
                     .child(
                         div()
-                            .w(px(64.0))
+                            .w(px(88.0))
                             .flex()
                             .justify_center()
                             .child(format!("{size}×{size}")),
                     )
-                    .child(
-                        button(theme, "larger", "+", size < MAX_BOARD_SIZE).when(
-                            size < MAX_BOARD_SIZE,
-                            |button| {
-                                button.on_click(cx.listener(|this, _, _, cx| this.resize(1, cx)))
-                            },
-                        ),
-                    )
+                    .child(button(theme, "larger", "+", size < MAX_BOARD_SIZE).when(
+                        size < MAX_BOARD_SIZE,
+                        |button| {
+                            button.on_click(
+                                cx.listener(|this, _, _, cx| this.resize(Direction::Up, cx)),
+                            )
+                        },
+                    ))
                     .child(div().w(px(16.0)))
                     .child(label(theme, "Seed"))
                     .child(self.render_seed_field(theme, cx))

@@ -248,7 +248,8 @@ mod tests {
         );
 
         let mut saved = Saved::default();
-        let mut config = Preset::Classic.config(1_234_567_890_123);
+        let mut config = Preset::Hybrid.config(1_234_567_890_123);
+        config.ga.selection_strategy = SelectionStrategy::Roulette;
         config.max_passes = 50;
         saved.set_config(&config);
         saved.speed = "slow".to_owned();

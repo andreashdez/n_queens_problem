@@ -14,13 +14,15 @@ Both apps use the same library, so a seed gives the same run in each.
 
 ## Status
 
-Usable on macOS, the only platform CI builds the app on. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 100, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
+Usable on macOS, the only platform CI builds the app on. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
+
+**−** and **+** change the board size by 1 up to 100, by 10 up to 1,000, and by 100 above that. On boards too large for the window to show every square, the checker pattern is left out and each queen is a small square mark, with attacked queens drawn on top. Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
 - **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **New seed**.
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
 - **Speed** limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board.
-- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, the classic genetic algorithm, **Large board · 100×100**, and **Min-conflicts · 100×100**. A preset sets the solver, size, and every setting, and keeps the seed. Below them, change the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Changed values show in blue, and **Defaults** restores them.
+- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, **Large board · 100×100**, **Min-conflicts · 100×100**, and **Min-conflicts · 5000×5000**. A preset sets the solver, size, and every setting, and keeps the seed. Below them, change the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Changed values show in blue, and **Defaults** restores them.
 
 ### Inspect the board
 
@@ -61,7 +63,7 @@ The app remembers the run settings, speed, theme, log scale, and window size bet
 | → | Step one epoch or pass |
 | Esc | Stop, or clear the board's selection |
 | R | Reset the board |
-| ↑ / ↓ (or = / −) | Larger or smaller board |
+| ↑ / ↓ (or = / −) | Larger or smaller board, in the same steps as − and + |
 | N | New seed |
 | G / M | Genetic algorithm / min-conflicts |
 | 1–4 | Speed: 10/s, 100/s, 1k/s, max |

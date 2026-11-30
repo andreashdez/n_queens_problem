@@ -151,7 +151,7 @@ fn settings_changes_reset_the_board_but_speed_does_not(cx: &mut TestAppContext) 
     });
     assert_eq!(status(&app, cx), "Solved");
 
-    app.update(cx, |app, cx| app.resize(1, cx));
+    app.update(cx, |app, cx| app.resize(Direction::Up, cx));
     assert_eq!(status(&app, cx), "Ready");
 
     // A speed limit waits on timers, which only advance on request in tests.
@@ -197,7 +197,7 @@ fn a_preset_fills_in_every_setting_but_the_seed(cx: &mut TestAppContext) {
         assert_eq!(app.config, Preset::MinConflicts.config(9));
         assert_eq!(Preset::matching(&app.config), Some(Preset::MinConflicts));
     });
-    app.update(cx, |app, cx| app.resize(-1, cx));
+    app.update(cx, |app, cx| app.resize(Direction::Down, cx));
     assert_eq!(
         app.read_with(cx, |app, _| Preset::matching(&app.config)),
         None
@@ -400,7 +400,7 @@ fn every_shortcut_has_an_action_handler(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("up up");
     assert_eq!(
         app.read_with(cx, |app, _| app.config.size),
-        DEFAULT_BOARD_SIZE + 2
+        n_queens_problem::ga::DEFAULT_BOARD_SIZE + 2
     );
     cx.simulate_keystrokes("m 1");
     app.read_with(cx, |app, _| {
@@ -460,12 +460,35 @@ fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContex
 #[gpui::test]
 fn resize_stays_within_the_supported_range(cx: &mut TestAppContext) {
     let app = new_app(cx, Solver::Ga, MIN_BOARD_SIZE);
-    app.update(cx, |app, cx| app.resize(-1, cx));
+    app.update(cx, |app, cx| app.resize(Direction::Down, cx));
     assert_eq!(app.read_with(cx, |app, _| app.config.size), MIN_BOARD_SIZE);
 
     let app = new_app(cx, Solver::Ga, MAX_BOARD_SIZE);
-    app.update(cx, |app, cx| app.resize(1, cx));
+    app.update(cx, |app, cx| app.resize(Direction::Up, cx));
     assert_eq!(app.read_with(cx, |app, _| app.config.size), MAX_BOARD_SIZE);
+}
+
+#[test]
+fn board_size_steps_grow_with_the_board() {
+    let walk = |from: u16, direction: Direction| {
+        std::iter::successors(Some(from), |size| {
+            Some(step_board_size(*size, direction)).filter(|next| next != size)
+        })
+        .collect::<Vec<_>>()
+    };
+    let up = walk(MIN_BOARD_SIZE, Direction::Up);
+    assert_eq!(up[..3], [4, 5, 6]);
+    assert!(up.windows(3).any(|w| w == [99, 100, 110]));
+    assert!(up.windows(3).any(|w| w == [990, 1_000, 1_100]));
+    assert_eq!(up.last(), Some(&MAX_BOARD_SIZE));
+    assert!(up.len() < 250, "{} steps", up.len());
+
+    let mut down = walk(MAX_BOARD_SIZE, Direction::Down);
+    down.reverse();
+    assert_eq!(down, up, "stepping down retraces stepping up");
+    // A size between steps, as an edited settings file may hold, moves to the next step.
+    assert_eq!(step_board_size(105, Direction::Up), 110);
+    assert_eq!(step_board_size(105, Direction::Down), 100);
 }
 
 #[gpui::test]
