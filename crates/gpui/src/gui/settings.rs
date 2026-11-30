@@ -1,7 +1,10 @@
 //! The solver settings the side panel can change, and how `−` and `+` step them.
 //!
 //! Counts step through presets and rates step in multiples of 5 %, so values stay
-//! round and always valid for the solver.
+//! round and always valid for the solver. A typed value may lie anywhere in the
+//! range the buttons cover.
+
+use std::fmt::Display;
 
 use n_queens_problem::{Solver, ga::SelectionStrategy, run::RunConfig};
 
@@ -130,6 +133,59 @@ impl Setting {
         let mut copy = *config;
         self.step(&mut copy, direction)
     }
+
+    /// The value as its field starts editing it: digits only, rates in whole percent.
+    pub fn digits(self, config: &RunConfig) -> String {
+        let ga = &config.ga;
+        match self {
+            Self::Population => ga.population.to_string(),
+            Self::MaxEpochs => ga.max_epochs.to_string(),
+            Self::TournamentSize => ga.tournament_size.to_string(),
+            Self::MutationRate => to_hundredths(ga.mutation_rate).to_string(),
+            Self::EliteRatio => to_hundredths(ga.elite_ratio).to_string(),
+            Self::OffspringRatio => to_hundredths(ga.offspring_ratio).to_string(),
+            Self::MinDiversityRatio => to_hundredths(ga.min_diversity_ratio).to_string(),
+            Self::LocalSearchRate => to_hundredths(ga.local_search_rate).to_string(),
+            Self::LocalSearchAttempts => ga.local_search_attempts.to_string(),
+            Self::MaxPasses => config.max_passes.to_string(),
+        }
+    }
+
+    /// Sets a typed `value`, in whole percent for rates, if it lies in [`Self::range`].
+    /// Returns whether it was accepted.
+    pub fn set(self, config: &mut RunConfig, value: u64) -> bool {
+        let ga = &mut config.ga;
+        match self {
+            Self::Population => set_count(&mut ga.population, POPULATIONS, value),
+            Self::MaxEpochs => set_count(&mut ga.max_epochs, MAX_EPOCHS, value),
+            Self::TournamentSize => set_count(&mut ga.tournament_size, TOURNAMENT_SIZES, value),
+            Self::MutationRate => set_rate(&mut ga.mutation_rate, value),
+            Self::EliteRatio => set_rate(&mut ga.elite_ratio, value),
+            Self::OffspringRatio => set_rate(&mut ga.offspring_ratio, value),
+            Self::MinDiversityRatio => set_rate(&mut ga.min_diversity_ratio, value),
+            Self::LocalSearchRate => set_rate(&mut ga.local_search_rate, value),
+            Self::LocalSearchAttempts => {
+                set_count(&mut ga.local_search_attempts, LOCAL_SEARCH_ATTEMPTS, value)
+            }
+            Self::MaxPasses => set_count(&mut config.max_passes, MAX_PASSES, value),
+        }
+    }
+
+    /// The values the setting takes, which are the range its `−` and `+` buttons cover.
+    pub fn range(self) -> String {
+        match self {
+            Self::Population => preset_range(POPULATIONS),
+            Self::MaxEpochs => preset_range(MAX_EPOCHS),
+            Self::TournamentSize => preset_range(TOURNAMENT_SIZES),
+            Self::MutationRate
+            | Self::EliteRatio
+            | Self::OffspringRatio
+            | Self::MinDiversityRatio
+            | Self::LocalSearchRate => "0–100 %".to_owned(),
+            Self::LocalSearchAttempts => preset_range(LOCAL_SEARCH_ATTEMPTS),
+            Self::MaxPasses => preset_range(MAX_PASSES),
+        }
+    }
 }
 
 /// Moves to the nearest preset below or above the current value, which need not be a preset.
@@ -160,6 +216,43 @@ fn step_rate(rate: &mut f32, direction: Direction) -> bool {
     let next = next as f32 / 100.0;
     *rate = next;
     true
+}
+
+/// Sets a count to `value` if it lies between the lowest and highest preset.
+fn set_count<T: Copy + PartialOrd + TryFrom<u64>>(
+    count: &mut T,
+    presets: &[T],
+    value: u64,
+) -> bool {
+    let Ok(value) = T::try_from(value) else {
+        return false;
+    };
+    let in_range = presets.first().is_some_and(|lowest| *lowest <= value)
+        && presets.last().is_some_and(|highest| value <= *highest);
+    if in_range {
+        *count = value;
+    }
+    in_range
+}
+
+/// Sets a rate to `percent` hundredths, if that is at most 100 %.
+fn set_rate(rate: &mut f32, percent: u64) -> bool {
+    match u8::try_from(percent) {
+        Ok(percent) if percent <= 100 => {
+            *rate = f32::from(percent) / 100.0;
+            true
+        }
+        _ => false,
+    }
+}
+
+fn preset_range<T: Display>(presets: &[T]) -> String {
+    match (presets.first(), presets.last()) {
+        (Some(lowest), Some(highest)) => {
+            format!("{}–{}", group_digits(lowest), group_digits(highest))
+        }
+        _ => String::new(),
+    }
 }
 
 #[allow(
@@ -267,5 +360,43 @@ mod tests {
         assert!(!Setting::Population.is_changed(&config));
         Setting::Population.step(&mut config, Direction::Up);
         assert!(Setting::Population.is_changed(&config));
+    }
+
+    #[test]
+    fn typed_values_are_taken_within_the_buttons_range() {
+        let mut config = config();
+        assert!(Setting::Population.set(&mut config, 750));
+        assert_eq!(config.ga.population, 750);
+        assert!(!Setting::Population.set(&mut config, 9));
+        assert!(!Setting::Population.set(&mut config, 10_001));
+        assert_eq!(
+            config.ga.population, 750,
+            "a rejected value changes nothing"
+        );
+        assert_eq!(Setting::Population.range(), "10–10\u{2009}000");
+
+        assert!(Setting::MutationRate.set(&mut config, 37));
+        assert_eq!(Setting::MutationRate.value(&config), "37 %");
+        assert_eq!(Setting::MutationRate.digits(&config), "37");
+        assert!(!Setting::MutationRate.set(&mut config, 101));
+        assert!(Setting::MutationRate.set(&mut config, 100));
+    }
+
+    #[test]
+    fn every_typed_value_in_range_keeps_the_config_valid() {
+        for setting in Setting::GA.iter().chain(Setting::MIN_CONFLICTS) {
+            for value in [0, 1, 100, 10_000, 500_000] {
+                let mut config = config();
+                if setting.set(&mut config, value) {
+                    config
+                        .ga
+                        .to_config(config.size, config.seed)
+                        .validate()
+                        .unwrap_or_else(|error| panic!("{setting:?} {value}: {error}"));
+                    assert!(config.max_passes > 0);
+                    assert_eq!(setting.digits(&config), value.to_string());
+                }
+            }
+        }
     }
 }

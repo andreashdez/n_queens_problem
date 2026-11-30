@@ -1,4 +1,4 @@
-use gpui::{Entity, TestAppContext};
+use gpui::{Entity, TestAppContext, point};
 
 use super::{driver::PACE_TICK, *};
 use crate::gui::chart;
@@ -119,19 +119,85 @@ fn a_speed_limit_paces_the_run(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn reset_cancels_a_run_and_clears_the_board(cx: &mut TestAppContext) {
+fn reset_ends_a_run_records_it_and_clears_the_board(cx: &mut TestAppContext) {
     let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    // A run reset before its first report has nothing to record.
     app.update(cx, |app, cx| {
         app.run(cx);
         app.reset(cx);
     });
     cx.run_until_parked();
-
     assert_eq!(status(&app, cx), "Ready");
     app.read_with(cx, |app, _| {
         assert!(app.progress.is_none());
         assert!(!app.can_reset());
-        assert!(app.runs.is_empty(), "an abandoned run is not recorded");
+        assert!(app.runs.is_empty());
+    });
+
+    // A playing run is recorded as stopped at its last report.
+    app.update(cx, |app, cx| {
+        app.select_speed(Speed::Slow, cx);
+        app.run(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Running");
+    let reported = iteration(&app, cx);
+    app.update(cx, NQueensApp::reset);
+    cx.executor().advance_clock(PACE_TICK);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Ready");
+    app.read_with(cx, |app, _| {
+        assert!(app.progress.is_none());
+        let entry = app.runs.entries().next().unwrap();
+        assert_eq!(entry.progress.stop_reason, Some(StopReason::Cancelled));
+        assert_eq!(Some(entry.progress.iteration), reported);
+    });
+
+    // So is a paused one.
+    app.update(cx, NQueensApp::step);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Paused");
+    app.update(cx, NQueensApp::reset);
+    assert_eq!(status(&app, cx), "Ready");
+    assert_eq!(app.read_with(cx, |app, _| app.runs.len()), 2);
+}
+
+/// Every way the settings change, as the buttons and shortcuts call them.
+fn try_settings_changes(app: &mut NQueensApp, cx: &mut Context<NQueensApp>) {
+    app.resize(Direction::Up, cx);
+    app.select_solver(Solver::MinConflicts, cx);
+    app.new_seed(cx);
+    app.apply_preset(Preset::MinConflicts, cx);
+    app.step_setting(Setting::Population, Direction::Up, cx);
+    app.select_strategy(SelectionStrategy::Roulette, cx);
+}
+
+#[gpui::test]
+fn a_live_run_holds_the_settings_until_it_ends(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.select_speed(Speed::Slow, cx);
+        app.run(cx);
+    });
+    cx.run_until_parked();
+    let before = app.read_with(cx, |app, _| app.config);
+    app.update(cx, try_settings_changes);
+    assert_eq!(app.read_with(cx, |app, _| app.config), before);
+    assert_eq!(status(&app, cx), "Running");
+
+    app.update(cx, NQueensApp::pause);
+    cx.executor().advance_clock(PACE_TICK);
+    cx.run_until_parked();
+    assert_eq!(status(&app, cx), "Paused");
+    app.update(cx, try_settings_changes);
+    assert_eq!(app.read_with(cx, |app, _| app.config), before);
+    assert_eq!(status(&app, cx), "Paused");
+
+    app.update(cx, NQueensApp::stop);
+    app.update(cx, |app, cx| app.resize(Direction::Up, cx));
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config.size, TEST_SIZE + 1);
+        assert_eq!(app.runs.len(), 1, "the stopped run is kept");
     });
 }
 
@@ -428,31 +494,31 @@ fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContex
     });
     cx.run_until_parked();
 
-    cx.update(|window, cx| app.update(cx, |app, cx| app.start_seed_edit(window, cx)));
+    cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(Field::Seed, window, cx)));
     cx.run_until_parked();
     cx.simulate_keystrokes("1 2 x 3 backspace 4 space");
     app.read_with(cx, |app, _| {
-        assert_eq!(app.seed_draft.as_ref().unwrap().text, "124");
+        assert_eq!(app.draft.as_ref().unwrap().text, "124");
         assert_eq!(app.speed, Speed::Max, "digits are not speed shortcuts");
         assert!(app.is_idle(), "space does not start a run");
     });
     cx.simulate_keystrokes("enter");
     app.read_with(cx, |app, _| {
         assert_eq!(app.config.seed, 124);
-        assert!(app.seed_draft.is_none());
+        assert!(app.draft.is_none());
     });
     // Shortcuts work again once the seed is applied.
     cx.simulate_keystrokes("1");
     assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Slow);
 
     // A seed too large for 64 bits is flagged and not applied; Esc cancels it.
-    cx.update(|window, cx| app.update(cx, |app, cx| app.start_seed_edit(window, cx)));
+    cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(Field::Seed, window, cx)));
     cx.run_until_parked();
     cx.simulate_keystrokes("9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 enter");
-    assert!(app.read_with(cx, |app, _| app.seed_draft.as_ref().unwrap().invalid));
+    assert!(app.read_with(cx, |app, _| app.draft.as_ref().unwrap().invalid));
     cx.simulate_keystrokes("escape");
     app.read_with(cx, |app, _| {
-        assert!(app.seed_draft.is_none());
+        assert!(app.draft.is_none());
         assert_eq!(app.config.seed, 124);
     });
 }
@@ -555,4 +621,92 @@ fn export_waits_for_a_run_that_is_not_moving(cx: &mut TestAppContext) {
     assert!(!app.read_with(cx, |app, _| app.can_export()));
     cx.run_until_parked();
     assert!(app.read_with(cx, |app, _| app.can_export()));
+}
+
+#[gpui::test]
+fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.run_until_parked();
+
+    cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(Field::Size, window, cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("1 2 3 4 enter");
+    assert_eq!(app.read_with(cx, |app, _| app.config.size), 1_234);
+
+    let population = Field::Setting(Setting::Population);
+    cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(population, window, cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("5 enter");
+    app.read_with(cx, |app, _| {
+        assert!(app.draft.as_ref().unwrap().invalid);
+        let notice = app
+            .notice
+            .as_ref()
+            .map(|(text, error)| (text.as_ref(), *error));
+        assert_eq!(notice, Some(("Population is 10–10\u{2009}000.", true)));
+    });
+    cx.simulate_keystrokes("backspace 7 5 0 enter");
+    app.read_with(cx, |app, _| {
+        assert!(app.draft.is_none());
+        assert_eq!(app.config.ga.population, 750);
+    });
+}
+
+#[gpui::test]
+fn tab_steps_through_the_attacked_queens(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.run_until_parked();
+    // → shows a new run's starting board, which has conflicts.
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    let attacked: Vec<usize> = app.read_with(cx, |app, _| {
+        let conflicts = app.progress.as_ref().unwrap().board.get_conflicts();
+        (0..conflicts.len())
+            .filter(|column| conflicts[*column] > 0)
+            .collect()
+    });
+    assert!(attacked.len() >= 2, "{attacked:?}");
+
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected_queen),
+        Some(attacked[0])
+    );
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected_queen),
+        Some(attacked[1])
+    );
+    cx.simulate_keystrokes("shift-tab shift-tab");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected_queen),
+        attacked.last().copied(),
+        "going back from the first wraps around"
+    );
+
+    // A zoomed-in board moves to show the queen Tab selects.
+    app.update(cx, |app, _| {
+        app.board_zoom = Some(Viewport::full(app.config.size).zoom(point(0.0, 0.0), 0.0));
+    });
+    cx.simulate_keystrokes("tab");
+    app.read_with(cx, |app, _| {
+        let column = app.selected_queen.unwrap();
+        let row = usize::from(app.positions()[column]);
+        let view = app.viewport();
+        assert!(!view.is_full());
+        for (index, start) in [(column, view.left), (row, view.top)] {
+            #[allow(clippy::cast_precision_loss, reason = "Board indices are small.")]
+            let index = index as f32;
+            assert!(
+                start <= index && index + 1.0 <= start + view.span,
+                "{view:?}"
+            );
+        }
+    });
 }

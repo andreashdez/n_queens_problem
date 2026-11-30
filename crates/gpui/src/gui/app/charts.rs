@@ -10,7 +10,7 @@ use gpui::{
 };
 use n_queens_problem::{Solver, run::Sample};
 
-use super::{ChartDrag, ChartTab, NQueensApp, outcome};
+use super::{ChartDrag, ChartTab, NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL, outcome};
 use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
@@ -19,10 +19,6 @@ use crate::gui::{
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
-/// How much one pixel of vertical scrolling zooms, as a power of e.
-const ZOOM_PER_PIXEL: f32 = 0.005;
-/// Lines of scrolling from a mouse wheel, in pixels.
-const SCROLL_LINE: f32 = 16.0;
 
 /// What the chart panel draws this frame.
 struct Charts {

@@ -1,26 +1,37 @@
-//! The board on screen: hovering names a square, and clicking a queen inspects it.
+//! The board on screen: hovering names a square, clicking a queen inspects it, Tab
+//! jumps between attacked queens, scrolling zooms around the pointer, dragging pans,
+//! and double-clicking shows the whole board again.
 
 use std::rc::Rc;
 
 use gpui::{
-    Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, canvas, div, point,
-    prelude::*, px, rgb, size,
+    Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollWheelEvent, canvas, div, point, prelude::*, px, rgb, size,
 };
 
-use super::NQueensApp;
+use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL};
 use crate::gui::{
-    board::{self, BoardView},
+    board::{self, BoardView, Viewport},
     theme::Theme,
 };
 
-/// The board's side when the window has room for it.
-const BOARD_PIXELS: f32 = 560.0;
-/// The smallest side the board shrinks to in a short window.
+/// The smallest side the board shrinks to in a short window; it grows to fill a
+/// larger one.
 const MIN_BOARD_PIXELS: f32 = 360.0;
 /// The frame drawn around the board.
 const BORDER: f32 = 2.0;
-const FRAMED_PIXELS: f32 = BOARD_PIXELS + BORDER + BORDER;
 const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
+/// How far the pointer may move with the button down and still click a square.
+const DRAG_THRESHOLD: f32 = 4.0;
+
+/// Where a press on the board started: dragging pans from there, and a press that
+/// stays put is a click.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct BoardDrag {
+    start: Point<Pixels>,
+    viewport: Viewport,
+    moved: bool,
+}
 
 impl NQueensApp {
     /// The queen rows shown on the board, by column.
@@ -30,12 +41,49 @@ impl NQueensApp {
             .map_or(&[], |progress| progress.board.get_positions())
     }
 
-    fn hover_board(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let square = self
-            .board_bounds
-            .get()
-            .and_then(|bounds| board::square_at(bounds, self.config.size, event.position));
-        if self.hovered_square != square {
+    /// The part of the board in view. A zoom made for another board size shows the
+    /// whole board instead.
+    pub(super) fn viewport(&self) -> Viewport {
+        self.board_zoom
+            .filter(|zoom| zoom.size == self.config.size)
+            .unwrap_or_else(|| Viewport::full(self.config.size))
+    }
+
+    fn set_viewport(&mut self, viewport: Viewport) {
+        self.board_zoom = (!viewport.is_full()).then_some(viewport);
+    }
+
+    fn square_at(&self, position: Point<Pixels>) -> Option<(usize, usize)> {
+        let bounds = self.board_bounds.get()?;
+        board::square_at(bounds, self.viewport(), position)
+    }
+
+    /// A square's side on screen, in pixels.
+    fn square_side(&self) -> Option<f32> {
+        let bounds = self.board_bounds.get()?;
+        Some(f32::from(bounds.size.width) / self.viewport().span)
+    }
+
+    /// Pans while the button is down, and tracks the square under the pointer.
+    fn move_over_board(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let side = self.square_side();
+        let viewport = self.viewport();
+        let panned = self
+            .board_drag
+            .as_mut()
+            .filter(|_| event.pressed_button == Some(MouseButton::Left))
+            .and_then(|drag| {
+                let moved = event.position - drag.start;
+                let (dx, dy): (f32, f32) = (moved.x.into(), moved.y.into());
+                drag.moved |= dx.abs().max(dy.abs()) > DRAG_THRESHOLD;
+                let side = side.filter(|_| drag.moved)?;
+                Some(drag.viewport.pan(-dx / side, -dy / side))
+            });
+        if let Some(panned) = panned {
+            self.set_viewport(panned);
+        }
+        let square = self.square_at(event.position);
+        if self.hovered_square != square || self.viewport() != viewport {
             self.hovered_square = square;
             cx.notify();
         }
@@ -43,6 +91,55 @@ impl NQueensApp {
 
     fn leave_board(&mut self, cx: &mut Context<Self>) {
         if self.hovered_square.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn press_board(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if event.click_count >= 2 {
+            self.board_zoom = None;
+            self.board_drag = None;
+            self.hovered_square = self.square_at(event.position);
+            cx.notify();
+        } else {
+            self.board_drag = Some(BoardDrag {
+                start: event.position,
+                viewport: self.viewport(),
+                moved: false,
+            });
+        }
+    }
+
+    /// A press that did not drag clicks the square it ends on.
+    fn release_board(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if let Some(drag) = self.board_drag.take()
+            && !drag.moved
+            && let Some(square) = self.square_at(event.position)
+        {
+            self.click_square(square, cx);
+        }
+    }
+
+    /// Vertical scrolling zooms around the pointer; horizontal scrolling pans.
+    fn scroll_board(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+        let (Some(bounds), Some(side)) = (self.board_bounds.get(), self.square_side()) else {
+            return;
+        };
+        let delta = event.delta.pixel_delta(px(SCROLL_LINE));
+        let (dx, dy): (f32, f32) = (delta.x.into(), delta.y.into());
+        let viewport = self.viewport();
+        let next = if dy.abs() >= dx.abs() {
+            let anchor = point(
+                ((event.position.x - bounds.left()) / bounds.size.width).clamp(0.0, 1.0),
+                ((event.position.y - bounds.top()) / bounds.size.height).clamp(0.0, 1.0),
+            );
+            viewport.zoom(anchor, (-dy * ZOOM_PER_PIXEL).exp())
+        } else {
+            viewport.pan(-dx / side, 0.0)
+        };
+        if next != viewport {
+            self.set_viewport(next);
+            self.hovered_square = self.square_at(event.position);
             cx.notify();
         }
     }
@@ -57,14 +154,42 @@ impl NQueensApp {
         cx.notify();
     }
 
-    fn press_board(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        if let Some(square) = self
-            .board_bounds
-            .get()
-            .and_then(|bounds| board::square_at(bounds, self.config.size, event.position))
-        {
-            self.click_square(square, cx);
+    /// Inspects the next attacked queen to the right of the selection, or to the left
+    /// unless `forward`, wrapping around. A zoomed-in view moves to show it.
+    pub(super) fn select_attacked_queen(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(progress) = &self.progress else {
+            return;
+        };
+        let conflicts = progress.board.get_conflicts();
+        let count = conflicts.len();
+        if count == 0 {
+            return;
         }
+        let start = match (self.selected_queen, forward) {
+            (Some(column), true) => column + 1,
+            (None, true) => 0,
+            (Some(column), false) => column + count - 1,
+            (None, false) => count - 1,
+        };
+        let Some(column) = (0..count)
+            .map(|step| {
+                if forward {
+                    (start + step) % count
+                } else {
+                    (start + count - step) % count
+                }
+            })
+            .find(|column| conflicts[*column] > 0)
+        else {
+            return;
+        };
+        let row = usize::from(progress.board.get_positions()[column]);
+        self.selected_queen = Some(column);
+        let viewport = self.viewport();
+        if !viewport.is_full() {
+            self.set_viewport(viewport.centered_on(column, row));
+        }
+        cx.notify();
     }
 
     pub(super) fn render_board(
@@ -78,21 +203,28 @@ impl NQueensApp {
                 progress.board.get_conflicts().to_vec(),
             )
         });
-        let inspection = board::inspection(&positions, self.selected_queen, self.hovered_square);
+        // A square hovered before a size change may lie off the board until the pointer moves.
+        let size = usize::from(self.config.size);
+        let hovered = self
+            .hovered_square
+            .filter(|(column, row)| *column < size && *row < size);
+        let inspection = board::inspection(&positions, self.selected_queen, hovered);
         let board = BoardView {
-            size: self.config.size,
+            viewport: self.viewport(),
             positions,
             conflicts,
             selected: self.selected_queen,
-            hovered: self.hovered_square,
+            hovered,
             theme,
         };
         let board_bounds = Rc::clone(&self.board_bounds);
 
-        // The board takes its full size when the window is tall enough, and shrinks
-        // toward its minimum otherwise, staying square inside whatever height it gets.
+        // The board fills the space the controls and stats leave, down to its
+        // minimum, staying square inside whatever area it gets.
         div()
+            .flex_1()
             .min_h(px(0.0))
+            .w_full()
             .flex()
             .flex_col()
             .items_center()
@@ -100,11 +232,11 @@ impl NQueensApp {
             .child(
                 div()
                     .id("board")
-                    .w(px(FRAMED_PIXELS))
-                    .h(px(FRAMED_PIXELS))
+                    .flex_1()
+                    .w_full()
                     .min_h(px(MIN_FRAMED_PIXELS))
                     .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                        this.hover_board(event, cx);
+                        this.move_over_board(event, cx);
                     }))
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                         if !hovered {
@@ -117,6 +249,19 @@ impl NQueensApp {
                             this.press_board(event, cx);
                         }),
                     )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseUpEvent, _, cx| {
+                            this.release_board(event, cx);
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.board_drag = None),
+                    )
+                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                        this.scroll_board(event, cx);
+                    }))
                     .child(
                         canvas(
                             move |bounds, _, _| {

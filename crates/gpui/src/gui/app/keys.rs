@@ -31,22 +31,25 @@ mod actions {
             SpeedMedium,
             SpeedFast,
             SpeedMax,
+            NextAttackedQueen,
+            PreviousAttackedQueen,
         ]
     );
 }
 
 use actions::{
-    LargerBoard, NewSeed, ResetBoard, SelectGa, SelectMinConflicts, SmallerBoard, SpeedFast,
-    SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ToggleRun,
+    LargerBoard, NewSeed, NextAttackedQueen, PreviousAttackedQueen, ResetBoard, SelectGa,
+    SelectMinConflicts, SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce,
+    StopRun, ToggleRun,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
-/// The seed field's context. Its keys are typed into the field, not taken as shortcuts.
-pub(super) const SEED_CONTEXT: &str = "SeedInput";
+/// A typed field's context. Its keys are typed into the field, not taken as shortcuts.
+pub(super) const FIELD_CONTEXT: &str = "NumberField";
 
 /// The window's keyboard shortcuts. They are listed for the user in [`SHORTCUT_HINT`].
 pub fn key_bindings() -> Vec<KeyBinding> {
-    let context = Some("NQueens && !SeedInput");
+    let context = Some("NQueens && !NumberField");
     vec![
         KeyBinding::new("space", ToggleRun, context),
         KeyBinding::new("right", StepOnce, context),
@@ -63,10 +66,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("2", SpeedMedium, context),
         KeyBinding::new("3", SpeedFast, context),
         KeyBinding::new("4", SpeedMax, context),
+        KeyBinding::new("tab", NextAttackedQueen, context),
+        KeyBinding::new("shift-tab", PreviousAttackedQueen, context),
     ]
 }
 
-pub(super) const SHORTCUT_HINT: &str = "Space run/pause · → step · Esc stop/deselect · R reset · ↑↓ size · N new seed · G/M solver · 1–4 speed";
+pub(super) const SHORTCUT_HINT: &str = "Space run/pause · → step · Esc stop/deselect · R reset · ↑↓ size · N new seed · G/M solver · 1–4 speed · Tab next attacked queen";
 
 impl NQueensApp {
     pub(super) fn bind_actions(root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
@@ -89,5 +94,11 @@ impl NQueensApp {
             }))
             .on_action(cx.listener(|this, _: &SpeedFast, _, cx| this.select_speed(Speed::Fast, cx)))
             .on_action(cx.listener(|this, _: &SpeedMax, _, cx| this.select_speed(Speed::Max, cx)))
+            .on_action(cx.listener(|this, _: &NextAttackedQueen, _, cx| {
+                this.select_attacked_queen(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousAttackedQueen, _, cx| {
+                this.select_attacked_queen(false, cx);
+            }))
     }
 }

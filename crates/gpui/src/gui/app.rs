@@ -1,14 +1,17 @@
 //! The app state and the window layout.
 //!
 //! The run controls and background driver live in [`driver`], the board in
-//! [`board_panel`], the seed field in [`seed`], the keyboard shortcuts in [`keys`],
+//! [`board_panel`], the typed fields in [`field`], the keyboard shortcuts in [`keys`],
 //! the chart panel in [`charts`], and the settings and history panel in [`side`].
+//!
+//! A playing or paused run holds the settings: they cannot change until it ends,
+//! so a stray click or key cannot throw the run away.
 
 mod board_panel;
 mod charts;
 mod driver;
+mod field;
 mod keys;
-mod seed;
 mod side;
 mod toolbar;
 
@@ -26,18 +29,22 @@ use n_queens_problem::{
 
 pub use self::keys::key_bindings;
 use self::{
+    board_panel::BoardDrag,
     driver::{Drive, Phase, Request, Speed},
+    field::{Draft, Field},
     keys::KEY_CONTEXT,
-    seed::SeedDraft,
 };
 use super::{
+    board::Viewport,
     chart::{Samples, Shown, Span},
     history::{RunHistory, Slot},
     presets::Preset,
     settings::{Direction, Setting},
     store::{Saved, Store},
     theme::{Theme, ThemeChoice},
-    widgets::{accent_button, button, fit_labels, format_elapsed, group_digits, label, stat},
+    widgets::{
+        accent_button, button, fit_labels, format_elapsed, group_digits, label, option_button, stat,
+    },
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
@@ -46,6 +53,10 @@ const CHART_PANEL_WIDTH: f32 = 340.0;
 /// How long a settings change waits before it is written, so a burst of changes,
 /// such as holding ↑ to grow the board, costs one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// How much one pixel of vertical scrolling zooms the board or the charts, as a power of e.
+const ZOOM_PER_PIXEL: f32 = 0.005;
+/// Lines of scrolling from a mouse wheel, in pixels.
+const SCROLL_LINE: f32 = 16.0;
 const RUN_LABEL: &str = "▶ Run";
 const RESUME_LABEL: &str = "▶ Resume";
 const PAUSE_LABEL: &str = "⏸ Pause";
@@ -114,10 +125,14 @@ pub struct NQueensApp {
     hovered_square: Option<(usize, usize)>,
     /// Where the board was last painted, to map the pointer to a square.
     board_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The part of the board in view when zoomed in; `None` shows the whole board.
+    board_zoom: Option<Viewport>,
+    board_drag: Option<BoardDrag>,
 
-    /// The seed being typed, while the seed field is being edited.
-    seed_draft: Option<SeedDraft>,
-    seed_focus: FocusHandle,
+    /// The value being typed, while a field is being edited.
+    draft: Option<Draft>,
+    /// Focused while a field is being edited.
+    field_focus: FocusHandle,
 
     /// Finished runs of this session.
     runs: RunHistory,
@@ -169,9 +184,9 @@ impl NQueensApp {
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
         let subscriptions = vec![
-            // Clicking away from the seed field keeps a valid typed seed.
-            cx.on_blur(&app.seed_focus, window, |this, window, cx| {
-                this.finish_seed_edit(window, cx);
+            // Clicking away from a field keeps a value it takes.
+            cx.on_blur(&app.field_focus, window, |this, window, cx| {
+                this.finish_edit(window, cx);
             }),
             cx.observe_window_bounds(window, |this, window, _| {
                 this.window_size = Some(window.window_bounds().get_bounds().size);
@@ -209,8 +224,10 @@ impl NQueensApp {
             selected_queen: None,
             hovered_square: None,
             board_bounds: Rc::default(),
-            seed_draft: None,
-            seed_focus: cx.focus_handle(),
+            board_zoom: None,
+            board_drag: None,
+            draft: None,
+            field_focus: cx.focus_handle(),
             runs: RunHistory::default(),
             shown_entry: None,
             side_tab: SideTab::Settings,
@@ -325,8 +342,12 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// Applies a settings change. A shown run no longer matches it, so the board resets.
+    /// Applies a settings change while no run holds the settings. A shown run no
+    /// longer matches the change, so the board resets.
     fn update_config(&mut self, change: impl FnOnce(&mut RunConfig), cx: &mut Context<Self>) {
+        if !self.is_idle() {
+            return;
+        }
         let before = self.config;
         change(&mut self.config);
         if self.config != before {
@@ -467,15 +488,21 @@ impl NQueensApp {
 
     fn render_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let size = self.config.size;
+        let idle = self.is_idle();
         let solver_buttons = Solver::ALL.map(|solver| {
-            accent_button(
+            option_button(
                 theme,
                 solver.name(),
                 solver_label(solver),
                 solver == self.config.solver,
+                idle,
             )
-            .on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
+            .when(idle, |button| {
+                button.on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
+            })
         });
+        let can_shrink = idle && size > MIN_BOARD_SIZE;
+        let can_grow = idle && size < MAX_BOARD_SIZE;
 
         div()
             .flex()
@@ -489,35 +516,49 @@ impl NQueensApp {
                     .items_center()
                     .gap_2()
                     .child(label(theme, "Board"))
-                    .child(button(theme, "smaller", "−", size > MIN_BOARD_SIZE).when(
-                        size > MIN_BOARD_SIZE,
-                        |button| {
+                    .child(
+                        button(theme, "smaller", "−", can_shrink).when(can_shrink, |button| {
                             button.on_click(
                                 cx.listener(|this, _, _, cx| this.resize(Direction::Down, cx)),
                             )
-                        },
-                    ))
-                    .child(
-                        div()
-                            .w(px(88.0))
-                            .flex()
-                            .justify_center()
-                            .child(format!("{size}×{size}")),
+                        }),
                     )
-                    .child(button(theme, "larger", "+", size < MAX_BOARD_SIZE).when(
-                        size < MAX_BOARD_SIZE,
-                        |button| {
+                    .child(
+                        self.render_field(
+                            Field::Size,
+                            format!("{size}×{size}"),
+                            theme.text,
+                            theme,
+                            cx,
+                        )
+                        .w(px(104.0))
+                        .h(px(28.0))
+                        .justify_center(),
+                    )
+                    .child(
+                        button(theme, "larger", "+", can_grow).when(can_grow, |button| {
                             button.on_click(
                                 cx.listener(|this, _, _, cx| this.resize(Direction::Up, cx)),
                             )
-                        },
-                    ))
+                        }),
+                    )
                     .child(div().w(px(16.0)))
                     .child(label(theme, "Seed"))
-                    .child(self.render_seed_field(theme, cx))
                     .child(
-                        button(theme, "new-seed", "New seed", true)
-                            .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
+                        self.render_field(
+                            Field::Seed,
+                            self.config.seed.to_string(),
+                            theme.text,
+                            theme,
+                            cx,
+                        )
+                        .w(px(184.0))
+                        .h(px(28.0)),
+                    )
+                    .child(
+                        button(theme, "new-seed", "New seed", idle).when(idle, |button| {
+                            button.on_click(cx.listener(|this, _, _, cx| this.new_seed(cx)))
+                        }),
                     ),
             )
             .child(self.render_run_row(theme, cx))
@@ -604,6 +645,8 @@ impl Render for NQueensApp {
             .text_color(rgb(theme.text))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .h_full()
                     .flex()
                     .flex_col()

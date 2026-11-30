@@ -1,5 +1,6 @@
 //! The row under the stats: export the run as CSV, copy its CLI command, and pick a
-//! theme. The line under it lists the shortcuts, or briefly reports an export or copy.
+//! theme. The line under it lists the shortcuts, or briefly reports an export, a copy,
+//! or a typed value a field does not take.
 
 use std::time::Duration;
 
@@ -93,7 +94,7 @@ impl NQueensApp {
     }
 
     /// Shows a notice for a few seconds; an error shows in the error color.
-    fn show_notice(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
+    pub(super) fn show_notice(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
         self.notice = Some((SharedString::from(text), error));
         // Replacing the task cancels the timer of an earlier notice.
         self.notice_task = Some(cx.spawn(async move |this, cx| {
@@ -107,7 +108,7 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// The shortcut hint, or the notice about the last export or copy while it shows.
+    /// The shortcut hint, or the latest notice while it shows.
     pub(super) fn render_hint_line(&self, theme: &Theme) -> impl IntoElement {
         let (text, color) = match &self.notice {
             Some((text, true)) => (text.clone(), theme.error),

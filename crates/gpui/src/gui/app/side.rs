@@ -3,13 +3,13 @@
 use gpui::{Context, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
-use super::{NQueensApp, SideTab, outcome, solver_label};
+use super::{NQueensApp, SideTab, field::Field, outcome, solver_label};
 use crate::gui::{
     history::{self, Entry, Slot},
     presets::Preset,
     settings::{Direction, Setting},
     theme::Theme,
-    widgets::{accent_button, format_elapsed, group_digits, label, step_button},
+    widgets::{accent_button, format_elapsed, group_digits, label, option_button, step_button},
 };
 
 impl NQueensApp {
@@ -36,7 +36,7 @@ impl NQueensApp {
         };
         let action = match self.side_tab {
             SideTab::Settings => {
-                let can_restore = !self.has_default_settings();
+                let can_restore = self.is_idle() && !self.has_default_settings();
                 step_button(theme, "defaults", "Defaults", can_restore).when(
                     can_restore,
                     |button| {
@@ -96,61 +96,24 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> E {
         let config = &self.config;
+        let idle = self.is_idle();
         let matching = Preset::matching(config);
         let presets = Preset::ALL.map(|preset| {
-            accent_button(
+            option_button(
                 theme,
                 preset.label(),
                 preset.label(),
                 matching == Some(preset),
+                idle,
             )
             .px_2()
             .py_0()
             .text_xs()
-            .on_click(cx.listener(move |this, _, _, cx| this.apply_preset(preset, cx)))
+            .when(idle, |button| {
+                button.on_click(cx.listener(move |this, _, _, cx| this.apply_preset(preset, cx)))
+            })
         });
-        let rows = Setting::visible(config).map(|setting| {
-            let id = setting as usize;
-            let can_lower = setting.can_step(config, Direction::Down);
-            let can_raise = setting.can_step(config, Direction::Up);
-            let value_color = if setting.is_changed(config) {
-                theme.changed_text
-            } else {
-                theme.text
-            };
-            setting_row(theme, setting.label()).child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        step_button(theme, ("setting-down", id), "−", can_lower).when(
-                            can_lower,
-                            |button| {
-                                button.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.step_setting(setting, Direction::Down, cx);
-                                }))
-                            },
-                        ),
-                    )
-                    .child(
-                        div()
-                            .w(px(72.0))
-                            .flex()
-                            .justify_center()
-                            .text_color(rgb(value_color))
-                            .child(setting.value(config)),
-                    )
-                    .child(step_button(theme, ("setting-up", id), "+", can_raise).when(
-                        can_raise,
-                        |button| {
-                            button.on_click(cx.listener(move |this, _, _, cx| {
-                                this.step_setting(setting, Direction::Up, cx);
-                            }))
-                        },
-                    )),
-            )
-        });
+        let rows = Setting::visible(config).map(|setting| self.render_setting(setting, theme, cx));
 
         let strategy_row = (config.solver == Solver::Ga).then(|| {
             let strategies = [
@@ -159,15 +122,28 @@ impl NQueensApp {
             ];
             setting_row(theme, "Selection").child(div().flex().gap_1().children(strategies.map(
                 |(strategy, name)| {
-                    accent_button(theme, name, name, strategy == config.ga.selection_strategy)
-                        .px_2()
-                        .py_0()
-                        .on_click(
+                    option_button(
+                        theme,
+                        name,
+                        name,
+                        strategy == config.ga.selection_strategy,
+                        idle,
+                    )
+                    .px_2()
+                    .py_0()
+                    .when(idle, |button| {
+                        button.on_click(
                             cx.listener(move |this, _, _, cx| this.select_strategy(strategy, cx)),
                         )
+                    })
                 },
             )))
         });
+        let note = if idle {
+            "Click a value to type it. Changing a setting clears the board. Values in blue differ from the defaults."
+        } else {
+            "Stop or reset the run to change settings."
+        };
 
         panel
             .child(div().pt_1().flex().flex_wrap().gap_1().children(presets))
@@ -186,8 +162,62 @@ impl NQueensApp {
                     .pt_2()
                     .text_xs()
                     .text_color(rgb(theme.muted_text))
-                    .child("Changing a setting clears the board. Values in blue differ from the defaults."),
+                    .child(note),
             )
+    }
+
+    /// A numeric setting: its name, then `−`, the value to click and type, and `+`.
+    fn render_setting(
+        &self,
+        setting: Setting,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        let config = &self.config;
+        let idle = self.is_idle();
+        let id = setting as usize;
+        let can_lower = idle && setting.can_step(config, Direction::Down);
+        let can_raise = idle && setting.can_step(config, Direction::Up);
+        let value_color = if setting.is_changed(config) {
+            theme.changed_text
+        } else {
+            theme.text
+        };
+        setting_row(theme, setting.label()).child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    step_button(theme, ("setting-down", id), "−", can_lower).when(
+                        can_lower,
+                        |button| {
+                            button.on_click(cx.listener(move |this, _, _, cx| {
+                                this.step_setting(setting, Direction::Down, cx);
+                            }))
+                        },
+                    ),
+                )
+                .child(
+                    self.render_field(
+                        Field::Setting(setting),
+                        setting.value(config),
+                        value_color,
+                        theme,
+                        cx,
+                    )
+                    .w(px(72.0))
+                    .justify_center(),
+                )
+                .child(step_button(theme, ("setting-up", id), "+", can_raise).when(
+                    can_raise,
+                    |button| {
+                        button.on_click(cx.listener(move |this, _, _, cx| {
+                            this.step_setting(setting, Direction::Up, cx);
+                        }))
+                    },
+                )),
+        )
     }
 
     fn render_history<E: ParentElement>(

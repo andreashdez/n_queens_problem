@@ -8,7 +8,10 @@
 use std::time::{Duration, Instant};
 
 use gpui::{AsyncApp, Context, Task, WeakEntity};
-use n_queens_problem::run::{Progress, Run, RunConfig, Sample};
+use n_queens_problem::{
+    ga::StopReason,
+    run::{Progress, Run, RunConfig, Sample},
+};
 
 use super::{ChartTab, NQueensApp};
 
@@ -160,17 +163,19 @@ impl NQueensApp {
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Idle => {}
-            Phase::Paused(mut run) => {
-                run.cancel();
-                self.progress = Some(run.progress());
-                self.record_run();
-            }
+            Phase::Paused(mut run) => self.cancel_paused(&mut run),
             driving @ Phase::Driving { .. } => {
                 self.phase = driving;
                 self.request = Some(Request::Stop);
             }
         }
         cx.notify();
+    }
+
+    fn cancel_paused(&mut self, run: &mut Run) {
+        run.cancel();
+        self.progress = Some(run.progress());
+        self.record_run();
     }
 
     /// Escape: stops a run, or else clears the board's selection.
@@ -184,9 +189,19 @@ impl NQueensApp {
         }
     }
 
-    /// Cancels any run and clears the board.
+    /// Ends any run at once, recording it in the history as stopped, and clears the board.
     pub(super) fn reset(&mut self, cx: &mut Context<Self>) {
-        self.phase = Phase::Idle;
+        match std::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Idle => {}
+            Phase::Paused(mut run) => self.cancel_paused(&mut run),
+            // Dropping the driver cancels the run, so its last report stands for it.
+            Phase::Driving { .. } => {
+                if let Some(progress) = &mut self.progress {
+                    progress.stop_reason.get_or_insert(StopReason::Cancelled);
+                }
+                self.record_run();
+            }
+        }
         self.request = None;
         self.progress = None;
         self.error = None;

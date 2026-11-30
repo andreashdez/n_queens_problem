@@ -27,6 +27,18 @@ pub fn accent_button(
     styled_button(theme, id, text, true, accent)
 }
 
+/// One option of a group, highlighted when selected. A disabled one is dimmed and
+/// ignores the pointer; give it no click handler.
+pub fn option_button(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    selected: bool,
+    enabled: bool,
+) -> Stateful<Div> {
+    styled_button(theme, id, text, enabled, selected)
+}
+
 // gpui allows one hover and one active style per element, so each is set exactly once.
 fn styled_button(
     theme: &'static Theme,
@@ -53,6 +65,9 @@ fn styled_button(
             .hover(move |style| style.bg(rgb(hover)))
             .active(move |style| style.bg(rgb(active)))
             .cursor_pointer()
+    } else if accent {
+        // A selected option that cannot change keeps its colors, faded, so it stays legible.
+        button.opacity(0.5)
     } else {
         button.text_color(rgb(theme.disabled_text))
     }

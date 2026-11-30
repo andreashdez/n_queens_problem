@@ -5,13 +5,14 @@
 //! dark squares go out as one path: each painted quad costs gpui's scene a sorted
 //! insertion, so a 100×100 board's 5,000 dark squares as quads took about 3 ms a frame.
 //! Boards too fine for a visible checker pattern, up to 5,000×5,000, skip the dark
-//! squares and paint their queens as square markers, one path per color.
+//! squares and paint their queens as square markers, one path per color. A
+//! [`Viewport`] zooms in on part of the board, and only the squares in view are painted.
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, ops::Range};
 
 use gpui::{
-    App, BorderStyle, Bounds, Path, Pixels, Point, ShapedLine, SharedString, TextRun, Window, fill,
-    point, px, quad, rgb, rgba, size, transparent_black,
+    App, BorderStyle, Bounds, ContentMask, Path, Pixels, Point, ShapedLine, SharedString, TextRun,
+    Window, fill, point, px, quad, rgb, rgba, size, transparent_black,
 };
 
 use super::theme::Theme;
@@ -36,11 +37,102 @@ const MIN_RING: f32 = 8.0;
 const BADGE_SCALE: f32 = 0.36;
 /// The most attackers the inspection text lists by position.
 const MAX_LISTED: usize = 6;
+/// The fewest squares across a zoomed-in board.
+const MIN_SPAN: f32 = 8.0;
+
+/// The part of the board in view: `span` squares across and down, from the square
+/// coordinates `left` and `top`. The whole board is in view unless zoomed in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    /// The board size this viewport was made for.
+    pub size: u16,
+    pub left: f32,
+    pub top: f32,
+    pub span: f32,
+}
+
+impl Viewport {
+    pub fn full(size: u16) -> Self {
+        Self {
+            size,
+            left: 0.0,
+            top: 0.0,
+            span: f32::from(size.max(1)),
+        }
+    }
+
+    fn squares(self) -> usize {
+        usize::from(self.size.max(1))
+    }
+
+    pub fn is_full(self) -> bool {
+        self.span >= f32::from(self.size.max(1))
+    }
+
+    /// Scales the span by `factor` around `anchor`, a point on the board as fractions
+    /// of its side, so the square under the pointer stays put. A factor below one
+    /// zooms in, down to [`MIN_SPAN`] squares across.
+    pub fn zoom(self, anchor: Point<f32>, factor: f32) -> Self {
+        let whole = f32::from(self.size.max(1));
+        let span = (self.span * factor).clamp(MIN_SPAN.min(whole), whole);
+        Self {
+            left: anchor.x.mul_add(self.span - span, self.left),
+            top: anchor.y.mul_add(self.span - span, self.top),
+            span,
+            ..self
+        }
+        .clamped()
+    }
+
+    /// Moves the view by `columns` and `rows` squares, staying on the board.
+    pub fn pan(self, columns: f32, rows: f32) -> Self {
+        Self {
+            left: self.left + columns,
+            top: self.top + rows,
+            ..self
+        }
+        .clamped()
+    }
+
+    /// The view moved to center the square at `(column, row)`, as far as the board's
+    /// edges allow.
+    pub fn centered_on(self, column: usize, row: usize) -> Self {
+        let half = self.span / 2.0;
+        Self {
+            left: as_f32(column) + 0.5 - half,
+            top: as_f32(row) + 0.5 - half,
+            ..self
+        }
+        .clamped()
+    }
+
+    fn clamped(self) -> Self {
+        let last = f32::from(self.size.max(1)) - self.span;
+        Self {
+            left: self.left.clamp(0.0, last),
+            top: self.top.clamp(0.0, last),
+            ..self
+        }
+    }
+
+    /// The squares at least partly in view along one side, from `start`.
+    fn visible(self, start: f32) -> Range<usize> {
+        let end = floor_index((start + self.span).ceil()).min(self.squares());
+        floor_index(start)..end
+    }
+}
+
+/// Where the edge before square `index` lies, in whole pixels from the view's edge,
+/// for a view starting at square `start` with squares `side` pixels wide. Rounding
+/// lets neighbouring squares share an edge without gaps or overlaps.
+fn edge(index: usize, start: f32, side: f32) -> f32 {
+    ((as_f32(index) - start) * side).round()
+}
 
 /// What the board shows: queen rows by column, each queen's conflict count, and
 /// what the user is pointing at.
 pub struct BoardView {
-    pub size: u16,
+    pub viewport: Viewport,
     pub positions: Vec<u16>,
     pub conflicts: Vec<u32>,
     /// The column of the queen being inspected.
@@ -52,30 +144,39 @@ pub struct BoardView {
 
 impl BoardView {
     pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let squares = usize::from(self.size.max(1));
+        // Squares partly in view, and rings around them, stop at the board's frame.
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            self.paint_in_view(bounds, window, cx);
+        });
+    }
+
+    fn paint_in_view(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let view = self.viewport;
+        let squares = view.squares();
         let width: f32 = bounds.size.width.into();
-        let height: f32 = bounds.size.height.into();
-        let edges_x = edges(width, squares);
-        let edges_y = edges(height, squares);
+        let side = width / view.span;
         let square = |column: usize, row: usize| {
+            let (left, right) = (
+                edge(column, view.left, side),
+                edge(column + 1, view.left, side),
+            );
+            let (top, bottom) = (edge(row, view.top, side), edge(row + 1, view.top, side));
             Bounds::new(
-                point(
-                    bounds.left() + px(edges_x[column]),
-                    bounds.top() + px(edges_y[row]),
-                ),
-                size(
-                    px(edges_x[column + 1] - edges_x[column]),
-                    px(edges_y[row + 1] - edges_y[row]),
-                ),
+                point(bounds.left() + px(left), bounds.top() + px(top)),
+                size(px(right - left), px(bottom - top)),
             )
         };
+        let columns = view.visible(view.left);
+        let rows = view.visible(view.top);
+        let in_view =
+            |(column, row): &(usize, usize)| columns.contains(column) && rows.contains(row);
         let theme = self.theme;
-        let side = width / as_f32(squares);
 
         window.paint_quad(fill(bounds, rgb(theme.light_square)));
         if side >= MIN_CHECKER_SQUARE {
-            let dark = (0..squares).flat_map(|row| {
-                (0..squares)
+            let dark = rows.clone().flat_map(|row| {
+                columns
+                    .clone()
                     .filter(move |column| (row + column) % 2 == 1)
                     .map(move |column| square(column, row))
             });
@@ -89,6 +190,7 @@ impl BoardView {
         if let Some((column, row)) = selected {
             // At least a pixel each, so the tint shows on boards finer than the screen.
             let tinted = diagonals(squares, column, row)
+                .filter(in_view)
                 .map(|(column, row)| at_least(square(column, row), px(1.0)));
             window.paint_path(rects_path(bounds, tinted), rgba(theme.diagonal));
         }
@@ -103,10 +205,11 @@ impl BoardView {
             .positions
             .iter()
             .enumerate()
-            .filter(|(_, row)| usize::from(**row) < squares)
+            .map(|(column, row)| (column, usize::from(*row)))
+            .filter(in_view)
             .map(|(column, row)| {
                 let conflicts = self.conflicts.get(column).copied().unwrap_or(0);
-                (column, square(column, usize::from(*row)), conflicts)
+                (column, square(column, row), conflicts)
             })
             .collect();
         if side >= MIN_GLYPH_SQUARE {
@@ -295,22 +398,32 @@ fn diagonals(squares: usize, column: usize, row: usize) -> impl Iterator<Item = 
         })
 }
 
-/// The square at `position`, as `(column, row)`, if it is on a board of `squares`
-/// squares a side painted in `bounds`.
+/// The square at `position`, as `(column, row)`, if it is on the board painted in
+/// `bounds` with `view` in view.
 pub fn square_at(
     bounds: Bounds<Pixels>,
-    squares: u16,
+    view: Viewport,
     position: Point<Pixels>,
 ) -> Option<(usize, usize)> {
-    let squares = usize::from(squares.max(1));
-    let x: f32 = (position.x - bounds.left()).into();
-    let y: f32 = (position.y - bounds.top()).into();
-    let index = |offset: f32, length: Pixels| {
-        let edges = edges(length.into(), squares);
-        (offset >= 0.0 && offset < edges[squares])
-            .then(|| edges.partition_point(|edge| *edge <= offset) - 1)
+    let side = f32::from(bounds.size.width) / view.span;
+    let index = |offset: Pixels, length: Pixels, start: f32| {
+        let offset: f32 = offset.into();
+        if !(0.0..f32::from(length)).contains(&offset) {
+            return None;
+        }
+        let mut index = floor_index(offset.mul_add(1.0 / side, start));
+        // Edges are rounded to whole pixels, which can put the pointer in a neighbour.
+        if index > 0 && offset < edge(index, start, side) {
+            index -= 1;
+        } else if offset >= edge(index + 1, start, side) {
+            index += 1;
+        }
+        (index < view.squares()).then_some(index)
     };
-    Some((index(x, bounds.size.width)?, index(y, bounds.size.height)?))
+    Some((
+        index(position.x - bounds.left(), bounds.size.width, view.left)?,
+        index(position.y - bounds.top(), bounds.size.height, view.top)?,
+    ))
 }
 
 /// The columns of the queens sharing a diagonal with the queen in `column`.
@@ -382,24 +495,26 @@ pub fn inspection(
             text
         }
         None if positions.is_empty() => String::new(),
-        None => "Click a queen to see which queens attack it.".to_owned(),
+        None => "Click a queen to see which queens attack it · Tab jumps to the next attacked queen · scroll zooms".to_owned(),
     }
-}
-
-/// Square boundaries across `length` pixels, rounded so neighbouring squares share an
-/// edge without gaps or overlaps.
-fn edges(length: f32, squares: usize) -> Vec<f32> {
-    (0..=squares)
-        .map(|index| (length * as_f32(index) / as_f32(squares)).round())
-        .collect()
 }
 
 #[allow(
     clippy::cast_precision_loss,
-    reason = "Board sizes are at most a few hundred squares."
+    reason = "Board sizes are at most 5,000 squares, far inside f32's exact integers."
 )]
 const fn as_f32(value: usize) -> f32 {
     value as f32
+}
+
+/// The index of the square at `value`, a non-negative position in squares.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Positions are clamped to the board, at most 5,000 squares."
+)]
+const fn floor_index(value: f32) -> usize {
+    value.max(0.0).floor() as usize
 }
 
 #[cfg(test)]
@@ -409,15 +524,16 @@ mod tests {
     #[test]
     fn edges_span_the_board_without_gaps() {
         for squares in [4, 7, 32, 100] {
-            let edges = edges(560.0, squares);
-            assert_eq!(edges.len(), squares + 1);
+            let view = Viewport::full(u16::try_from(squares).unwrap());
+            let side = 560.0 / view.span;
+            let edges: Vec<f32> = (0..=squares).map(|index| edge(index, 0.0, side)).collect();
             assert!(edges[0].abs() < f32::EPSILON);
             assert!((edges[squares] - 560.0).abs() < f32::EPSILON);
             assert!(edges.windows(2).all(|pair| pair[1] > pair[0]), "{squares}");
             assert!(
                 edges
                     .windows(2)
-                    .all(|pair| (pair[1] - pair[0] - 560.0 / as_f32(squares)).abs() <= 1.0),
+                    .all(|pair| (pair[1] - pair[0] - side).abs() <= 1.0),
                 "{squares}: squares differ by at most a pixel"
             );
         }
@@ -426,7 +542,7 @@ mod tests {
     #[test]
     fn square_at_maps_the_pointer_to_a_square() {
         let bounds = Bounds::new(point(px(100.0), px(50.0)), size(px(400.0), px(400.0)));
-        let at = |x: f32, y: f32| square_at(bounds, 8, point(px(x), px(y)));
+        let at = |x: f32, y: f32| square_at(bounds, Viewport::full(8), point(px(x), px(y)));
         assert_eq!(at(100.0, 50.0), Some((0, 0)));
         assert_eq!(at(499.0, 449.0), Some((7, 7)));
         assert_eq!(at(160.0, 110.0), Some((1, 1)));
@@ -438,6 +554,66 @@ mod tests {
         assert_eq!(at(99.0, 60.0), None);
         assert_eq!(at(500.0, 60.0), None);
         assert_eq!(at(200.0, 450.0), None);
+    }
+
+    #[test]
+    fn square_at_follows_the_zoomed_view() {
+        let bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(400.0), px(400.0)));
+        let view = Viewport {
+            size: 100,
+            left: 40.5,
+            top: 10.0,
+            span: 8.0,
+        };
+        let at = |x: f32, y: f32| square_at(bounds, view, point(px(x), px(y)));
+        assert_eq!(
+            at(0.0, 0.0),
+            Some((40, 10)),
+            "half of square 40 shows at the left"
+        );
+        assert_eq!(at(25.0, 49.0), Some((41, 10)));
+        assert_eq!(at(399.0, 399.0), Some((48, 17)));
+    }
+
+    #[test]
+    fn zooming_keeps_the_square_under_the_pointer_and_stays_on_the_board() {
+        let full = Viewport::full(100);
+        assert!(full.is_full());
+        let anchor = point(0.25, 0.75);
+        let zoomed = full.zoom(anchor, 0.5);
+        assert!((zoomed.span - 50.0).abs() < f32::EPSILON);
+        // The anchor's square position is the same before and after.
+        let before = anchor.x.mul_add(full.span, full.left);
+        let after = anchor.x.mul_add(zoomed.span, zoomed.left);
+        assert!((before - after).abs() < 1e-3);
+        assert!(!zoomed.is_full());
+
+        let deepest = full.zoom(anchor, 0.0001);
+        assert!((deepest.span - MIN_SPAN).abs() < f32::EPSILON);
+        assert!(full.zoom(anchor, 0.5).zoom(anchor, 10.0).is_full());
+
+        let panned = zoomed.pan(-1_000.0, 1_000.0);
+        assert!(panned.left.abs() < f32::EPSILON);
+        assert!((panned.top - 50.0).abs() < f32::EPSILON);
+
+        let corner = zoomed.centered_on(99, 0);
+        assert!((corner.left - 50.0).abs() < f32::EPSILON);
+        assert!(corner.top.abs() < f32::EPSILON);
+        let middle = zoomed.centered_on(49, 49);
+        assert!((middle.left - 24.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_zoomed_view_covers_the_squares_partly_in_it() {
+        let view = Viewport {
+            size: 100,
+            left: 40.5,
+            top: 92.0,
+            span: 8.0,
+        };
+        assert_eq!(view.visible(view.left), 40..49);
+        assert_eq!(view.visible(view.top), 92..100);
+        assert_eq!(Viewport::full(8).visible(0.0), 0..8);
     }
 
     #[test]
@@ -492,7 +668,7 @@ mod tests {
         );
         assert_eq!(
             inspection(&positions, None, None),
-            "Click a queen to see which queens attack it."
+            "Click a queen to see which queens attack it · Tab jumps to the next attacked queen · scroll zooms"
         );
         assert_eq!(inspection(&[], None, None), "");
     }
