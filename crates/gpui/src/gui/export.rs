@@ -1,0 +1,253 @@
+//! A run as CSV, and its settings as a command for the command-line edition.
+
+use std::{
+    fmt::Write as _,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use n_queens_problem::{
+    Solver,
+    run::{Progress, RunConfig, Sample},
+};
+
+/// One row per sample. The run's settings and outcome repeat on every row so the
+/// file stays rectangular. For min-conflicts, `max_epochs` holds the pass limit,
+/// `epoch` the pass, and `current_conflicts_sum` the board under repair; the GA's
+/// settings, `average_conflicts_sum`, and `diversity_ratio` are left empty.
+pub const CSV_HEADER: &str = "solver,seed,board_size,target_population,max_epochs,mutation_rate,elite_ratio,offspring_ratio,min_diversity_ratio,selection_strategy,tournament_size,local_search_rate,local_search_attempts,stop_reason,final_epoch,restart_count,run_elapsed_ms,downsampled,epoch,best_conflicts_sum,average_conflicts_sum,current_conflicts_sum,diversity_ratio,restart";
+
+/// A run's samples as CSV, with its settings and outcome on every row. A paused
+/// run has an empty `stop_reason`.
+pub fn csv(config: &RunConfig, progress: &Progress, samples: &[Sample]) -> String {
+    let ga = &config.ga;
+    let is_ga = config.solver == Solver::Ga;
+    let settings = if is_ga {
+        format!(
+            "{},{},{},{},{},{},{},{},{},{}",
+            ga.population,
+            ga.max_epochs,
+            ga.mutation_rate,
+            ga.elite_ratio,
+            ga.offspring_ratio,
+            ga.min_diversity_ratio,
+            ga.selection_strategy,
+            ga.tournament_size,
+            ga.local_search_rate,
+            ga.local_search_attempts,
+        )
+    } else {
+        format!(",{},,,,,,,,", config.max_passes)
+    };
+    // Thinned histories, such as runs kept in the history panel, skip iterations.
+    let downsampled = samples
+        .last()
+        .is_some_and(|last| samples.len() != last.iteration as usize + 1);
+    let run = format!(
+        "{},{},{},{settings},{},{},{},{},{downsampled}",
+        config.solver,
+        config.seed,
+        config.size,
+        progress
+            .stop_reason
+            .map_or_else(String::new, |reason| reason.to_string()),
+        progress.iteration,
+        progress.restarts,
+        progress.elapsed.as_millis(),
+    );
+
+    let mut output = String::with_capacity((samples.len() + 1) * (run.len() + 32));
+    output.push_str(CSV_HEADER);
+    output.push('\n');
+    for sample in samples {
+        let (average, current) = if is_ga {
+            (sample.average_conflicts.to_string(), String::new())
+        } else {
+            (String::new(), format!("{:.0}", sample.average_conflicts))
+        };
+        let diversity = sample
+            .diversity
+            .map_or_else(String::new, |share| share.to_string());
+        let _ = writeln!(
+            output,
+            "{run},{},{},{average},{current},{diversity},{}",
+            sample.iteration, sample.best_conflicts, sample.restarted,
+        );
+    }
+    output
+}
+
+/// Writes a run's CSV to `path`, replacing any file there.
+pub fn write_csv(
+    path: &Path,
+    config: &RunConfig,
+    progress: &Progress,
+    samples: &[Sample],
+) -> io::Result<()> {
+    fs::write(path, csv(config, progress, samples))
+}
+
+/// A file name that says which run the CSV holds.
+pub fn file_name(config: &RunConfig) -> String {
+    format!(
+        "n-queens-{}-{}x{}-seed-{}.csv",
+        config.solver, config.size, config.size, config.seed
+    )
+}
+
+/// Where the save dialog starts: Downloads if there is one, else the home directory.
+pub fn export_directory() -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    let downloads = home.join("Downloads");
+    if downloads.is_dir() { downloads } else { home }
+}
+
+/// The command that runs `config` with the command-line crate, from a checkout of
+/// this workspace. Every value is a number or a fixed word, so nothing needs shell
+/// quoting. Min-conflicts leaves out the GA flags, which the CLI rejects for it.
+pub fn cli_command(config: &RunConfig) -> String {
+    let prefix = "cargo run --release --locked -p n_queens_problem_cli --";
+    match config.solver {
+        Solver::MinConflicts => format!(
+            "{prefix} --solver min-conflicts --size {} --epochs {} --seed {}",
+            config.size, config.max_passes, config.seed
+        ),
+        Solver::Ga => {
+            let ga = &config.ga;
+            format!(
+                "{prefix} --size {} --population {} --epochs {} --seed {} --mutation-rate {} --elite-ratio {} --offspring-ratio {} --min-diversity-ratio {} --selection {} --tournament-size {} --local-search-rate {} --local-search-attempts {}",
+                config.size,
+                ga.population,
+                ga.max_epochs,
+                config.seed,
+                ga.mutation_rate,
+                ga.elite_ratio,
+                ga.offspring_ratio,
+                ga.min_diversity_ratio,
+                ga.selection_strategy,
+                ga.tournament_size,
+                ga.local_search_rate,
+                ga.local_search_attempts,
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use n_queens_problem::run::Run;
+
+    use super::*;
+
+    fn finished(config: RunConfig) -> (Progress, Vec<Sample>) {
+        let mut run = Run::start(config).unwrap();
+        while run.step_for(Duration::from_millis(5)) {}
+        (run.progress(), run.samples_since(0))
+    }
+
+    fn columns(line: &str) -> Vec<&str> {
+        line.split(',').collect()
+    }
+
+    fn column<'a>(row: &[&'a str], name: &str) -> &'a str {
+        let index = columns(CSV_HEADER)
+            .iter()
+            .position(|header| *header == name)
+            .unwrap();
+        row[index]
+    }
+
+    #[test]
+    fn csv_has_one_rectangular_row_per_sample() {
+        for solver in Solver::ALL {
+            let config = RunConfig::new(solver, 16, 5);
+            let (progress, samples) = finished(config);
+            let csv = csv(&config, &progress, &samples);
+            let lines: Vec<&str> = csv.lines().collect();
+            assert_eq!(lines[0], CSV_HEADER);
+            assert_eq!(lines.len(), samples.len() + 1, "{solver}");
+            let width = columns(CSV_HEADER).len();
+            assert!(
+                lines.iter().all(|line| columns(line).len() == width),
+                "{solver}"
+            );
+
+            let first = columns(lines[1]);
+            let last = columns(lines.last().unwrap());
+            assert_eq!(column(&first, "solver"), solver.name());
+            assert_eq!(column(&first, "epoch"), "0");
+            assert_eq!(column(&last, "best_conflicts_sum"), "0");
+            assert_eq!(column(&last, "stop_reason"), "solved");
+            assert_eq!(column(&last, "downsampled"), "false");
+            assert_eq!(column(&last, "final_epoch"), progress.iteration.to_string());
+            match solver {
+                Solver::Ga => {
+                    assert_eq!(column(&first, "target_population"), "500");
+                    assert_eq!(column(&first, "max_epochs"), "5000");
+                    assert_ne!(column(&first, "diversity_ratio"), "");
+                    assert_eq!(column(&first, "current_conflicts_sum"), "");
+                }
+                Solver::MinConflicts => {
+                    assert_eq!(column(&first, "target_population"), "");
+                    assert_eq!(column(&first, "max_epochs"), "1000");
+                    assert_eq!(column(&first, "average_conflicts_sum"), "");
+                    assert_ne!(column(&first, "current_conflicts_sum"), "");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn thinned_histories_are_marked_downsampled() {
+        let config = RunConfig::new(Solver::Ga, 16, 5);
+        let (progress, samples) = finished(config);
+        let thinned: Vec<Sample> = samples.iter().step_by(2).copied().collect();
+        let csv = csv(&config, &progress, &thinned);
+        let last = columns(csv.lines().last().unwrap());
+        assert_eq!(column(&last, "downsampled"), "true");
+    }
+
+    #[test]
+    fn write_csv_replaces_an_existing_file() {
+        let config = RunConfig::new(Solver::MinConflicts, 8, 1);
+        let (progress, samples) = finished(config);
+        let path = std::env::temp_dir().join(format!("n_queens_export_{}.csv", std::process::id()));
+        fs::write(
+            &path,
+            "old contents that are longer than nothing\n".repeat(100),
+        )
+        .unwrap();
+        write_csv(&path, &config, &progress, &samples).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            csv(&config, &progress, &samples)
+        );
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn cli_command_spells_out_the_settings() {
+        let ga = RunConfig::new(Solver::Ga, 18, 42);
+        assert_eq!(
+            cli_command(&ga),
+            "cargo run --release --locked -p n_queens_problem_cli -- --size 18 --population 500 --epochs 5000 --seed 42 --mutation-rate 0.16 --elite-ratio 0.1 --offspring-ratio 0.5 --min-diversity-ratio 0.1 --selection tournament --tournament-size 3 --local-search-rate 0 --local-search-attempts 8"
+        );
+
+        let mut min_conflicts = RunConfig::new(Solver::MinConflicts, 100, u64::MAX);
+        min_conflicts.max_passes = 50;
+        assert_eq!(
+            cli_command(&min_conflicts),
+            "cargo run --release --locked -p n_queens_problem_cli -- --solver min-conflicts --size 100 --epochs 50 --seed 18446744073709551615"
+        );
+    }
+
+    #[test]
+    fn file_names_identify_the_run() {
+        assert_eq!(
+            file_name(&RunConfig::new(Solver::MinConflicts, 12, 7)),
+            "n-queens-min-conflicts-12x12-seed-7.csv"
+        );
+    }
+}

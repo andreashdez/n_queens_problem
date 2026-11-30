@@ -1,0 +1,24 @@
+[package]
+name = "n_queens_problem"
+description = "N-Queens solvers: a genetic algorithm and a min-conflicts baseline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rand.workspace = true
+log.workspace = true
+rayon.workspace = true
+serde_json.workspace = true
+
+[features]
+default = []
+bench-internals = []
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "ga"
+harness = false

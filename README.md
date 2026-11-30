@@ -2,7 +2,15 @@
 
 A desktop app for placing N queens on an N×N board so that no two share a row, column, or diagonal. The UI is built with [GPUI](https://gpui.rs), Zed's GPU-accelerated UI framework.
 
-This is the GPUI edition of the N-Queens project. The solver library (`ga` and `min_conflicts`) comes from the command-line edition, `n_queens_problem_rust_cli`.
+This repository is a Cargo workspace with three crates:
+
+| Crate | Path | What it is |
+|---|---|---|
+| `n_queens_problem` | `crates/solver` | The solver library: the genetic algorithm, the min-conflicts baseline, and `run::Run` |
+| `n_queens_problem_gpui` | `crates/gpui` | The desktop app described below |
+| `n_queens_problem_cli` | `crates/cli` | The command-line runner and the `parameter_sweep` example; see [its README](crates/cli/README.md) |
+
+Both apps use the same library, so a seed gives the same run in each.
 
 ## Status
 
@@ -35,7 +43,7 @@ Changing the solver, size, seed, preset, or a setting clears the board until you
 ### Export and reproduce
 
 - **Export CSV** saves the run on the board, once it has finished or is paused, through the system's save dialog; picking an existing file replaces it. Each row is one epoch or pass with the run's settings, stop reason, final epoch, restart count, and solver time repeated, so the file stays rectangular. For min-conflicts, `max_epochs` holds the pass limit and `current_conflicts_sum` the board under repair. A run reopened from the history holds at most 1,024 samples and is marked `downsampled`.
-- **Copy CLI command** copies a `cargo run` command with the current settings for the command-line edition. Run it in a checkout of `n_queens_problem_rust_cli`; the same seed gives the same result.
+- **Copy CLI command** copies a `cargo run -p n_queens_problem_cli` command with the current settings. Run it in a checkout of this repository; the same seed gives the same result.
 
 A short confirmation, or the error if saving fails, replaces the shortcut line under the board for a few seconds.
 
@@ -64,15 +72,17 @@ The app remembers the run settings, speed, theme, log scale, and window size bet
 You need Git and Rust with Cargo. The repository selects stable Rust through `rust-toolchain.toml`. The first build downloads and compiles GPUI and its dependencies.
 
 ```bash
-cargo run --release
+cargo run --release -p n_queens_problem_gpui
 ```
+
+Warnings and errors print to the terminal. Set `RUST_LOG=info` to also see each run's start and outcome.
 
 On macOS, the Xcode Command Line Tools are enough. The `runtime_shaders` GPUI feature compiles the Metal shaders when the app starts, so you don't need the `metal` compiler from a full Xcode install. On Linux, GPUI needs the Wayland/X11, xkbcommon, and Vulkan development packages.
 
 ## Library
 
 ```rust
-use n_queens_problem_gpui::min_conflicts::{self, MinConflictsConfig};
+use n_queens_problem::min_conflicts::{self, MinConflictsConfig};
 
 let result = min_conflicts::solve(MinConflictsConfig::new(8, 1_000, 42)).unwrap();
 println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().get_conflicts_sum());
@@ -82,13 +92,19 @@ println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().
 
 `run::Run` wraps either solver behind one interface, configured by `run::RunConfig`. `Run::step_for()` advances it for a time budget, `Run::step_up_to()` also caps the number of steps, `Run::progress()` returns the best board so far, and `Run::samples_since()` returns the per-iteration history added since a given sample. This is how the GUI shows live progress from a background thread.
 
+## Benchmarks
+
+The [benchmark report](benchmarks/README.md) records how the solver defaults were measured and chosen, and how to reproduce each experiment.
+
 ## Development
 
 ```bash
-cargo fmt --check
-cargo clippy --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
-cargo test --all-features
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
+cargo test --workspace --all-features
 ```
+
+`crates/solver/tests/reproducibility.rs` pins the exact results of a few seeds. Each run seeds `rand::rngs::ChaCha12Rng`, a generator named by its algorithm, so a `rand` update cannot quietly change the generator. If that test fails after a dependency update, seeds no longer reproduce earlier runs or recorded benchmarks.
 
 ## License
 
