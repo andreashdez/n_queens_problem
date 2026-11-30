@@ -3,13 +3,15 @@
 use gpui::{Context, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
-use super::{NQueensApp, SideTab, field::Field, outcome, solver_label};
+use super::{LOCKED_TIP, NQueensApp, SideTab, field::Field, outcome, solver_label};
 use crate::gui::{
     history::{self, Entry, Slot},
     presets::Preset,
     settings::{Direction, Setting},
     theme::Theme,
-    widgets::{accent_button, format_elapsed, group_digits, label, option_button, step_button},
+    widgets::{
+        accent_button, format_elapsed, group_digits, label, option_button, step_button, tip,
+    },
 };
 
 impl NQueensApp {
@@ -36,21 +38,37 @@ impl NQueensApp {
         };
         let action = match self.side_tab {
             SideTab::Settings => {
-                let can_restore = self.is_idle() && !self.has_default_settings();
-                step_button(theme, "defaults", "Defaults", can_restore).when(
-                    can_restore,
-                    |button| {
+                let at_defaults = self.has_default_settings();
+                let can_restore = self.is_idle() && !at_defaults;
+                let defaults_tip = if !self.is_idle() {
+                    LOCKED_TIP
+                } else if at_defaults {
+                    "The settings are the library defaults"
+                } else {
+                    "Restore the library defaults, keeping the solver, size, and seed"
+                };
+                step_button(theme, "defaults", "Defaults", can_restore)
+                    .tooltip(tip(theme, defaults_tip))
+                    .when(can_restore, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| {
                             this.restore_default_settings(cx);
                         }))
-                    },
-                )
+                    })
             }
             SideTab::History => {
                 let can_clear = !self.runs.is_empty();
-                step_button(theme, "clear-history", "Clear", can_clear).when(can_clear, |button| {
-                    button.on_click(cx.listener(|this, _, _, cx| this.clear_history(cx)))
-                })
+                step_button(theme, "clear-history", "Clear", can_clear)
+                    .tooltip(tip(
+                        theme,
+                        if can_clear {
+                            "Forget this session's runs"
+                        } else {
+                            "No runs yet"
+                        },
+                    ))
+                    .when(can_clear, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.clear_history(cx)))
+                    })
             }
         };
 
@@ -109,6 +127,14 @@ impl NQueensApp {
             .px_2()
             .py_0()
             .text_xs()
+            .tooltip(tip(
+                theme,
+                if idle {
+                    "Set the solver, size, and every setting; keeps the seed"
+                } else {
+                    LOCKED_TIP
+                },
+            ))
             .when(idle, |button| {
                 button.on_click(cx.listener(move |this, _, _, cx| this.apply_preset(preset, cx)))
             })
@@ -117,11 +143,19 @@ impl NQueensApp {
 
         let strategy_row = (config.solver == Solver::Ga).then(|| {
             let strategies = [
-                (SelectionStrategy::Roulette, "Roulette"),
-                (SelectionStrategy::Tournament, "Tournament"),
+                (
+                    SelectionStrategy::Roulette,
+                    "Roulette",
+                    "Pick each parent with a chance in proportion to its fitness",
+                ),
+                (
+                    SelectionStrategy::Tournament,
+                    "Tournament",
+                    "Pick each parent as the board with the fewest conflicts among a random few; Tournament size sets how many",
+                ),
             ];
             setting_row(theme, "Selection").child(div().flex().gap_1().children(strategies.map(
-                |(strategy, name)| {
+                |(strategy, name, tip_text)| {
                     option_button(
                         theme,
                         name,
@@ -131,6 +165,7 @@ impl NQueensApp {
                     )
                     .px_2()
                     .py_0()
+                    .tooltip(tip(theme, if idle { tip_text } else { LOCKED_TIP }))
                     .when(idle, |button| {
                         button.on_click(
                             cx.listener(move |this, _, _, cx| this.select_strategy(strategy, cx)),
@@ -280,6 +315,7 @@ impl NQueensApp {
             .px_2()
             .py_0()
             .text_xs()
+            .tooltip(tip(theme, format!("Compare as run {}", slot.label())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.pick_run(slot, id, cx);
@@ -321,6 +357,14 @@ impl NQueensApp {
                         div().flex().gap_1().children(slot_buttons).child(
                             step_button(theme, ("rerun", id as usize), "Rerun", idle)
                                 .text_xs()
+                                .tooltip(tip(
+                                    theme,
+                                    if idle {
+                                        "Run these settings again"
+                                    } else {
+                                        "Stop or reset the run first"
+                                    },
+                                ))
                                 .when(idle, |button| {
                                     button.on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();

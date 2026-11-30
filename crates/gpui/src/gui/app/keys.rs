@@ -1,13 +1,16 @@
-//! The window's keyboard shortcuts and the actions they trigger.
+//! The window's actions: their keyboard shortcuts and the menu bar that lists them.
+//!
+//! An action that does not apply right now, such as changing the board size during
+//! a run, has no handler, so its menu item is greyed out and its shortcut does nothing.
 
-use gpui::{Context, KeyBinding, prelude::*};
+use gpui::{Context, KeyBinding, Menu, MenuItem, prelude::*};
 use n_queens_problem::Solver;
 
 use super::{NQueensApp, driver::Speed};
-use crate::gui::settings::Direction;
+use crate::gui::{settings::Direction, theme::ThemeChoice};
 
-/// The window's keyboard actions.
-mod actions {
+/// The window's actions.
+pub(super) mod actions {
     #![allow(
         clippy::derive_partial_eq_without_eq,
         reason = "gpui's actions! macro derives only PartialEq."
@@ -16,6 +19,7 @@ mod actions {
     gpui::actions!(
         n_queens,
         [
+            Quit,
             /// Run, pause, or resume.
             ToggleRun,
             StepOnce,
@@ -33,24 +37,34 @@ mod actions {
             SpeedMax,
             NextAttackedQueen,
             PreviousAttackedQueen,
+            ShowWholeBoard,
+            ExportCsv,
+            CopyCliCommand,
+            ThemeSystem,
+            ThemeDark,
+            ThemeLight,
         ]
     );
 }
 
+pub use actions::Quit;
 use actions::{
-    LargerBoard, NewSeed, NextAttackedQueen, PreviousAttackedQueen, ResetBoard, SelectGa,
-    SelectMinConflicts, SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce,
-    StopRun, ToggleRun,
+    CopyCliCommand, ExportCsv, LargerBoard, NewSeed, NextAttackedQueen, PreviousAttackedQueen,
+    ResetBoard, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax,
+    SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem, ToggleRun,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
 /// A typed field's context. Its keys are typed into the field, not taken as shortcuts.
 pub(super) const FIELD_CONTEXT: &str = "NumberField";
 
-/// The window's keyboard shortcuts. They are listed for the user in [`SHORTCUT_HINT`].
+/// The window's keyboard shortcuts. The menus show them, and [`SHORTCUT_HINT`]
+/// repeats the most used.
 pub fn key_bindings() -> Vec<KeyBinding> {
+    // Keys without a modifier would be typed into a field instead.
     let context = Some("NQueens && !NumberField");
     vec![
+        KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("space", ToggleRun, context),
         KeyBinding::new("right", StepOnce, context),
         KeyBinding::new("escape", StopRun, context),
@@ -68,37 +82,127 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("4", SpeedMax, context),
         KeyBinding::new("tab", NextAttackedQueen, context),
         KeyBinding::new("shift-tab", PreviousAttackedQueen, context),
+        KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
+        KeyBinding::new("cmd-shift-c", CopyCliCommand, Some(KEY_CONTEXT)),
     ]
 }
 
-pub(super) const SHORTCUT_HINT: &str = "Space run/pause · → step · Esc stop/deselect · R reset · ↑↓ size · N new seed · G/M solver · 1–4 speed · Tab next attacked queen";
+pub(super) const SHORTCUT_HINT: &str = "Space run/pause · → step · Esc stop · Tab next attacked queen · every shortcut is in the menus";
+
+/// The menu bar: every action, with its shortcut.
+pub fn menus() -> Vec<Menu> {
+    vec![
+        Menu {
+            name: "N-Queens".into(),
+            items: vec![MenuItem::action("Quit N-Queens", Quit)],
+        },
+        Menu {
+            name: "File".into(),
+            items: vec![MenuItem::action("Export CSV…", ExportCsv)],
+        },
+        Menu {
+            name: "Edit".into(),
+            items: vec![MenuItem::action("Copy CLI Command", CopyCliCommand)],
+        },
+        Menu {
+            name: "Run".into(),
+            items: vec![
+                MenuItem::action("Run, Pause, or Resume", ToggleRun),
+                MenuItem::action("Step", StepOnce),
+                MenuItem::action("Stop", StopRun),
+                MenuItem::action("Reset Board", ResetBoard),
+                MenuItem::separator(),
+                MenuItem::action("Genetic Algorithm", SelectGa),
+                MenuItem::action("Min-Conflicts", SelectMinConflicts),
+                MenuItem::action("Larger Board", LargerBoard),
+                MenuItem::action("Smaller Board", SmallerBoard),
+                MenuItem::action("New Seed", NewSeed),
+                MenuItem::separator(),
+                MenuItem::action("At Most 10 Steps a Second", SpeedSlow),
+                MenuItem::action("At Most 100 Steps a Second", SpeedMedium),
+                MenuItem::action("At Most 1,000 Steps a Second", SpeedFast),
+                MenuItem::action("Full Speed", SpeedMax),
+            ],
+        },
+        Menu {
+            name: "View".into(),
+            items: vec![
+                MenuItem::action("Next Attacked Queen", NextAttackedQueen),
+                MenuItem::action("Previous Attacked Queen", PreviousAttackedQueen),
+                MenuItem::action("Show Whole Board", ShowWholeBoard),
+                MenuItem::separator(),
+                MenuItem::action("System Theme", ThemeSystem),
+                MenuItem::action("Dark Theme", ThemeDark),
+                MenuItem::action("Light Theme", ThemeLight),
+            ],
+        },
+    ]
+}
 
 impl NQueensApp {
-    pub(super) fn bind_actions(root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+    /// Handles the actions that apply now.
+    pub(super) fn bind_actions(&self, root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        let idle = self.is_idle();
+        let has_conflicts = self
+            .progress
+            .as_ref()
+            .is_some_and(|progress| progress.board.get_conflicts_sum() > 0);
         root.on_action(cx.listener(|this, _: &ToggleRun, _, cx| this.toggle_run(cx)))
-            .on_action(cx.listener(|this, _: &StepOnce, _, cx| this.step(cx)))
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.escape(cx)))
-            .on_action(cx.listener(|this, _: &ResetBoard, _, cx| this.reset(cx)))
-            .on_action(cx.listener(|this, _: &SmallerBoard, _, cx| {
-                this.resize(Direction::Down, cx);
-            }))
-            .on_action(cx.listener(|this, _: &LargerBoard, _, cx| this.resize(Direction::Up, cx)))
-            .on_action(cx.listener(|this, _: &NewSeed, _, cx| this.new_seed(cx)))
-            .on_action(cx.listener(|this, _: &SelectGa, _, cx| this.select_solver(Solver::Ga, cx)))
-            .on_action(cx.listener(|this, _: &SelectMinConflicts, _, cx| {
-                this.select_solver(Solver::MinConflicts, cx);
-            }))
+            .when(self.can_step(), |root| {
+                root.on_action(cx.listener(|this, _: &StepOnce, _, cx| this.step(cx)))
+            })
+            .when(self.can_reset(), |root| {
+                root.on_action(cx.listener(|this, _: &ResetBoard, _, cx| this.reset(cx)))
+            })
+            .when(idle, |root| {
+                root.on_action(cx.listener(|this, _: &SmallerBoard, _, cx| {
+                    this.resize(Direction::Down, cx);
+                }))
+                .on_action(cx.listener(|this, _: &LargerBoard, _, cx| {
+                    this.resize(Direction::Up, cx);
+                }))
+                .on_action(cx.listener(|this, _: &NewSeed, _, cx| this.new_seed(cx)))
+                .on_action(cx.listener(|this, _: &SelectGa, _, cx| {
+                    this.select_solver(Solver::Ga, cx);
+                }))
+                .on_action(cx.listener(|this, _: &SelectMinConflicts, _, cx| {
+                    this.select_solver(Solver::MinConflicts, cx);
+                }))
+            })
             .on_action(cx.listener(|this, _: &SpeedSlow, _, cx| this.select_speed(Speed::Slow, cx)))
             .on_action(cx.listener(|this, _: &SpeedMedium, _, cx| {
                 this.select_speed(Speed::Medium, cx);
             }))
             .on_action(cx.listener(|this, _: &SpeedFast, _, cx| this.select_speed(Speed::Fast, cx)))
             .on_action(cx.listener(|this, _: &SpeedMax, _, cx| this.select_speed(Speed::Max, cx)))
-            .on_action(cx.listener(|this, _: &NextAttackedQueen, _, cx| {
-                this.select_attacked_queen(true, cx);
+            .when(has_conflicts, |root| {
+                root.on_action(cx.listener(|this, _: &NextAttackedQueen, _, cx| {
+                    this.select_attacked_queen(true, cx);
+                }))
+                .on_action(cx.listener(
+                    |this, _: &PreviousAttackedQueen, _, cx| {
+                        this.select_attacked_queen(false, cx);
+                    },
+                ))
+            })
+            .when(!self.viewport().is_full(), |root| {
+                root.on_action(cx.listener(|this, _: &ShowWholeBoard, _, cx| {
+                    this.show_whole_board(cx);
+                }))
+            })
+            .when(self.can_export(), |root| {
+                root.on_action(cx.listener(|this, _: &ExportCsv, _, cx| this.export_csv(cx)))
+            })
+            .on_action(cx.listener(|this, _: &CopyCliCommand, _, cx| this.copy_cli_command(cx)))
+            .on_action(cx.listener(|this, _: &ThemeSystem, _, cx| {
+                this.select_theme(ThemeChoice::System, cx);
             }))
-            .on_action(cx.listener(|this, _: &PreviousAttackedQueen, _, cx| {
-                this.select_attacked_queen(false, cx);
+            .on_action(cx.listener(|this, _: &ThemeDark, _, cx| {
+                this.select_theme(ThemeChoice::Dark, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ThemeLight, _, cx| {
+                this.select_theme(ThemeChoice::Light, cx);
             }))
     }
 }

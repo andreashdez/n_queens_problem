@@ -27,7 +27,7 @@ use n_queens_problem::{
     run::{Progress, RunConfig},
 };
 
-pub use self::keys::key_bindings;
+pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     board_panel::BoardDrag,
     driver::{Drive, Phase, Request, Speed},
@@ -43,7 +43,8 @@ use super::{
     store::{Saved, Store},
     theme::{Theme, ThemeChoice},
     widgets::{
-        accent_button, button, fit_labels, format_elapsed, group_digits, label, option_button, stat,
+        accent_button, button, fit_labels, format_elapsed, group_digits, label, option_button,
+        stat, tip,
     },
 };
 
@@ -60,6 +61,8 @@ const SCROLL_LINE: f32 = 16.0;
 const RUN_LABEL: &str = "▶ Run";
 const RESUME_LABEL: &str = "▶ Resume";
 const PAUSE_LABEL: &str = "⏸ Pause";
+/// Why a control is disabled while a run holds the settings.
+const LOCKED_TIP: &str = "Stop or reset the run to change this";
 
 /// The board size one step from `size`: steps of 1 below 100, 10 below 1,000, and
 /// 100 above, landing on multiples of the step, so the whole range takes a couple of
@@ -487,9 +490,12 @@ impl NQueensApp {
     }
 
     fn render_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
-        let size = self.config.size;
         let idle = self.is_idle();
         let solver_buttons = Solver::ALL.map(|solver| {
+            let tip_text = match solver {
+                Solver::Ga => "Solve with the genetic algorithm (G)",
+                Solver::MinConflicts => "Solve with min-conflicts repair (M)",
+            };
             option_button(
                 theme,
                 solver.name(),
@@ -497,12 +503,11 @@ impl NQueensApp {
                 solver == self.config.solver,
                 idle,
             )
+            .tooltip(tip(theme, if idle { tip_text } else { LOCKED_TIP }))
             .when(idle, |button| {
                 button.on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
             })
         });
-        let can_shrink = idle && size > MIN_BOARD_SIZE;
-        let can_grow = idle && size < MAX_BOARD_SIZE;
 
         div()
             .flex()
@@ -511,37 +516,7 @@ impl NQueensApp {
             .gap_3()
             .child(div().flex().gap_2().children(solver_buttons))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(label(theme, "Board"))
-                    .child(
-                        button(theme, "smaller", "−", can_shrink).when(can_shrink, |button| {
-                            button.on_click(
-                                cx.listener(|this, _, _, cx| this.resize(Direction::Down, cx)),
-                            )
-                        }),
-                    )
-                    .child(
-                        self.render_field(
-                            Field::Size,
-                            format!("{size}×{size}"),
-                            theme.text,
-                            theme,
-                            cx,
-                        )
-                        .w(px(104.0))
-                        .h(px(28.0))
-                        .justify_center(),
-                    )
-                    .child(
-                        button(theme, "larger", "+", can_grow).when(can_grow, |button| {
-                            button.on_click(
-                                cx.listener(|this, _, _, cx| this.resize(Direction::Up, cx)),
-                            )
-                        }),
-                    )
+                self.render_size_controls(theme, cx)
                     .child(div().w(px(16.0)))
                     .child(label(theme, "Seed"))
                     .child(
@@ -556,12 +531,76 @@ impl NQueensApp {
                         .h(px(28.0)),
                     )
                     .child(
-                        button(theme, "new-seed", "New seed", idle).when(idle, |button| {
-                            button.on_click(cx.listener(|this, _, _, cx| this.new_seed(cx)))
-                        }),
+                        button(theme, "new-seed", "New seed", idle)
+                            .tooltip(tip(
+                                theme,
+                                if idle {
+                                    "Pick a random seed (N)"
+                                } else {
+                                    LOCKED_TIP
+                                },
+                            ))
+                            .when(idle, |button| {
+                                button.on_click(cx.listener(|this, _, _, cx| this.new_seed(cx)))
+                            }),
                     ),
             )
             .child(self.render_run_row(theme, cx))
+    }
+
+    /// The board size: `−`, the size to click and type, and `+`.
+    fn render_size_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
+        let size = self.config.size;
+        let idle = self.is_idle();
+        let can_shrink = idle && size > MIN_BOARD_SIZE;
+        let can_grow = idle && size < MAX_BOARD_SIZE;
+        let resize_tip = |enabled: bool, hint: &'static str, limit: String| {
+            tip(
+                theme,
+                match (idle, enabled) {
+                    (false, _) => LOCKED_TIP.to_owned(),
+                    (true, true) => hint.to_owned(),
+                    (true, false) => limit,
+                },
+            )
+        };
+
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(label(theme, "Board"))
+            .child(
+                button(theme, "smaller", "−", can_shrink)
+                    .tooltip(resize_tip(
+                        can_shrink,
+                        "Smaller board (↓ or −)",
+                        format!("The smallest board is {MIN_BOARD_SIZE}×{MIN_BOARD_SIZE}"),
+                    ))
+                    .when(can_shrink, |button| {
+                        button.on_click(
+                            cx.listener(|this, _, _, cx| this.resize(Direction::Down, cx)),
+                        )
+                    }),
+            )
+            .child(
+                self.render_field(Field::Size, format!("{size}×{size}"), theme.text, theme, cx)
+                    .w(px(104.0))
+                    .h(px(28.0))
+                    .justify_center(),
+            )
+            .child(
+                button(theme, "larger", "+", can_grow)
+                    .tooltip(resize_tip(
+                        can_grow,
+                        "Larger board (↑ or =)",
+                        format!("The largest board is {0}×{0}", group_digits(MAX_BOARD_SIZE)),
+                    ))
+                    .when(can_grow, |button| {
+                        button
+                            .on_click(cx.listener(|this, _, _, cx| this.resize(Direction::Up, cx)))
+                    }),
+            )
     }
 
     /// Run, Step, Stop, and Reset, and the speed limit.
@@ -570,12 +609,47 @@ impl NQueensApp {
             self.render_main_button(theme, cx),
             &[RUN_LABEL, RESUME_LABEL, PAUSE_LABEL],
         );
-        let idle_or_paused = !matches!(self.phase, Phase::Driving { .. });
+        let can_step = self.can_step();
         let can_stop_run = !self.is_idle() && self.request != Some(Request::Stop);
         let reset_enabled = self.can_reset();
+        let step_tip = if self.is_paused() {
+            "Take one step (→)"
+        } else if can_step {
+            "Show a new run's starting board, paused (→)"
+        } else {
+            "Pause the run to step through it"
+        };
+        let cancel_tip = if can_stop_run {
+            "Stop the run and keep its board (Esc)"
+        } else if self.request == Some(Request::Stop) {
+            "Stopping…"
+        } else {
+            "No run to stop"
+        };
+        let reset_tip = if !reset_enabled {
+            "The board is already clear"
+        } else if self.is_idle() {
+            "Clear the board (R)"
+        } else {
+            "Clear the board; the run is kept in the history as stopped (R)"
+        };
+        let iterations = match self.config.solver {
+            Solver::Ga => "epochs",
+            Solver::MinConflicts => "passes",
+        };
 
-        let speed_buttons = Speed::ALL.map(|speed| {
+        let speed_buttons = Speed::ALL.into_iter().zip(1..).map(|(speed, key)| {
+            let tip_text = speed.steps_per_second().map_or_else(
+                || format!("As fast as possible ({key})"),
+                |rate| {
+                    format!(
+                        "At most {} {iterations} a second ({key})",
+                        group_digits(rate)
+                    )
+                },
+            );
             accent_button(theme, speed.label(), speed.label(), speed == self.speed)
+                .tooltip(tip(theme, tip_text))
                 .on_click(cx.listener(move |this, _, _, cx| this.select_speed(speed, cx)))
         });
 
@@ -585,19 +659,25 @@ impl NQueensApp {
             .gap_2()
             .child(main_button)
             .child(
-                button(theme, "step", "Step", idle_or_paused).when(idle_or_paused, |button| {
-                    button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
-                }),
+                button(theme, "step", "Step", can_step)
+                    .tooltip(tip(theme, step_tip))
+                    .when(can_step, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
+                    }),
             )
             .child(
-                button(theme, "stop", "■ Stop", can_stop_run).when(can_stop_run, |button| {
-                    button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
-                }),
+                button(theme, "stop", "■ Stop", can_stop_run)
+                    .tooltip(tip(theme, cancel_tip))
+                    .when(can_stop_run, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+                    }),
             )
             .child(
-                button(theme, "reset", "Reset", reset_enabled).when(reset_enabled, |button| {
-                    button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))
-                }),
+                button(theme, "reset", "Reset", reset_enabled)
+                    .tooltip(tip(theme, reset_tip))
+                    .when(reset_enabled, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))
+                    }),
             )
             .child(div().w(px(16.0)))
             .child(label(theme, "Speed"))
@@ -608,15 +688,26 @@ impl NQueensApp {
     fn render_main_button(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
         match self.phase {
             Phase::Idle => accent_button(theme, "run", RUN_LABEL, true)
+                .tooltip(tip(theme, "Start a run with these settings (Space)"))
                 .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
             Phase::Paused(_) => accent_button(theme, "run", RESUME_LABEL, true)
+                .tooltip(tip(theme, "Resume the run (Space)"))
                 .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
             Phase::Driving {
                 mode: Drive::Play, ..
-            } => button(theme, "pause", PAUSE_LABEL, self.request.is_none())
-                .when(self.request.is_none(), |button| {
-                    button.on_click(cx.listener(|this, _, _, cx| this.pause(cx)))
-                }),
+            } => {
+                let can_pause = self.request.is_none();
+                let pause_tip = match self.request {
+                    None => "Pause the run (Space)",
+                    Some(Request::Pause) => "Pausing…",
+                    Some(Request::Stop) => "Stopping…",
+                };
+                button(theme, "pause", PAUSE_LABEL, can_pause)
+                    .tooltip(tip(theme, pause_tip))
+                    .when(can_pause, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.pause(cx)))
+                    })
+            }
             Phase::Driving {
                 mode: Drive::Step, ..
             } => button(theme, "run", RUN_LABEL, false),
@@ -627,7 +718,7 @@ impl NQueensApp {
 impl Render for NQueensApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme_choice.resolve(window.appearance());
-        Self::bind_actions(div(), cx)
+        self.bind_actions(div(), cx)
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             // Clicking anywhere keeps the shortcuts working.

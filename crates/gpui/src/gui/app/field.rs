@@ -4,8 +4,12 @@
 use gpui::{Context, Div, ElementId, KeyDownEvent, Stateful, Window, div, prelude::*, px, rgb};
 use n_queens_problem::run::RunConfig;
 
-use super::{MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, keys::FIELD_CONTEXT};
-use crate::gui::{settings::Setting, theme::Theme, widgets::group_digits};
+use super::{LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, keys::FIELD_CONTEXT};
+use crate::gui::{
+    settings::Setting,
+    theme::Theme,
+    widgets::{group_digits, tip},
+};
 
 /// The most digits a field takes: `u64::MAX`, the largest seed, has 20.
 const MAX_DIGITS: usize = 20;
@@ -223,11 +227,23 @@ impl NQueensApp {
             .border_1()
             .border_color(rgb(border));
         if !self.is_idle() {
-            return element.text_color(rgb(theme.disabled_text)).child(shown);
+            return element
+                .text_color(rgb(theme.disabled_text))
+                .tooltip(tip(theme, LOCKED_TIP))
+                .child(shown);
         }
+        let hint = match field {
+            Field::Seed => "Click to type a seed; the same seed gives the same run".to_owned(),
+            Field::Size => format!(
+                "Click to type a size, {MIN_BOARD_SIZE}–{}",
+                group_digits(MAX_BOARD_SIZE)
+            ),
+            Field::Setting(setting) => format!("Click to type a value, {}", setting.range()),
+        };
         let element = element
             .text_color(rgb(color))
             .cursor_text()
+            .tooltip(tip(theme, hint))
             .on_click(cx.listener(move |this, _, window, cx| this.start_edit(field, window, cx)));
         match draft {
             None => element.child(shown),

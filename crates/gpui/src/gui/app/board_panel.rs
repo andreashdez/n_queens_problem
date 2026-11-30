@@ -97,10 +97,9 @@ impl NQueensApp {
 
     fn press_board(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         if event.click_count >= 2 {
-            self.board_zoom = None;
             self.board_drag = None;
+            self.show_whole_board(cx);
             self.hovered_square = self.square_at(event.position);
-            cx.notify();
         } else {
             self.board_drag = Some(BoardDrag {
                 start: event.position,
@@ -108,6 +107,11 @@ impl NQueensApp {
                 moved: false,
             });
         }
+    }
+
+    pub(super) fn show_whole_board(&mut self, cx: &mut Context<Self>) {
+        self.board_zoom = None;
+        cx.notify();
     }
 
     /// A press that did not drag clicks the square it ends on.

@@ -58,7 +58,9 @@ A short confirmation, the error if saving fails, or the range a typed value must
 
 The app remembers the run settings, speed, theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. Run history is not saved. Missing or invalid values in the file fall back to the defaults; delete the file to start over. If the file is not valid JSON, the app starts with the defaults and keeps the old file as `settings.json.bad`.
 
-### Keyboard shortcuts
+### Menus, tooltips, and keyboard shortcuts
+
+The **File**, **Edit**, **Run**, and **View** menus hold every action with its shortcut; an action that does not apply right now, such as changing the board size during a run, is greyed out and its shortcut does nothing. Hover over a button or value for a tooltip saying what it does, its shortcut, or why it is disabled. The line under the stats lists the most used shortcuts.
 
 | Key | Action |
 |---|---|
@@ -71,6 +73,8 @@ The app remembers the run settings, speed, theme, log scale, and window size bet
 | G / M | Genetic algorithm / min-conflicts |
 | 1–4 | Speed: 10/s, 100/s, 1k/s, max |
 | Tab / ⇧Tab | Inspect the next / previous attacked queen |
+| ⌘E | Export CSV |
+| ⇧⌘C | Copy CLI command |
 | ⌘Q | Quit |
 
 ## Get started

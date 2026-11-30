@@ -1,4 +1,4 @@
-use gpui::{Entity, TestAppContext, point};
+use gpui::{Action, Entity, TestAppContext, VisualTestContext, point};
 
 use super::{driver::PACE_TICK, *};
 use crate::gui::chart;
@@ -709,4 +709,46 @@ fn tab_steps_through_the_attacked_queens(cx: &mut TestAppContext) {
             );
         }
     });
+}
+
+#[gpui::test]
+fn menu_actions_are_available_only_when_they_apply(cx: &mut TestAppContext) {
+    use keys::actions::{ExportCsv, LargerBoard, ShowWholeBoard, StepOnce, ToggleRun};
+
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.run_until_parked();
+    let available = |cx: &mut VisualTestContext, action: &dyn Action| {
+        cx.update(|window, cx| window.is_action_available(action, cx))
+    };
+
+    assert!(available(cx, &ToggleRun));
+    assert!(available(cx, &LargerBoard));
+    assert!(!available(cx, &ExportCsv), "nothing to export yet");
+    assert!(!available(cx, &ShowWholeBoard), "the whole board shows");
+
+    app.update(cx, |app, cx| {
+        app.select_speed(Speed::Slow, cx);
+        app.run(cx);
+    });
+    cx.run_until_parked();
+    assert!(available(cx, &ToggleRun), "Space pauses");
+    assert!(!available(cx, &LargerBoard), "the run holds the settings");
+    assert!(!available(cx, &StepOnce));
+    assert!(!available(cx, &ExportCsv), "the run is still changing");
+
+    app.update(cx, NQueensApp::stop);
+    cx.executor().advance_clock(PACE_TICK);
+    cx.run_until_parked();
+    app.update(cx, |app, cx| {
+        app.board_zoom = Some(Viewport::full(app.config.size).zoom(point(0.5, 0.5), 0.5));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(available(cx, &LargerBoard));
+    assert!(available(cx, &ExportCsv));
+    assert!(available(cx, &ShowWholeBoard));
+    cx.dispatch_action(ShowWholeBoard);
+    assert!(app.read_with(cx, |app, _| app.viewport().is_full()));
 }

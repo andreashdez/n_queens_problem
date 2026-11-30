@@ -15,7 +15,7 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, group_digits, label, step_button},
+    widgets::{accent_button, group_digits, label, step_button, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -334,12 +334,12 @@ impl NQueensApp {
         });
         let legend = charts.legend.into_iter().map(|entry| {
             let toggle = entry.toggle;
-            legend_entry(theme, entry.id, entry.color, entry.name, entry.shown).on_click(
-                cx.listener(move |this, _, _, cx| {
+            legend_entry(theme, entry.id, entry.color, entry.name, entry.shown)
+                .tooltip(tip(theme, "Hide or show this series"))
+                .on_click(cx.listener(move |this, _, _, cx| {
                     toggle(this);
                     cx.notify();
-                }),
-            )
+                }))
         });
 
         div()
@@ -420,12 +420,21 @@ impl NQueensApp {
                         accent_button(theme, "chart-run", "Progress", !comparing)
                             .px_2()
                             .py_0()
+                            .tooltip(tip(theme, "Chart the run on the board"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_chart_tab(ChartTab::Run, cx);
                             })),
                     )
                     .child(
                         step_button(theme, "chart-compare", "Compare A/B", can_compare)
+                            .tooltip(tip(
+                                theme,
+                                if can_compare {
+                                    "Chart runs A and B together"
+                                } else {
+                                    "Pick runs A and B in the History tab to compare them"
+                                },
+                            ))
                             .when(comparing, |tab| {
                                 tab.bg(rgb(theme.accent)).text_color(rgb(theme.on_accent))
                             })
@@ -440,6 +449,10 @@ impl NQueensApp {
                 accent_button(theme, "log-scale", "Log scale", self.log_scale)
                     .px_2()
                     .py_0()
+                    .tooltip(tip(
+                        theme,
+                        "A logarithmic conflicts axis keeps small counts readable",
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.log_scale = !this.log_scale;
                         this.persist(cx);

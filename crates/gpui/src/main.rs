@@ -8,14 +8,13 @@
 mod gui;
 
 use gpui::{
-    App, Application, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds,
-    WindowOptions, prelude::*, px, size,
+    App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 use log::LevelFilter;
 use simple_logger::SimpleLogger;
 
 use crate::gui::{
-    app::{self, NQueensApp},
+    app::{self, NQueensApp, Quit},
     store::Store,
 };
 
@@ -23,17 +22,6 @@ const DEFAULT_WINDOW: (f32, f32) = (1160.0, 920.0);
 /// Small enough for a 1280×800 display once the menu bar and title bar are counted;
 /// the board shrinks to fit.
 const MIN_WINDOW: (f32, f32) = (1100.0, 700.0);
-
-mod actions {
-    #![allow(
-        clippy::derive_partial_eq_without_eq,
-        reason = "gpui's actions! macro derives only PartialEq."
-    )]
-
-    gpui::actions!(n_queens, [Quit]);
-}
-
-use actions::Quit;
 
 fn main() {
     // Warnings and errors print to the terminal; `RUST_LOG=info` adds solver progress.
@@ -47,12 +35,8 @@ fn main() {
 
     Application::new().run(|cx: &mut App| {
         cx.bind_keys(app::key_bindings());
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.set_menus(vec![Menu {
-            name: "N-Queens".into(),
-            items: vec![MenuItem::action("Quit N-Queens", Quit)],
-        }]);
+        cx.set_menus(app::menus());
         // A single-window app: closing the window ends it.
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {

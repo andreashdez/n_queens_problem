@@ -126,6 +126,11 @@ impl NQueensApp {
         !self.is_idle() || self.progress.is_some() || self.error.is_some()
     }
 
+    /// Whether Step applies: no driver owns the run.
+    pub(super) const fn can_step(&self) -> bool {
+        !matches!(self.phase, Phase::Driving { .. })
+    }
+
     /// Starts a new run, or resumes a paused one.
     pub(super) fn run(&mut self, cx: &mut Context<Self>) {
         if let Some(source) = self.take_source() {

@@ -2,9 +2,45 @@
 
 use std::{fmt::Display, time::Duration};
 
-use gpui::{Div, ElementId, Rgba, SharedString, Stateful, div, prelude::*, px, rgb};
+use gpui::{
+    AnyView, App, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, prelude::*,
+    px, rgb,
+};
 
 use super::theme::Theme;
+
+/// Builds a tooltip showing `text`, for an element's `.tooltip()`.
+pub fn tip(
+    theme: &'static Theme,
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(|_| Tooltip { text, theme }).into()
+    }
+}
+
+struct Tooltip {
+    text: SharedString,
+    theme: &'static Theme,
+}
+
+impl Render for Tooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(280.0))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(self.theme.button))
+            .bg(rgb(self.theme.panel))
+            .text_xs()
+            .text_color(rgb(self.theme.text))
+            .child(self.text.clone())
+    }
+}
 
 /// A button. A disabled one is dimmed and ignores the pointer; give it no click handler.
 pub fn button(

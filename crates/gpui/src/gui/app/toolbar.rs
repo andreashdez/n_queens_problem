@@ -10,7 +10,7 @@ use super::{NQueensApp, driver::Phase, keys::SHORTCUT_HINT};
 use crate::gui::{
     export,
     theme::{Theme, ThemeChoice},
-    widgets::{accent_button, button, label},
+    widgets::{accent_button, button, label, tip},
 };
 
 /// How long a notice stays up.
@@ -26,7 +26,7 @@ impl NQueensApp {
     }
 
     /// Asks where to save the run on the board, then writes its CSV in the background.
-    fn export_csv(&self, cx: &Context<Self>) {
+    pub(super) fn export_csv(&self, cx: &Context<Self>) {
         if !self.can_export() {
             return;
         }
@@ -124,7 +124,19 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let can_export = self.can_export();
+        let export_tip = if can_export {
+            "Save the run's history as a CSV file (⌘E)"
+        } else if self.progress.is_some() {
+            "Pause or stop the run to export it"
+        } else {
+            "Run a search to export it"
+        };
         let themes = ThemeChoice::ALL.map(|choice| {
+            let tip_text = match choice {
+                ThemeChoice::System => "Follow the system's light or dark appearance",
+                ThemeChoice::Dark => "Always dark",
+                ThemeChoice::Light => "Always light",
+            };
             accent_button(
                 theme,
                 ("theme", choice as usize),
@@ -134,6 +146,7 @@ impl NQueensApp {
             .px_2()
             .py_0()
             .text_sm()
+            .tooltip(tip(theme, tip_text))
             .on_click(cx.listener(move |this, _, _, cx| this.select_theme(choice, cx)))
         });
 
@@ -146,6 +159,7 @@ impl NQueensApp {
             .child(
                 button(theme, "export-csv", "Export CSV", can_export)
                     .text_sm()
+                    .tooltip(tip(theme, export_tip))
                     .when(can_export, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| this.export_csv(cx)))
                     }),
@@ -153,6 +167,10 @@ impl NQueensApp {
             .child(
                 button(theme, "copy-cli", "Copy CLI command", true)
                     .text_sm()
+                    .tooltip(tip(
+                        theme,
+                        "Copy a command that runs these settings with the command-line app (⇧⌘C)",
+                    ))
                     .on_click(cx.listener(|this, _, _, cx| this.copy_cli_command(cx))),
             )
             .child(div().w(px(16.0)))
