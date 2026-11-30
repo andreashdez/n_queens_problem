@@ -29,13 +29,13 @@ jobs:
     - name: Check formatting
       run: cargo fmt --all --check
     - name: Run clippy
-      run: cargo clippy --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
+      run: cargo clippy --locked --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
     - name: Run default-feature tests
-      run: cargo test --workspace --verbose
+      run: cargo test --locked --workspace --verbose
     - name: Run all-features tests
-      run: cargo test --workspace --all-features --verbose
+      run: cargo test --locked --workspace --all-features --verbose
     - name: Run sweep example tests
-      run: cargo test -p n_queens_problem_cli --all-features --examples --verbose
+      run: cargo test --locked -p n_queens_problem_cli --all-features --examples --verbose
 
   linux:
     name: Solver and CLI on Linux
@@ -51,9 +51,9 @@ jobs:
       with:
         shared-key: linux-${{ runner.os }}
     - name: Run clippy
-      run: cargo clippy -p n_queens_problem -p n_queens_problem_cli --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
+      run: cargo clippy --locked -p n_queens_problem -p n_queens_problem_cli --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
     - name: Run tests
-      run: cargo test -p n_queens_problem -p n_queens_problem_cli --all-features --verbose
+      run: cargo test --locked -p n_queens_problem -p n_queens_problem_cli --all-features --verbose
 
   clippy-sarif:
     name: Clippy SARIF analysis
@@ -77,7 +77,7 @@ jobs:
         command -v clippy-sarif >/dev/null || cargo install --locked clippy-sarif
         command -v sarif-fmt >/dev/null || cargo install --locked sarif-fmt
     - name: Run clippy and generate SARIF
-      run: cargo clippy --workspace --all-features --message-format=json | clippy-sarif | tee rust-clippy-results.sarif | sarif-fmt
+      run: cargo clippy --locked --workspace --all-features --message-format=json | clippy-sarif | tee rust-clippy-results.sarif | sarif-fmt
       continue-on-error: true
     - name: Upload analysis results to GitHub
       uses: github/codeql-action/upload-sarif@v3

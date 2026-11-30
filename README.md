@@ -14,7 +14,7 @@ Both apps use the same library, so a seed gives the same run in each.
 
 ## Status
 
-Early work in progress. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 100, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
+Usable on macOS, the only platform CI builds the app on. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 100, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
 
 - **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **New seed**.
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
@@ -69,7 +69,7 @@ The app remembers the run settings, speed, theme, log scale, and window size bet
 
 ## Get started
 
-You need Git and Rust with Cargo. The repository selects stable Rust through `rust-toolchain.toml`. The first build downloads and compiles GPUI and its dependencies.
+You need Git and Rust with Cargo. `rust-toolchain.toml` pins the Rust version, and rustup installs it on the first build. The first build also downloads and compiles GPUI and its dependencies.
 
 ```bash
 cargo run --release -p n_queens_problem_gpui
@@ -100,8 +100,8 @@ The [benchmark report](benchmarks/README.md) records how the solver defaults wer
 
 ```bash
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
-cargo test --workspace --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
+cargo test --locked --workspace --all-features
 ```
 
 `crates/solver/tests/reproducibility.rs` pins the exact results of a few seeds. Each run seeds `rand::rngs::ChaCha12Rng`, a generator named by its algorithm, so a `rand` update cannot quietly change the generator. If that test fails after a dependency update, seeds no longer reproduce earlier runs or recorded benchmarks.
