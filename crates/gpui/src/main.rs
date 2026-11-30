@@ -20,7 +20,9 @@ use crate::gui::{
 };
 
 const DEFAULT_WINDOW: (f32, f32) = (1160.0, 920.0);
-const MIN_WINDOW: (f32, f32) = (1100.0, 880.0);
+/// Small enough for a 1280×800 display once the menu bar and title bar are counted;
+/// the board shrinks to fit.
+const MIN_WINDOW: (f32, f32) = (1100.0, 700.0);
 
 mod actions {
     #![allow(

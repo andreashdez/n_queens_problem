@@ -574,9 +574,11 @@ impl Render for NQueensApp {
             .text_color(rgb(theme.text))
             .child(
                 div()
+                    .h_full()
                     .flex()
                     .flex_col()
                     .items_center()
+                    .justify_center()
                     .gap_4()
                     .child(self.render_controls(theme, cx))
                     .child(self.render_board(theme, cx))

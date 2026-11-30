@@ -206,7 +206,7 @@ fn shape(text: &str, font_size: Pixels, color: u32, window: &Window) -> ShapedLi
 }
 
 /// An outline drawn inside `bounds`.
-fn ring(bounds: Bounds<Pixels>, width: Pixels, color: u32) -> gpui::PaintQuad {
+pub fn ring(bounds: Bounds<Pixels>, width: Pixels, color: u32) -> gpui::PaintQuad {
     quad(
         bounds,
         px(0.0),
