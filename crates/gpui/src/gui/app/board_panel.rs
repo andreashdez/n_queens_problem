@@ -201,22 +201,15 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let (positions, conflicts) = self.progress.as_ref().map_or_default(|progress| {
-            (
-                progress.board.get_positions().to_vec(),
-                progress.board.get_conflicts().to_vec(),
-            )
-        });
         // A square hovered before a size change may lie off the board until the pointer moves.
         let size = usize::from(self.config.size);
         let hovered = self
             .hovered_square
             .filter(|(column, row)| *column < size && *row < size);
-        let inspection = board::inspection(&positions, self.selected_queen, hovered);
+        let inspection = board::inspection(self.positions(), self.selected_queen, hovered);
         let board = BoardView {
             viewport: self.viewport(),
-            positions,
-            conflicts,
+            progress: self.progress.clone(),
             selected: self.selected_queen,
             hovered,
             theme,

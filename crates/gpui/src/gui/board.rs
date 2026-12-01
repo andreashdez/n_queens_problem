@@ -8,12 +8,13 @@
 //! squares and paint their queens as square markers, one path per color. A
 //! [`Viewport`] zooms in on part of the board, and only the squares in view are painted.
 
-use std::{fmt::Write as _, ops::Range};
+use std::{fmt::Write as _, ops::Range, rc::Rc};
 
 use gpui::{
     App, BorderStyle, Bounds, ContentMask, Path, Pixels, Point, ShapedLine, SharedString, TextRun,
     Window, fill, point, px, quad, rgb, rgba, size, transparent_black,
 };
+use n_queens_problem::run::Progress;
 
 use super::theme::Theme;
 
@@ -129,12 +130,12 @@ fn edge(index: usize, start: f32, side: f32) -> f32 {
     ((as_f32(index) - start) * side).round()
 }
 
-/// What the board shows: queen rows by column, each queen's conflict count, and
+/// What the board shows: the run's best board, with each queen's conflict count, and
 /// what the user is pointing at.
 pub struct BoardView {
     pub viewport: Viewport,
-    pub positions: Vec<u16>,
-    pub conflicts: Vec<u32>,
+    /// `None` shows an empty board.
+    pub progress: Option<Rc<Progress>>,
     /// The column of the queen being inspected.
     pub selected: Option<usize>,
     /// The square under the pointer, as `(column, row)`.
@@ -143,6 +144,20 @@ pub struct BoardView {
 }
 
 impl BoardView {
+    /// The queen rows by column.
+    fn positions(&self) -> &[u16] {
+        self.progress
+            .as_deref()
+            .map_or(&[], |progress| progress.board.get_positions())
+    }
+
+    /// Each queen's conflict count, by column.
+    fn conflicts(&self) -> &[u32] {
+        self.progress
+            .as_deref()
+            .map_or(&[], |progress| progress.board.get_conflicts())
+    }
+
     pub fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         // Squares partly in view, and rings around them, stop at the board's frame.
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -184,7 +199,7 @@ impl BoardView {
         }
 
         let selected = self.selected.and_then(|column| {
-            let row = usize::from(*self.positions.get(column)?);
+            let row = usize::from(*self.positions().get(column)?);
             (row < squares).then_some((column, row))
         });
         if let Some((column, row)) = selected {
@@ -201,14 +216,15 @@ impl BoardView {
             window.paint_quad(ring(hovered, px(2.0), theme.hover_ring));
         }
 
+        let conflicts = self.conflicts();
         let queens: Vec<_> = self
-            .positions
+            .positions()
             .iter()
             .enumerate()
             .map(|(column, row)| (column, usize::from(*row)))
             .filter(in_view)
             .map(|(column, row)| {
-                let conflicts = self.conflicts.get(column).copied().unwrap_or(0);
+                let conflicts = conflicts.get(column).copied().unwrap_or(0);
                 (column, square(column, row), conflicts)
             })
             .collect();
@@ -222,7 +238,7 @@ impl BoardView {
 
         if let Some((column, row)) = selected {
             let ring_width = px((side * 0.08).clamp(1.0, 3.0));
-            for attacker in attackers(&self.positions, column) {
+            for attacker in attackers(self.positions(), column) {
                 if let Some((_, bounds, _)) = queens.iter().find(|(x, ..)| *x == attacker) {
                     let bounds = at_least(*bounds, px(MIN_RING));
                     window.paint_quad(ring(bounds, ring_width, theme.attacked_queen));

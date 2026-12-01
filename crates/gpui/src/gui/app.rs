@@ -115,7 +115,8 @@ pub struct NQueensApp {
     config: RunConfig,
     speed: Speed,
     /// The latest progress of a run with the current settings; `None` until one starts.
-    progress: Option<Progress>,
+    /// Shared with the board's canvas, so painting a frame copies no board.
+    progress: Option<Rc<Progress>>,
     error: Option<SharedString>,
     phase: Phase,
     request: Option<Request>,
@@ -317,7 +318,7 @@ impl NQueensApp {
             return;
         };
         self.config = entry.config;
-        self.progress = Some(entry.progress.clone());
+        self.progress = Some(Rc::new(entry.progress.clone()));
         self.history.replace(&entry.samples);
         self.error = None;
         self.selected_queen = None;
@@ -455,7 +456,7 @@ impl NQueensApp {
             Solver::Ga => "Epoch",
             Solver::MinConflicts => "Pass",
         };
-        let progress = self.progress.as_ref();
+        let progress = self.progress.as_deref();
         let show =
             |format: fn(&Progress) -> String| progress.map_or_else(|| "—".to_owned(), format);
 

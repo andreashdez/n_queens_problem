@@ -30,7 +30,8 @@ impl NQueensApp {
         if !self.can_export() {
             return;
         }
-        let Some(progress) = self.progress.clone() else {
+        // The CSV is written on a worker thread, which cannot share the app's `Rc`.
+        let Some(progress) = self.progress.as_deref().cloned() else {
             return;
         };
         let config = self.config;

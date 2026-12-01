@@ -5,7 +5,10 @@
 //! plays or takes a step, or [`Phase::Paused`] while it waits. Pausing hands the run
 //! back to the app, so a paused run costs nothing.
 
-use std::time::{Duration, Instant};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{AsyncApp, Context, Task, WeakEntity};
 use n_queens_problem::{
@@ -179,7 +182,7 @@ impl NQueensApp {
 
     fn cancel_paused(&mut self, run: &mut Run) {
         run.cancel();
-        self.progress = Some(run.progress());
+        self.progress = Some(Rc::new(run.progress()));
         self.record_run();
     }
 
@@ -202,7 +205,9 @@ impl NQueensApp {
             // Dropping the driver cancels the run, so its last report stands for it.
             Phase::Driving { .. } => {
                 if let Some(progress) = &mut self.progress {
-                    progress.stop_reason.get_or_insert(StopReason::Cancelled);
+                    Rc::make_mut(progress)
+                        .stop_reason
+                        .get_or_insert(StopReason::Cancelled);
                 }
                 self.record_run();
             }
@@ -240,7 +245,7 @@ impl NQueensApp {
     fn show_progress(&mut self, progress: Progress, samples: Vec<Sample>, cx: &mut Context<Self>) {
         self.history.extend(samples);
         let finished = progress.is_finished();
-        self.progress = Some(progress);
+        self.progress = Some(Rc::new(progress));
         if finished {
             self.phase = Phase::Idle;
             self.request = None;
@@ -258,7 +263,7 @@ impl NQueensApp {
         self.history.extend(run.samples_since(self.history.len()));
         let progress = run.progress();
         let finished = progress.is_finished();
-        self.progress = Some(progress);
+        self.progress = Some(Rc::new(progress));
         if finished {
             self.phase = Phase::Idle;
             self.record_run();
@@ -271,7 +276,12 @@ impl NQueensApp {
     /// Adds the finished run on the board to the history, which then shows it as
     /// current, and saves the history.
     fn record_run(&mut self) {
-        if let Some(progress) = self.progress.clone().filter(Progress::is_finished) {
+        if let Some(progress) = self
+            .progress
+            .as_deref()
+            .filter(|progress| progress.is_finished())
+            .cloned()
+        {
             let id = self.runs.record(self.config, progress, &self.history);
             self.write_history();
             self.shown_entry = Some(id);
