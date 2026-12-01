@@ -7,7 +7,7 @@ use gpui::{Context, KeyBinding, Menu, MenuItem, prelude::*};
 use n_queens_problem::Solver;
 
 use super::{NQueensApp, driver::Speed};
-use crate::gui::{settings::Direction, theme::ThemeChoice};
+use crate::gui::{presets::Preset, settings::Direction, theme::ThemeChoice};
 
 /// The window's actions.
 pub(super) mod actions {
@@ -45,13 +45,20 @@ pub(super) mod actions {
             ThemeLight,
             RunBatch,
             CancelBatch,
+            PresetDemo,
+            PresetRecommended,
+            PresetHybrid,
+            PresetLargeBoard,
+            PresetMinConflicts,
+            PresetHugeBoard,
         ]
     );
 }
 
 pub use actions::Quit;
 use actions::{
-    CancelBatch, CopyCliCommand, ExportCsv, LargerBoard, NewSeed, NextAttackedQueen,
+    CancelBatch, CopyCliCommand, ExportCsv, LargerBoard, NewSeed, NextAttackedQueen, PresetDemo,
+    PresetHugeBoard, PresetHybrid, PresetLargeBoard, PresetMinConflicts, PresetRecommended,
     PreviousAttackedQueen, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard,
     SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark,
     ThemeLight, ThemeSystem, ToggleRun,
@@ -120,6 +127,17 @@ pub fn menus() -> Vec<Menu> {
                 MenuItem::action("Larger Board", LargerBoard),
                 MenuItem::action("Smaller Board", SmallerBoard),
                 MenuItem::action("New Seed", NewSeed),
+                MenuItem::submenu(Menu {
+                    name: "Presets".into(),
+                    items: vec![
+                        MenuItem::action(Preset::Demo.label(), PresetDemo),
+                        MenuItem::action(Preset::Recommended.label(), PresetRecommended),
+                        MenuItem::action(Preset::Hybrid.label(), PresetHybrid),
+                        MenuItem::action(Preset::LargeBoard.label(), PresetLargeBoard),
+                        MenuItem::action(Preset::MinConflicts.label(), PresetMinConflicts),
+                        MenuItem::action(Preset::HugeBoard.label(), PresetHugeBoard),
+                    ],
+                }),
                 MenuItem::separator(),
                 MenuItem::action("At Most 10 Steps a Second", SpeedSlow),
                 MenuItem::action("At Most 100 Steps a Second", SpeedMedium),
@@ -175,6 +193,12 @@ impl NQueensApp {
                 .on_action(cx.listener(|this, _: &SelectMinConflicts, _, cx| {
                     this.select_solver(Solver::MinConflicts, cx);
                 }))
+                .map(|root| on_preset::<PresetDemo>(root, Preset::Demo, cx))
+                .map(|root| on_preset::<PresetRecommended>(root, Preset::Recommended, cx))
+                .map(|root| on_preset::<PresetHybrid>(root, Preset::Hybrid, cx))
+                .map(|root| on_preset::<PresetLargeBoard>(root, Preset::LargeBoard, cx))
+                .map(|root| on_preset::<PresetMinConflicts>(root, Preset::MinConflicts, cx))
+                .map(|root| on_preset::<PresetHugeBoard>(root, Preset::HugeBoard, cx))
             })
             .on_action(cx.listener(|this, _: &SpeedSlow, _, cx| this.select_speed(Speed::Slow, cx)))
             .on_action(cx.listener(|this, _: &SpeedMedium, _, cx| {
@@ -217,4 +241,13 @@ impl NQueensApp {
                 this.select_theme(ThemeChoice::Light, cx);
             }))
     }
+}
+
+/// Applies `preset` when action `A` fires.
+fn on_preset<A: gpui::Action>(
+    root: gpui::Div,
+    preset: Preset,
+    cx: &Context<NQueensApp>,
+) -> gpui::Div {
+    root.on_action(cx.listener(move |this, _: &A, _, cx| this.apply_preset(preset, cx)))
 }

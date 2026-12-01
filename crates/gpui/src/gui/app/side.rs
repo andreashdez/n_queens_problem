@@ -168,29 +168,6 @@ impl NQueensApp {
         let config = &self.config;
         let idle = self.is_idle();
         let matching = Preset::matching(config);
-        let presets = Preset::ALL.map(|preset| {
-            option_button(
-                theme,
-                preset.label(),
-                preset.label(),
-                matching == Some(preset),
-                idle,
-            )
-            .px_2()
-            .py_0()
-            .text_xs()
-            .tooltip(tip(
-                theme,
-                if idle {
-                    "Set the solver, size, and every setting; keeps the seed"
-                } else {
-                    LOCKED_TIP
-                },
-            ))
-            .when(idle, |button| {
-                button.on_click(cx.listener(move |this, _, _, cx| this.apply_preset(preset, cx)))
-            })
-        });
         let rows = Setting::visible(config).map(|setting| self.render_setting(setting, theme, cx));
 
         let strategy_row = (config.solver == Solver::Ga).then(|| {
@@ -233,15 +210,11 @@ impl NQueensApp {
         };
 
         panel
-            .child(div().pt_1().flex().flex_wrap().gap_1().children(presets))
+            .child(self.render_preset_picker(matching, theme, cx))
             .children(self.render_run_settings(theme, cx))
             .child(div().pt_2().child(label(
                 theme,
-                if matching.is_some() {
-                    format!("{} settings", solver_label(config.solver))
-                } else {
-                    format!("{} settings · custom", solver_label(config.solver))
-                },
+                format!("{} settings", solver_label(config.solver)),
             )))
             .children(strategy_row)
             .children(rows)
@@ -252,6 +225,68 @@ impl NQueensApp {
                     .text_color(rgb(theme.muted_text))
                     .child(note),
             )
+    }
+
+    /// The preset the settings match, or Custom, on a button that lists every preset
+    /// below it; picking one fills in its settings and closes the list.
+    fn render_preset_picker(
+        &self,
+        matching: Option<Preset>,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        let idle = self.is_idle();
+        let open = idle && self.presets_open;
+        let current = matching.map_or("Custom", Preset::label);
+        let toggle = button(
+            theme,
+            "preset-picker",
+            format!("{current} {}", if open { "▴" } else { "▾" }),
+            idle,
+        )
+        .px_2()
+        .py_0()
+        .text_sm()
+        .tooltip(tip(
+            theme,
+            if idle {
+                "Pick a preset: it sets the solver, size, and every setting, and keeps the seed"
+            } else {
+                LOCKED_TIP
+            },
+        ))
+        .when(idle, |button| {
+            button.on_click(cx.listener(|this, _, _, cx| {
+                this.presets_open = !this.presets_open;
+                cx.notify();
+            }))
+        });
+        let options = Preset::ALL.map(|preset| {
+            option_button(
+                theme,
+                preset.label(),
+                preset.label(),
+                matching == Some(preset),
+                true,
+            )
+            .py_0()
+            .text_sm()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.presets_open = false;
+                this.apply_preset(preset, cx);
+                cx.notify();
+            }))
+        });
+
+        div()
+            .pt_1()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(setting_row(theme, "Preset").child(toggle))
+            .when(open, |picker| {
+                picker.child(div().pl_4().flex().flex_col().gap_1().children(options))
+            })
     }
 
     /// The solver, the board size, and the seed.
