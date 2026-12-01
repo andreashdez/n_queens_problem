@@ -19,8 +19,8 @@ mod toolbar;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
-    Bounds, Context, Div, FocusHandle, MouseButton, Pixels, Rgba, SharedString, Size, Stateful,
-    Subscription, Task, Window, div, prelude::*, px, rgb,
+    Bounds, Context, Div, FocusHandle, MouseButton, Pixels, Rgba, ScrollHandle, SharedString, Size,
+    Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
 };
 use n_queens_problem::{
     Solver,
@@ -145,6 +145,8 @@ pub struct NQueensApp {
     /// The history entry the board shows, if it shows a finished run.
     shown_entry: Option<u32>,
     side_tab: SideTab,
+    /// Where the side panel's tab is scrolled to, for its scroll indicator.
+    side_scroll: ScrollHandle,
     chart_tab: ChartTab,
 
     /// The pointer's position across the charts, from 0.0 to 1.0, while it is over them.
@@ -242,6 +244,7 @@ impl NQueensApp {
             batch: Batch::default(),
             shown_entry: None,
             side_tab: SideTab::Settings,
+            side_scroll: ScrollHandle::new(),
             chart_tab: ChartTab::Run,
             chart_hover: None,
             chart_span: None,

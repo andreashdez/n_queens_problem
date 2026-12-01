@@ -19,6 +19,12 @@ use crate::gui::{
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
+/// The conflicts plot's smallest height, and its share of the height the panel can spare.
+const CONFLICTS_MIN_HEIGHT: f32 = 120.0;
+const CONFLICTS_SHARE: f32 = 3.0;
+/// The diversity plot's smallest height, and its share of the height the panel can spare.
+const DIVERSITY_MIN_HEIGHT: f32 = 44.0;
+const DIVERSITY_SHARE: f32 = 1.0;
 
 /// What the chart panel draws this frame.
 struct Charts {
@@ -322,7 +328,6 @@ impl NQueensApp {
                 move |bounds, (), window, _| chart::paint(bounds, &conflicts, window),
             )
             .flex_1()
-            .h(px(120.0))
         };
         let diversity_plot = charts.diversity.map(|plot| {
             canvas(
@@ -330,7 +335,6 @@ impl NQueensApp {
                 move |bounds, (), window, _| chart::paint(bounds, &plot, window),
             )
             .flex_1()
-            .h(px(44.0))
         });
         let legend = charts.legend.into_iter().map(|entry| {
             let toggle = entry.toggle;
@@ -342,7 +346,9 @@ impl NQueensApp {
                 }))
         });
 
+        // The panel takes the height the side panel leaves, and the plots grow into it.
         div()
+            .flex_1()
             .flex()
             .flex_col()
             .gap_2()
@@ -359,7 +365,12 @@ impl NQueensApp {
             )
             .child(
                 Self::chart_area(cx)
-                    .child(plot_row(theme, y_top, "0", conflicts_plot))
+                    .flex_1()
+                    .child(grow(
+                        plot_row(theme, y_top, "0", conflicts_plot),
+                        CONFLICTS_SHARE,
+                        CONFLICTS_MIN_HEIGHT,
+                    ))
                     .child(
                         div()
                             .flex()
@@ -381,7 +392,11 @@ impl NQueensApp {
                                     .pt_1()
                                     .child(label(theme, "Diversity · distinct boards")),
                             )
-                            .child(plot_row(theme, "100 %".to_owned(), "0 %", plot))
+                            .child(grow(
+                                plot_row(theme, "100 %".to_owned(), "0 %", plot),
+                                DIVERSITY_SHARE,
+                                DIVERSITY_MIN_HEIGHT,
+                            ))
                     }),
             )
             .children(charts.notes.into_iter().map(|(note, warning)| {
@@ -522,6 +537,12 @@ fn plot_row(theme: &Theme, top: String, bottom: &'static str, plot: impl IntoEle
                 .child(bottom),
         )
         .child(plot)
+}
+
+/// `row` sized to `share` of the height its column can spare, and at least `min` pixels.
+fn grow(mut row: gpui::Div, share: f32, min: f32) -> gpui::Div {
+    row.style().flex_grow = Some(share);
+    row.flex_basis(px(0.0)).min_h(px(min))
 }
 
 /// A short line in the series color beside the series name; clicking it hides or

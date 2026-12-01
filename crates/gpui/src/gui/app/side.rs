@@ -14,7 +14,8 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, button, format_elapsed, group_digits, label, option_button, step_button, tip,
+        accent_button, button, format_elapsed, group_digits, label, option_button,
+        scroll_indicator, step_button, tip,
     },
 };
 
@@ -43,11 +44,25 @@ impl NQueensApp {
         };
         let action = self.render_side_action(theme, cx);
 
-        div()
+        // The panel takes the height its tab needs, leaving the rest to the charts;
+        // past what the window allows, the tab's contents scroll under the tabs.
+        let body = div()
             .id("side-panel")
-            .flex_1()
-            .min_h(px(0.0))
+            .track_scroll(&self.side_scroll)
             .overflow_y_scroll()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .map(|panel| match self.side_tab {
+                SideTab::Settings => self.render_settings(panel, theme, cx),
+                SideTab::History => self.render_history(panel, theme, cx),
+                SideTab::Batch => self.render_batch(panel, theme, cx),
+            });
+
+        div()
+            .flex_shrink()
+            .min_h(px(0.0))
             .flex()
             .flex_col()
             .gap_1()
@@ -77,11 +92,15 @@ impl NQueensApp {
                     )
                     .child(action),
             )
-            .map(|panel| match self.side_tab {
-                SideTab::Settings => self.render_settings(panel, theme, cx),
-                SideTab::History => self.render_history(panel, theme, cx),
-                SideTab::Batch => self.render_batch(panel, theme, cx),
-            })
+            .child(
+                div()
+                    .relative()
+                    .min_h(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .child(body)
+                    .child(scroll_indicator(self.side_scroll.clone(), theme)),
+            )
     }
 
     /// The button beside the tabs: Defaults for the settings, Clear otherwise.

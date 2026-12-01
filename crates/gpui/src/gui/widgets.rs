@@ -3,11 +3,15 @@
 use std::{fmt::Display, time::Duration};
 
 use gpui::{
-    AnyView, App, Context, Div, ElementId, Rgba, SharedString, Stateful, Window, div, prelude::*,
-    px, rgb,
+    AnyView, App, Bounds, Context, Div, ElementId, Rgba, ScrollHandle, SharedString, Stateful,
+    Window, canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 
 use super::theme::Theme;
+
+/// The shortest scroll thumb, in pixels, so a long list keeps a thumb to see.
+const MIN_THUMB: f32 = 24.0;
+const THUMB_WIDTH: f32 = 4.0;
 
 /// Builds a tooltip showing `text`, for an element's `.tooltip()`.
 pub fn tip(
@@ -127,6 +131,40 @@ pub fn step_button(
     enabled: bool,
 ) -> Stateful<Div> {
     button(theme, id, text, enabled).px_2().py_0()
+}
+
+/// A thin thumb along the right edge of its parent, in the parent's padding, showing
+/// where the area tracked by `handle` is scrolled to; nothing when it all fits. The
+/// parent must be positioned, as by `.relative()`.
+pub fn scroll_indicator(handle: ScrollHandle, theme: &'static Theme) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let hidden: f32 = handle.max_offset().height.into();
+            if hidden <= 0.0 {
+                return;
+            }
+            let shown: f32 = bounds.size.height.into();
+            let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, hidden);
+            let thumb = (shown * shown / (shown + hidden)).max(MIN_THUMB).min(shown);
+            let top = (shown - thumb) * scrolled / hidden;
+            window.paint_quad(
+                fill(
+                    Bounds::new(
+                        point(bounds.left(), bounds.top() + px(top)),
+                        size(px(THUMB_WIDTH), px(thumb)),
+                    ),
+                    rgb(theme.button_hover),
+                )
+                .corner_radii(px(THUMB_WIDTH / 2.0)),
+            );
+        },
+    )
+    .absolute()
+    .top_0()
+    .bottom_0()
+    .right(px(-10.0))
+    .w(px(THUMB_WIDTH))
 }
 
 pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
