@@ -14,15 +14,15 @@ Both apps use the same library, so a seed gives the same run in each.
 
 ## Status
 
-Usable on macOS, the only platform CI builds the app on. Pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run. The solver runs in the background, and the board and stats (status, epoch or pass, conflicts, restarts, solver time) update while it searches.
+Usable on macOS, the only platform CI builds the app on. In the **Settings** tab, pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run above the board. A line above the run controls repeats the solver, size, and seed the next run uses. The solver runs in the background, and the board and stats (status, epoch or pass, best conflicts so far, restarts, solver time, and epochs or passes per second of solver time) update while it searches.
 
 **−** and **+** change the board size by 1 up to 100, by 10 up to 1,000, and by 100 above that; click the size to type any size from 4 to 5,000. The board grows to fill the window. On boards too large for the window to show every square, the checker pattern is left out and each queen is a small square mark, with attacked queens drawn on top. Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
-- **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **New seed**.
+- **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **New** for a random one.
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
-- **Speed** limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
+- **Epochs/s** (or **Passes/s** for min-conflicts) limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board; a run it ends is kept in the history as stopped.
-- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, **Large board · 100×100**, **Min-conflicts · 100×100**, and **Min-conflicts · 5000×5000**. A preset sets the solver, size, and every setting, and keeps the seed. Below them, change the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit, with **−** and **+** or by clicking a value and typing one within the buttons' range (rates in whole percent). A value out of range turns the field red, and the shortcut line says what it takes. Changed values show in blue, and **Defaults** restores them.
+- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, **Large board · 100×100**, **Min-conflicts · 100×100**, and **Min-conflicts · 5000×5000**. A preset sets the solver, size, and every setting, and keeps the seed. Below them come the solver, board size, and seed, then the chosen solver's settings: the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Change them with **−** and **+** or by clicking a value and typing one within the buttons' range (rates in whole percent). A value out of range turns the field red, and the shortcut line says what it takes. Changed values show in blue, and **Defaults** restores them.
 - While a run plays or is paused, the solver, size, seed, presets, and settings are locked, so a stray click or key cannot throw the run away. Stop or reset the run to change them.
 
 ### Inspect the board
@@ -41,9 +41,13 @@ The **Progress** chart plots best and average conflicts per epoch (for min-confl
 
 ### Run history
 
-The **History** tab keeps the last 10 finished or stopped runs of the session with their settings, outcome, best board, and up to 1,024 chart samples. Click a run to put it back on the board with its settings, or **Rerun** it. Pick one run as **A** and another as **B** to plot their best conflicts together under **Compare A/B**. The comparison notes whether the seeds match, and warns when board sizes or solvers differ.
+The **History** tab keeps the last 10 finished or stopped runs with their settings, outcome, best board, and up to 1,024 chart samples, and they are still there after a restart. Click a run to put it back on the board with its settings, or **Rerun** it. Pick one run as **A** and another as **B** to plot their best conflicts together under **Compare A/B**. The comparison notes whether the seeds match, and warns when board sizes or solvers differ. **Clear** forgets the saved runs.
 
 Changing the solver, size, seed, preset, or a setting clears the board until you run again.
+
+### Batch runs
+
+The **Batch** tab runs the current settings over 5, 10, 20, 50, or 100 consecutive seeds starting at the current one, one run per CPU core at a time, while the board stays free. It then reports how many runs solved, the median solver time, the median epochs or passes of the solved runs, and the median and fewest best conflicts, as the command line's `parameter_sweep` example does. Each run is listed with its seed and outcome; click one to load its settings and seed, then press Run to watch it on the board. **Cancel** stops a batch and keeps the runs it finished. Batch results are not saved.
 
 ### Export and reproduce
 
@@ -56,7 +60,7 @@ A short confirmation, the error if saving fails, or the range a typed value must
 
 **Theme** follows the system's light or dark appearance, or keeps the window **Dark** or **Light**. The title bar always follows the system.
 
-The app remembers the run settings, speed, theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. Run history is not saved. Missing or invalid values in the file fall back to the defaults; delete the file to start over. If the file is not valid JSON, the app starts with the defaults and keeps the old file as `settings.json.bad`.
+The app remembers the run settings, speed, theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. The run history is saved beside it in `history.json`. Missing or invalid values in either file fall back to the defaults; delete a file to start over. If a file is not valid JSON, the app starts without it and keeps the old file with a `.json.bad` extension.
 
 ### Menus, tooltips, and keyboard shortcuts
 
@@ -71,7 +75,7 @@ The **File**, **Edit**, **Run**, and **View** menus hold every action with its s
 | ↑ / ↓ (or = / −) | Larger or smaller board, in the same steps as − and + |
 | N | New seed |
 | G / M | Genetic algorithm / min-conflicts |
-| 1–4 | Speed: 10/s, 100/s, 1k/s, max |
+| 1–4 | Speed limit: 10, 100, 1,000 steps a second, or full speed |
 | Tab / ⇧Tab | Inspect the next / previous attacked queen |
 | ⌘E | Export CSV |
 | ⇧⌘C | Copy CLI command |

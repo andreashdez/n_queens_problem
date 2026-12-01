@@ -1,16 +1,20 @@
-//! The side panel: solver settings and presets, or the session's run history.
+//! The side panel: presets, the solver, board size, seed, and solver settings; the
+//! run history; or batch runs.
 
-use gpui::{Context, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
-use super::{LOCKED_TIP, NQueensApp, SideTab, field::Field, outcome, solver_label};
+use super::{
+    LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, SideTab, field::Field, outcome,
+    solver_label,
+};
 use crate::gui::{
     history::{self, Entry, Slot},
     presets::Preset,
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, format_elapsed, group_digits, label, option_button, step_button, tip,
+        accent_button, button, format_elapsed, group_digits, label, option_button, step_button, tip,
     },
 };
 
@@ -29,6 +33,7 @@ impl NQueensApp {
             accent_button(theme, id, text, self.side_tab == side_tab)
                 .px_2()
                 .py_0()
+                .text_sm()
                 .on_click(cx.listener(move |this, _, _, cx| this.show_side_tab(side_tab, cx)))
         };
         let history_label = if self.runs.is_empty() {
@@ -36,41 +41,7 @@ impl NQueensApp {
         } else {
             format!("History ({})", self.runs.len())
         };
-        let action = match self.side_tab {
-            SideTab::Settings => {
-                let at_defaults = self.has_default_settings();
-                let can_restore = self.is_idle() && !at_defaults;
-                let defaults_tip = if !self.is_idle() {
-                    LOCKED_TIP
-                } else if at_defaults {
-                    "The settings are the library defaults"
-                } else {
-                    "Restore the library defaults, keeping the solver, size, and seed"
-                };
-                step_button(theme, "defaults", "Defaults", can_restore)
-                    .tooltip(tip(theme, defaults_tip))
-                    .when(can_restore, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.restore_default_settings(cx);
-                        }))
-                    })
-            }
-            SideTab::History => {
-                let can_clear = !self.runs.is_empty();
-                step_button(theme, "clear-history", "Clear", can_clear)
-                    .tooltip(tip(
-                        theme,
-                        if can_clear {
-                            "Forget this session's runs"
-                        } else {
-                            "No runs yet"
-                        },
-                    ))
-                    .when(can_clear, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.clear_history(cx)))
-                    })
-            }
-        };
+        let action = self.render_side_action(theme, cx);
 
         div()
             .id("side-panel")
@@ -97,14 +68,76 @@ impl NQueensApp {
                                 "Settings".to_owned(),
                                 SideTab::Settings,
                             ))
-                            .child(tab("tab-history", history_label, SideTab::History)),
+                            .child(tab("tab-history", history_label, SideTab::History))
+                            .child(tab(
+                                "tab-batch",
+                                self.batch.tab_label().to_owned(),
+                                SideTab::Batch,
+                            )),
                     )
                     .child(action),
             )
             .map(|panel| match self.side_tab {
                 SideTab::Settings => self.render_settings(panel, theme, cx),
                 SideTab::History => self.render_history(panel, theme, cx),
+                SideTab::Batch => self.render_batch(panel, theme, cx),
             })
+    }
+
+    /// The button beside the tabs: Defaults for the settings, Clear otherwise.
+    fn render_side_action(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
+        match self.side_tab {
+            SideTab::Settings => {
+                let at_defaults = self.has_default_settings();
+                let can_restore = self.is_idle() && !at_defaults;
+                let defaults_tip = if !self.is_idle() {
+                    LOCKED_TIP
+                } else if at_defaults {
+                    "The settings are the library defaults"
+                } else {
+                    "Restore the library defaults, keeping the solver, size, and seed"
+                };
+                step_button(theme, "defaults", "Defaults", can_restore)
+                    .tooltip(tip(theme, defaults_tip))
+                    .when(can_restore, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| {
+                            this.restore_default_settings(cx);
+                        }))
+                    })
+            }
+            SideTab::History => {
+                let can_clear = !self.runs.is_empty();
+                step_button(theme, "clear-history", "Clear", can_clear)
+                    .tooltip(tip(
+                        theme,
+                        if can_clear {
+                            "Forget the saved runs"
+                        } else {
+                            "No runs yet"
+                        },
+                    ))
+                    .when(can_clear, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.clear_history(cx)))
+                    })
+            }
+            SideTab::Batch => {
+                let can_clear = self.batch.can_clear();
+                step_button(theme, "clear-batch", "Clear", can_clear)
+                    .tooltip(tip(
+                        theme,
+                        if can_clear {
+                            "Clear the batch's results"
+                        } else if self.batch.is_running() {
+                            "Wait for the batch to finish, or cancel it"
+                        } else {
+                            "No batch yet"
+                        },
+                    ))
+                    .when(can_clear, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.clear_batch(cx)))
+                    })
+            }
+        }
     }
 
     fn render_settings<E: ParentElement>(
@@ -182,12 +215,13 @@ impl NQueensApp {
 
         panel
             .child(div().pt_1().flex().flex_wrap().gap_1().children(presets))
+            .children(self.render_run_settings(theme, cx))
             .child(div().pt_2().child(label(
                 theme,
                 if matching.is_some() {
-                    solver_label(config.solver).to_owned()
+                    format!("{} settings", solver_label(config.solver))
                 } else {
-                    format!("{} · custom settings", solver_label(config.solver))
+                    format!("{} settings · custom", solver_label(config.solver))
                 },
             )))
             .children(strategy_row)
@@ -199,6 +233,124 @@ impl NQueensApp {
                     .text_color(rgb(theme.muted_text))
                     .child(note),
             )
+    }
+
+    /// The solver, the board size, and the seed.
+    fn render_run_settings(&self, theme: &'static Theme, cx: &Context<Self>) -> [gpui::Div; 3] {
+        let config = &self.config;
+        let idle = self.is_idle();
+        let solver_buttons = Solver::ALL.map(|solver| {
+            let tip_text = match solver {
+                Solver::Ga => "Solve with the genetic algorithm (G)",
+                Solver::MinConflicts => "Solve with min-conflicts repair (M)",
+            };
+            option_button(
+                theme,
+                solver.name(),
+                solver_label(solver),
+                solver == config.solver,
+                idle,
+            )
+            .flex_1()
+            .flex()
+            .justify_center()
+            .px_2()
+            .tooltip(tip(theme, if idle { tip_text } else { LOCKED_TIP }))
+            .when(idle, |button| {
+                button.on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
+            })
+        });
+        let seed_row = setting_row(theme, "Seed").child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    self.render_field(Field::Seed, config.seed.to_string(), theme.text, theme, cx)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden(),
+                )
+                .child(
+                    button(theme, "new-seed", "New", idle)
+                        .px_2()
+                        .py_0()
+                        .tooltip(tip(
+                            theme,
+                            if idle {
+                                "Pick a random seed (N)"
+                            } else {
+                                LOCKED_TIP
+                            },
+                        ))
+                        .when(idle, |button| {
+                            button.on_click(cx.listener(|this, _, _, cx| this.new_seed(cx)))
+                        }),
+                ),
+        );
+        [
+            div().pt_2().flex().gap_1().children(solver_buttons),
+            self.render_size_row(theme, cx),
+            seed_row,
+        ]
+    }
+
+    /// The board size: `−`, the size to click and type, and `+`.
+    fn render_size_row(&self, theme: &'static Theme, cx: &Context<Self>) -> gpui::Div {
+        let size = self.config.size;
+        let idle = self.is_idle();
+        let can_shrink = idle && size > MIN_BOARD_SIZE;
+        let can_grow = idle && size < MAX_BOARD_SIZE;
+        let resize_tip = |enabled: bool, hint: &'static str, limit: String| {
+            tip(
+                theme,
+                match (idle, enabled) {
+                    (false, _) => LOCKED_TIP.to_owned(),
+                    (true, true) => hint.to_owned(),
+                    (true, false) => limit,
+                },
+            )
+        };
+
+        setting_row(theme, "Board size").child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    step_button(theme, "smaller", "−", can_shrink)
+                        .tooltip(resize_tip(
+                            can_shrink,
+                            "Smaller board (↓ or −)",
+                            format!("The smallest board is {MIN_BOARD_SIZE}×{MIN_BOARD_SIZE}"),
+                        ))
+                        .when(can_shrink, |button| {
+                            button.on_click(
+                                cx.listener(|this, _, _, cx| this.resize(Direction::Down, cx)),
+                            )
+                        }),
+                )
+                .child(
+                    self.render_field(Field::Size, format!("{size}×{size}"), theme.text, theme, cx)
+                        .w(px(104.0))
+                        .justify_center(),
+                )
+                .child(
+                    step_button(theme, "larger", "+", can_grow)
+                        .tooltip(resize_tip(
+                            can_grow,
+                            "Larger board (↑ or =)",
+                            format!("The largest board is {0}×{0}", group_digits(MAX_BOARD_SIZE)),
+                        ))
+                        .when(can_grow, |button| {
+                            button.on_click(
+                                cx.listener(|this, _, _, cx| this.resize(Direction::Up, cx)),
+                            )
+                        }),
+                ),
+        )
     }
 
     /// A numeric setting: its name, then `−`, the value to click and type, and `+`.
@@ -390,7 +542,7 @@ impl NQueensApp {
     }
 }
 
-fn setting_row(theme: &Theme, name: &'static str) -> gpui::Div {
+pub(super) fn setting_row(theme: &Theme, name: &'static str) -> gpui::Div {
     div()
         .flex()
         .items_center()

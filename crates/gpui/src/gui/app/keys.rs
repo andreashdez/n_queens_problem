@@ -43,15 +43,18 @@ pub(super) mod actions {
             ThemeSystem,
             ThemeDark,
             ThemeLight,
+            RunBatch,
+            CancelBatch,
         ]
     );
 }
 
 pub use actions::Quit;
 use actions::{
-    CopyCliCommand, ExportCsv, LargerBoard, NewSeed, NextAttackedQueen, PreviousAttackedQueen,
-    ResetBoard, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax,
-    SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem, ToggleRun,
+    CancelBatch, CopyCliCommand, ExportCsv, LargerBoard, NewSeed, NextAttackedQueen,
+    PreviousAttackedQueen, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard,
+    SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark,
+    ThemeLight, ThemeSystem, ToggleRun,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
@@ -122,6 +125,9 @@ pub fn menus() -> Vec<Menu> {
                 MenuItem::action("At Most 100 Steps a Second", SpeedMedium),
                 MenuItem::action("At Most 1,000 Steps a Second", SpeedFast),
                 MenuItem::action("Full Speed", SpeedMax),
+                MenuItem::separator(),
+                MenuItem::action("Run Batch", RunBatch),
+                MenuItem::action("Cancel Batch", CancelBatch),
             ],
         },
         Menu {
@@ -193,6 +199,12 @@ impl NQueensApp {
             })
             .when(self.can_export(), |root| {
                 root.on_action(cx.listener(|this, _: &ExportCsv, _, cx| this.export_csv(cx)))
+            })
+            .when(!self.batch.is_running(), |root| {
+                root.on_action(cx.listener(|this, _: &RunBatch, _, cx| this.start_batch(cx)))
+            })
+            .when(self.batch.can_cancel(), |root| {
+                root.on_action(cx.listener(|this, _: &CancelBatch, _, cx| this.cancel_batch(cx)))
             })
             .on_action(cx.listener(|this, _: &CopyCliCommand, _, cx| this.copy_cli_command(cx)))
             .on_action(cx.listener(|this, _: &ThemeSystem, _, cx| {

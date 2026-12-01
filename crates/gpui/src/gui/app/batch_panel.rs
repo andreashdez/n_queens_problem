@@ -1,0 +1,388 @@
+//! The Batch tab: runs the current settings over consecutive seeds on worker
+//! threads, then summarises how often and how fast they solved.
+
+use std::{sync::Arc, time::Duration};
+
+use gpui::{Context, Div, SharedString, Task, div, prelude::*, rgb};
+use n_queens_problem::{
+    Solver,
+    run::{RunConfig, RunError},
+};
+
+use super::{LOCKED_TIP, NQueensApp, outcome, side::setting_row, solver_label};
+use crate::gui::{
+    batch::{self, BatchRun, RUN_COUNTS, Shared, Summary},
+    theme::Theme,
+    widgets::{accent_button, button, format_elapsed, group_digits, label, option_button, tip},
+};
+
+/// How often a running batch reports the runs it has finished.
+pub(super) const BATCH_POLL: Duration = Duration::from_millis(100);
+const DEFAULT_COUNT: usize = 20;
+
+/// The batch being run or last run.
+pub(super) struct Batch {
+    /// How many seeds the next batch runs.
+    pub(super) count: usize,
+    /// The settings and size of the batch shown; the settings hold its first seed.
+    shown: Option<(RunConfig, usize)>,
+    /// Its finished runs, in seed order.
+    pub(super) results: Vec<BatchRun>,
+    error: Option<SharedString>,
+    running: Option<Running>,
+}
+
+struct Running {
+    shared: Arc<Shared>,
+    _driver: Task<()>,
+}
+
+impl Default for Batch {
+    fn default() -> Self {
+        Self {
+            count: DEFAULT_COUNT,
+            shown: None,
+            results: Vec::new(),
+            error: None,
+            running: None,
+        }
+    }
+}
+
+impl Batch {
+    pub(super) const fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// Whether a running batch can still be cancelled.
+    pub(super) fn can_cancel(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| !running.shared.is_cancelled())
+    }
+
+    /// Whether there is a finished batch to clear.
+    pub(super) const fn can_clear(&self) -> bool {
+        self.running.is_none() && self.shown.is_some()
+    }
+
+    /// The tab's label, marked while a batch runs; the panel shows the progress.
+    pub(super) const fn tab_label(&self) -> &'static str {
+        if self.running.is_some() {
+            "Batch …"
+        } else {
+            "Batch"
+        }
+    }
+}
+
+/// Stops a batch's workers when its driver is dropped, as when the window closes.
+struct CancelOnDrop(Arc<Shared>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+impl NQueensApp {
+    /// Runs the current settings over the next seeds, one run per core at a time.
+    pub(super) fn start_batch(&mut self, cx: &mut Context<Self>) {
+        if self.batch.is_running() {
+            return;
+        }
+        let config = self.config;
+        let count = self.batch.count;
+        let workers = batch::workers(count);
+        let shared = Arc::new(Shared::new(config, count));
+        let driver = cx.spawn({
+            let shared = Arc::clone(&shared);
+            async move |this, cx| {
+                let _cancel = CancelOnDrop(Arc::clone(&shared));
+                let executor = cx.background_executor().clone();
+                let _workers: Vec<Task<()>> = (0..workers)
+                    .map(|_| {
+                        let shared = Arc::clone(&shared);
+                        executor.spawn(async move { shared.work() })
+                    })
+                    .collect();
+                loop {
+                    executor.timer(BATCH_POLL).await;
+                    // Read `done` first: every run finished before it is taken below.
+                    let done = shared.is_done(workers);
+                    let finished = shared.take_finished();
+                    let failure = shared.take_failure();
+                    let open = this
+                        .update(cx, |app, cx| {
+                            app.add_batch_runs(finished, failure, done, cx);
+                        })
+                        .is_ok();
+                    if done || !open {
+                        break;
+                    }
+                }
+            }
+        });
+        self.batch.shown = Some((config, count));
+        self.batch.results.clear();
+        self.batch.error = None;
+        self.batch.running = Some(Running {
+            shared,
+            _driver: driver,
+        });
+        cx.notify();
+    }
+
+    fn add_batch_runs(
+        &mut self,
+        finished: Vec<BatchRun>,
+        failure: Option<RunError>,
+        done: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let batch = &mut self.batch;
+        batch.results.extend(finished);
+        if let Some((config, _)) = batch.shown {
+            batch
+                .results
+                .sort_by_key(|run| run.seed.wrapping_sub(config.seed));
+        }
+        if let Some(error) = failure {
+            batch.error = Some(format!("The batch stopped: {error}").into());
+        }
+        if done {
+            batch.running = None;
+        }
+        cx.notify();
+    }
+
+    /// Stops a running batch, keeping the runs it has finished.
+    pub(super) fn cancel_batch(&self, cx: &mut Context<Self>) {
+        if let Some(running) = &self.batch.running {
+            running.shared.cancel();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn clear_batch(&mut self, cx: &mut Context<Self>) {
+        if self.batch.can_clear() {
+            self.batch.shown = None;
+            self.batch.results.clear();
+            self.batch.error = None;
+            cx.notify();
+        }
+    }
+
+    fn select_batch_count(&mut self, count: usize, cx: &mut Context<Self>) {
+        if !self.batch.is_running() {
+            self.batch.count = count;
+            cx.notify();
+        }
+    }
+
+    /// Puts a batch run's settings and seed in place, to run it on the board.
+    pub(super) fn load_batch_run(&mut self, seed: u64, cx: &mut Context<Self>) {
+        if let Some((config, _)) = self.batch.shown {
+            self.update_config(|current| *current = RunConfig { seed, ..config }, cx);
+        }
+    }
+
+    pub(super) fn render_batch<E: ParentElement>(
+        &self,
+        panel: E,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> E {
+        let batch = &self.batch;
+        let running = batch.is_running();
+        let first = self.config.seed;
+        let last = batch::seed_at(first, batch.count - 1);
+        let counts = RUN_COUNTS.map(|count| {
+            option_button(
+                theme,
+                ("batch-count", count),
+                count.to_string(),
+                count == batch.count,
+                !running,
+            )
+            .px_2()
+            .py_0()
+            .tooltip(tip(
+                theme,
+                if running {
+                    "Wait for the batch to finish, or cancel it".to_owned()
+                } else {
+                    format!("Run {count} seeds")
+                },
+            ))
+            .when(!running, |button| {
+                button
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_batch_count(count, cx)))
+            })
+        });
+        let action = if running {
+            let can_cancel = batch.can_cancel();
+            button(
+                theme,
+                "batch-cancel",
+                if can_cancel {
+                    "Cancel"
+                } else {
+                    "Cancelling…"
+                },
+                can_cancel,
+            )
+            .tooltip(tip(
+                theme,
+                "Stop the batch, keeping the runs it has finished",
+            ))
+            .when(can_cancel, |button| {
+                button.on_click(cx.listener(|this, _, _, cx| this.cancel_batch(cx)))
+            })
+        } else {
+            accent_button(theme, "batch-run", "Run batch", true)
+                .tooltip(tip(
+                    theme,
+                    format!("Run the current settings with seeds {first}–{last}"),
+                ))
+                .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
+        };
+        let progress = batch
+            .shown
+            .map(|(_, total)| label(theme, format!("{} of {total} done", batch.results.len())));
+
+        panel
+            .child(
+                setting_row(theme, "Runs")
+                    .pt_1()
+                    .child(div().flex().gap_1().children(counts)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(theme.muted_text))
+                    .child(format!(
+                        "Seeds {first}–{last} with the current settings, {} at a time.",
+                        batch::workers(batch.count)
+                    )),
+            )
+            .child(
+                div()
+                    .pt_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(action)
+                    .children(progress),
+            )
+            .children(
+                batch
+                    .error
+                    .clone()
+                    .map(|error| div().text_sm().text_color(rgb(theme.error)).child(error)),
+            )
+            .children(
+                batch
+                    .shown
+                    .map(|(config, total)| self.render_batch_results(config, total, theme, cx)),
+            )
+    }
+
+    /// The batch's summary, then its runs, each clickable to load its seed.
+    fn render_batch_results(
+        &self,
+        config: RunConfig,
+        total: usize,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let results = &self.batch.results;
+        let summary = Summary::of(results);
+        let (median_label, iteration_name) = match config.solver {
+            Solver::Ga => ("Median epochs to solve", "epoch"),
+            Solver::MinConflicts => ("Median passes to solve", "pass"),
+        };
+        let percent = (summary.solved * 100)
+            .checked_div(summary.runs)
+            .unwrap_or(0);
+        let best_conflicts = match (summary.median_best_conflicts, summary.fewest_best_conflicts) {
+            (Some(median), Some(fewest)) => format!("median {median} · fewest {fewest}"),
+            _ => "—".to_owned(),
+        };
+        let value = |name: &'static str, text: String| setting_row(theme, name).child(text);
+        let idle = self.is_idle();
+        let rows = results.iter().enumerate().map(|(index, run)| {
+            let seed = run.seed;
+            let (status, status_color) = outcome(run.stop_reason, theme);
+            div()
+                .id(("batch-run", index))
+                .flex()
+                .items_center()
+                .justify_between()
+                .px_2()
+                .rounded_md()
+                .text_xs()
+                .tooltip(tip(
+                    theme,
+                    if idle {
+                        "Load these settings with this seed; Run replays the run on the board"
+                    } else {
+                        LOCKED_TIP
+                    },
+                ))
+                .when(idle, |row| {
+                    row.cursor_pointer()
+                        .hover(|style| style.bg(rgb(theme.button)))
+                        .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
+                })
+                .child(format!("seed {seed}"))
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .child(div().text_color(status_color).child(status))
+                        .child(div().text_color(rgb(theme.muted_text)).child(format!(
+                            "· {iteration_name} {} · {}",
+                            group_digits(run.iteration),
+                            format_elapsed(run.elapsed)
+                        ))),
+                )
+        });
+
+        div()
+            .pt_2()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(label(
+                theme,
+                format!(
+                    "{} · {}×{} · seeds {}–{}",
+                    solver_label(config.solver),
+                    config.size,
+                    config.size,
+                    config.seed,
+                    batch::seed_at(config.seed, total - 1)
+                ),
+            ))
+            .child(value(
+                "Solved",
+                format!("{} of {} ({percent} %)", summary.solved, summary.runs),
+            ))
+            .child(value(
+                "Median time",
+                summary
+                    .median_elapsed
+                    .map_or_else(|| "—".to_owned(), format_elapsed),
+            ))
+            .child(value(
+                median_label,
+                summary.median_solved_iteration.map_or_else(
+                    || "—".to_owned(),
+                    |median| group_digits(format!("{median:.0}")),
+                ),
+            ))
+            .child(value("Best conflicts", best_conflicts))
+            .children(rows)
+    }
+}

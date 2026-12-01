@@ -7,6 +7,7 @@
 //! A playing or paused run holds the settings: they cannot change until it ends,
 //! so a stray click or key cannot throw the run away.
 
+mod batch_panel;
 mod board_panel;
 mod charts;
 mod driver;
@@ -29,9 +30,10 @@ use n_queens_problem::{
 
 pub use self::keys::{Quit, key_bindings, menus};
 use self::{
+    batch_panel::Batch,
     board_panel::BoardDrag,
     driver::{Drive, Phase, Request, Speed},
-    field::{Draft, Field},
+    field::Draft,
     keys::KEY_CONTEXT,
 };
 use super::{
@@ -40,12 +42,9 @@ use super::{
     history::{RunHistory, Slot},
     presets::Preset,
     settings::{Direction, Setting},
-    store::{Saved, Store},
+    store::{Saved, SavedConfig, Store},
     theme::{Theme, ThemeChoice},
-    widgets::{
-        accent_button, button, fit_labels, format_elapsed, group_digits, label, option_button,
-        stat, tip,
-    },
+    widgets::{accent_button, button, fit_labels, format_elapsed, group_digits, label, stat, tip},
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
@@ -93,6 +92,7 @@ fn step_board_size(size: u16, direction: Direction) -> u16 {
 enum SideTab {
     Settings,
     History,
+    Batch,
 }
 
 /// What the chart panel shows.
@@ -139,6 +139,8 @@ pub struct NQueensApp {
 
     /// Finished runs of this session.
     runs: RunHistory,
+    /// The batch being run or last run.
+    batch: Batch,
     /// The history entry the board shows, if it shows a finished run.
     shown_entry: Option<u32>,
     side_tab: SideTab,
@@ -201,8 +203,12 @@ impl NQueensApp {
                 async {}
             }),
         ];
+        let runs = store.as_ref().map_or_default(|store| {
+            RunHistory::from_saved(store.load_history(), MIN_BOARD_SIZE..=MAX_BOARD_SIZE)
+        });
         Self {
             store,
+            runs,
             window_size: Some(window.window_bounds().get_bounds().size),
             _subscriptions: subscriptions,
             ..app
@@ -217,7 +223,7 @@ impl NQueensApp {
 
     fn from_saved(cx: &Context<Self>, saved: &Saved) -> Self {
         Self {
-            config: saved.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE),
+            config: saved.run.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE),
             speed: Speed::from_name(&saved.speed).unwrap_or(Speed::Max),
             progress: None,
             error: None,
@@ -232,6 +238,7 @@ impl NQueensApp {
             draft: None,
             field_focus: cx.focus_handle(),
             runs: RunHistory::default(),
+            batch: Batch::default(),
             shown_entry: None,
             side_tab: SideTab::Settings,
             chart_tab: ChartTab::Run,
@@ -258,16 +265,14 @@ impl NQueensApp {
 
     /// What the settings file should hold now.
     fn saved(&self) -> Saved {
-        let mut saved = Saved {
+        Saved {
+            run: SavedConfig::from(&self.config),
             speed: self.speed.name().to_owned(),
             theme: self.theme_choice.name().to_owned(),
             log_scale: self.log_scale,
             window_width: self.window_size.map(|size| size.width.into()),
             window_height: self.window_size.map(|size| size.height.into()),
-            ..Saved::default()
-        };
-        saved.set_config(&self.config);
-        saved
+        }
     }
 
     /// Saves the settings after [`SAVE_DELAY`], if this app has a settings file.
@@ -290,6 +295,16 @@ impl NQueensApp {
                 "could not save settings to {}: {error}",
                 store.path().display()
             );
+        }
+    }
+
+    /// Writes the run history now, if this app has a settings file. Runs finish
+    /// seldom, so each change is written at once.
+    fn write_history(&self) {
+        if let Some(store) = &self.store
+            && let Err(error) = store.save_history(&self.runs.to_saved())
+        {
+            log::warn!("could not save the run history: {error}");
         }
     }
 
@@ -339,6 +354,7 @@ impl NQueensApp {
 
     fn clear_history(&mut self, cx: &mut Context<Self>) {
         self.runs.clear();
+        self.write_history();
         self.shown_entry = None;
         self.chart_tab = ChartTab::Run;
         self.chart_span = None;
@@ -467,7 +483,7 @@ impl NQueensApp {
                     ))
                     .child(stat(
                         theme,
-                        "Conflicts",
+                        "Best conflicts",
                         show(|progress| group_digits(progress.board.get_conflicts_sum())),
                         None,
                     ))
@@ -482,6 +498,12 @@ impl NQueensApp {
                         "Solver time",
                         show(|progress| format_elapsed(progress.elapsed)),
                         None,
+                    ))
+                    .child(stat(
+                        theme,
+                        rate_label(self.config.solver),
+                        show(iteration_rate),
+                        None,
                     )),
             )
             .when_some(self.error.clone(), |stats, error| {
@@ -489,118 +511,26 @@ impl NQueensApp {
             })
     }
 
+    /// What the next run uses, since its settings live in the side panel, above the
+    /// run controls.
     fn render_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
-        let idle = self.is_idle();
-        let solver_buttons = Solver::ALL.map(|solver| {
-            let tip_text = match solver {
-                Solver::Ga => "Solve with the genetic algorithm (G)",
-                Solver::MinConflicts => "Solve with min-conflicts repair (M)",
-            };
-            option_button(
-                theme,
-                solver.name(),
-                solver_label(solver),
-                solver == self.config.solver,
-                idle,
-            )
-            .tooltip(tip(theme, if idle { tip_text } else { LOCKED_TIP }))
-            .when(idle, |button| {
-                button.on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
-            })
-        });
-
+        let config = &self.config;
         div()
             .flex()
             .flex_col()
             .items_center()
-            .gap_3()
-            .child(div().flex().gap_2().children(solver_buttons))
-            .child(
-                self.render_size_controls(theme, cx)
-                    .child(div().w(px(16.0)))
-                    .child(label(theme, "Seed"))
-                    .child(
-                        self.render_field(
-                            Field::Seed,
-                            self.config.seed.to_string(),
-                            theme.text,
-                            theme,
-                            cx,
-                        )
-                        .w(px(184.0))
-                        .h(px(28.0)),
-                    )
-                    .child(
-                        button(theme, "new-seed", "New seed", idle)
-                            .tooltip(tip(
-                                theme,
-                                if idle {
-                                    "Pick a random seed (N)"
-                                } else {
-                                    LOCKED_TIP
-                                },
-                            ))
-                            .when(idle, |button| {
-                                button.on_click(cx.listener(|this, _, _, cx| this.new_seed(cx)))
-                            }),
-                    ),
-            )
-            .child(self.render_run_row(theme, cx))
-    }
-
-    /// The board size: `−`, the size to click and type, and `+`.
-    fn render_size_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
-        let size = self.config.size;
-        let idle = self.is_idle();
-        let can_shrink = idle && size > MIN_BOARD_SIZE;
-        let can_grow = idle && size < MAX_BOARD_SIZE;
-        let resize_tip = |enabled: bool, hint: &'static str, limit: String| {
-            tip(
-                theme,
-                match (idle, enabled) {
-                    (false, _) => LOCKED_TIP.to_owned(),
-                    (true, true) => hint.to_owned(),
-                    (true, false) => limit,
-                },
-            )
-        };
-
-        div()
-            .flex()
-            .items_center()
             .gap_2()
-            .child(label(theme, "Board"))
-            .child(
-                button(theme, "smaller", "−", can_shrink)
-                    .tooltip(resize_tip(
-                        can_shrink,
-                        "Smaller board (↓ or −)",
-                        format!("The smallest board is {MIN_BOARD_SIZE}×{MIN_BOARD_SIZE}"),
-                    ))
-                    .when(can_shrink, |button| {
-                        button.on_click(
-                            cx.listener(|this, _, _, cx| this.resize(Direction::Down, cx)),
-                        )
-                    }),
-            )
-            .child(
-                self.render_field(Field::Size, format!("{size}×{size}"), theme.text, theme, cx)
-                    .w(px(104.0))
-                    .h(px(28.0))
-                    .justify_center(),
-            )
-            .child(
-                button(theme, "larger", "+", can_grow)
-                    .tooltip(resize_tip(
-                        can_grow,
-                        "Larger board (↑ or =)",
-                        format!("The largest board is {0}×{0}", group_digits(MAX_BOARD_SIZE)),
-                    ))
-                    .when(can_grow, |button| {
-                        button
-                            .on_click(cx.listener(|this, _, _, cx| this.resize(Direction::Up, cx)))
-                    }),
-            )
+            .child(label(
+                theme,
+                format!(
+                    "{} · {}×{} · seed {}",
+                    solver_label(config.solver),
+                    config.size,
+                    config.size,
+                    config.seed
+                ),
+            ))
+            .child(self.render_run_row(theme, cx))
     }
 
     /// Run, Step, Stop, and Reset, and the speed limit.
@@ -680,7 +610,7 @@ impl NQueensApp {
                     }),
             )
             .child(div().w(px(16.0)))
-            .child(label(theme, "Speed"))
+            .child(label(theme, rate_label(self.config.solver)))
             .children(speed_buttons)
     }
 
@@ -767,6 +697,24 @@ const fn solver_label(solver: Solver) -> &'static str {
     match solver {
         Solver::Ga => "Genetic algorithm",
         Solver::MinConflicts => "Min-conflicts",
+    }
+}
+
+/// The speed of a solver's steps, as the stats and the speed limit name it.
+const fn rate_label(solver: Solver) -> &'static str {
+    match solver {
+        Solver::Ga => "Epochs/s",
+        Solver::MinConflicts => "Passes/s",
+    }
+}
+
+/// Epochs or passes per second of solver time.
+fn iteration_rate(progress: &Progress) -> String {
+    let seconds = progress.elapsed.as_secs_f64();
+    if seconds > 0.0 {
+        group_digits(format!("{:.0}", f64::from(progress.iteration) / seconds))
+    } else {
+        "—".to_owned()
     }
 }
 

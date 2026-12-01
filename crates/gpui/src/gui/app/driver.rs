@@ -33,9 +33,9 @@ impl Speed {
 
     pub(super) const fn label(self) -> &'static str {
         match self {
-            Self::Slow => "10/s",
-            Self::Medium => "100/s",
-            Self::Fast => "1k/s",
+            Self::Slow => "10",
+            Self::Medium => "100",
+            Self::Fast => "1k",
             Self::Max => "Max",
         }
     }
@@ -268,10 +268,12 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// Adds the finished run on the board to the history, which then shows it as current.
+    /// Adds the finished run on the board to the history, which then shows it as
+    /// current, and saves the history.
     fn record_run(&mut self) {
         if let Some(progress) = self.progress.clone().filter(Progress::is_finished) {
             let id = self.runs.record(self.config, progress, &self.history);
+            self.write_history();
             self.shown_entry = Some(id);
             if self.runs.pair().is_none() && self.chart_tab == ChartTab::Compare {
                 self.chart_tab = ChartTab::Run;

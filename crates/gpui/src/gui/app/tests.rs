@@ -1,7 +1,7 @@
 use gpui::{Action, Entity, TestAppContext, VisualTestContext, point};
 
-use super::{driver::PACE_TICK, *};
-use crate::gui::chart;
+use super::{batch_panel::BATCH_POLL, driver::PACE_TICK, field::Field, *};
+use crate::gui::{batch::BatchRun, chart};
 
 /// Large enough that runs take many epochs, small enough to finish quickly in debug builds.
 const TEST_SIZE: u16 = 32;
@@ -581,7 +581,7 @@ fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
     assert_eq!(saved.theme, "light");
     assert!(saved.window_width.is_some());
     let expected = app.read_with(cx, |app, _| app.config);
-    assert_eq!(saved.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE), expected);
+    assert_eq!(saved.run.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE), expected);
 
     let restored = cx.update(|_, cx| cx.new(|cx| NQueensApp::from_saved(cx, &saved)));
     restored.read_with(cx, |app, _| {
@@ -601,6 +601,106 @@ fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
     let closed = Store::new(path).load();
     let _ = std::fs::remove_dir_all(&directory);
     assert!(!closed.log_scale);
+}
+
+/// A window whose app keeps its settings and history in `path`, starting from the
+/// min-conflicts preset.
+fn open_with_store<'a>(
+    cx: &'a mut TestAppContext,
+    path: &std::path::Path,
+) -> (Entity<NQueensApp>, &'a mut VisualTestContext) {
+    let path = path.to_owned();
+    cx.add_window_view(move |window, cx| {
+        let saved = Saved {
+            run: SavedConfig::from(&Preset::MinConflicts.config(5)),
+            ..Saved::default()
+        };
+        NQueensApp::new_in_window(window, cx, Some(Store::new(path)), &saved)
+    })
+}
+
+#[gpui::test]
+fn finished_runs_are_saved_and_load_in_the_next_window(cx: &mut TestAppContext) {
+    let directory =
+        std::env::temp_dir().join(format!("n_queens_app_history_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let path = directory.join("settings.json");
+
+    let (app, window_cx) = open_with_store(cx, &path);
+    app.update(window_cx, NQueensApp::run);
+    window_cx.run_until_parked();
+    let (config, positions) = app.read_with(window_cx, |app, _| {
+        assert_eq!(app.runs.len(), 1);
+        (app.config, app.positions().to_vec())
+    });
+
+    let (reopened, window_cx) = open_with_store(cx, &path);
+    reopened.read_with(window_cx, |app, _| {
+        let entry = app.runs.entries().next().expect("the saved run loads");
+        assert_eq!(entry.config, config);
+        assert_eq!(entry.progress.board.get_positions(), positions);
+    });
+
+    reopened.update(window_cx, NQueensApp::clear_history);
+    let (cleared, window_cx) = open_with_store(cx, &path);
+    let runs = cleared.read_with(window_cx, |app, _| app.runs.len());
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(runs, 0, "clearing the history clears the file");
+}
+
+/// Lets a batch's driver poll until the batch ends.
+fn finish_batch(app: &Entity<NQueensApp>, cx: &mut TestAppContext) {
+    for _ in 0..1_000 {
+        if !app.read_with(cx, |app, _| app.batch.is_running()) {
+            return;
+        }
+        cx.executor().advance_clock(BATCH_POLL);
+        cx.run_until_parked();
+    }
+    panic!("the batch did not finish");
+}
+
+#[gpui::test]
+fn a_batch_runs_consecutive_seeds_and_a_run_can_be_loaded(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::MinConflicts, 12);
+    app.update(cx, |app, cx| {
+        app.config.seed = 100;
+        app.batch.count = 5;
+        app.start_batch(cx);
+    });
+    assert!(app.read_with(cx, |app, _| app.batch.is_running()));
+    finish_batch(&app, cx);
+
+    app.read_with(cx, |app, _| {
+        let seeds: Vec<u64> = app.batch.results.iter().map(|run| run.seed).collect();
+        assert_eq!(seeds, [100, 101, 102, 103, 104]);
+        assert!(app.batch.results.iter().all(BatchRun::solved));
+        assert!(app.is_idle(), "a batch leaves the board alone");
+    });
+
+    app.update(cx, |app, cx| {
+        app.config.size = 20;
+        app.load_batch_run(103, cx);
+    });
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config.seed, 103);
+        assert_eq!(app.config.size, 12, "the batch's settings come back");
+    });
+}
+
+#[gpui::test]
+fn a_cancelled_batch_ends_and_keeps_what_it_finished(cx: &mut TestAppContext) {
+    let app = new_app(cx, Solver::Ga, TEST_SIZE);
+    app.update(cx, |app, cx| {
+        app.batch.count = 5;
+        app.start_batch(cx);
+        app.cancel_batch(cx);
+    });
+    finish_batch(&app, cx);
+    app.read_with(cx, |app, _| {
+        assert!(app.batch.results.len() < 5);
+        assert!(app.batch.can_clear());
+    });
 }
 
 #[gpui::test]

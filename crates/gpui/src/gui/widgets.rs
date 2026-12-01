@@ -144,7 +144,7 @@ pub fn stat(
     color: Option<Rgba>,
 ) -> Div {
     div()
-        .w(px(112.0))
+        .w(px(108.0))
         .flex()
         .flex_col()
         .items_center()

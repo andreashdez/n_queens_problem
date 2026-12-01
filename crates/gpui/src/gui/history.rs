@@ -1,13 +1,16 @@
-//! The session's finished runs, kept so they can be shown again, rerun, or compared.
+//! The finished runs, kept so they can be shown again, rerun, or compared, and
+//! saved between launches.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, ops::RangeInclusive, time::Duration};
 
 use n_queens_problem::{
     Solver,
+    ga::{StopReason, chromosome::Chromosome},
     run::{Progress, RunConfig, Sample},
 };
+use serde::{Deserialize, Serialize};
 
-use super::chart;
+use super::{chart, store::SavedConfig};
 
 /// How many finished runs the history keeps; older ones are dropped.
 pub const CAPACITY: usize = 10;
@@ -133,6 +136,130 @@ impl RunHistory {
             return None;
         };
         Some([self.get(a)?, self.get(b)?])
+    }
+
+    /// The history as saved between launches, newest first.
+    pub fn to_saved(&self) -> SavedHistory {
+        SavedHistory {
+            runs: self.entries.iter().map(SavedRun::from).collect(),
+        }
+    }
+
+    /// The history from a saved file, with board sizes clamped to `sizes`. A run
+    /// whose board does not match its settings is skipped.
+    pub fn from_saved(saved: SavedHistory, sizes: RangeInclusive<u16>) -> Self {
+        let entries: VecDeque<Entry> = saved
+            .runs
+            .into_iter()
+            .filter_map(|run| run.into_entry(sizes.clone()))
+            .take(CAPACITY)
+            .collect();
+        let next_id = entries.iter().map(|entry| entry.id).max().unwrap_or(0);
+        Self {
+            entries,
+            next_id,
+            picked: [None; 2],
+        }
+    }
+}
+
+/// The run history as saved between launches.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedHistory {
+    /// Newest first.
+    pub runs: Vec<SavedRun>,
+}
+
+/// A finished run as saved: its settings, its final progress, and its thinned history.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SavedRun {
+    id: u32,
+    config: SavedConfig,
+    iteration: u32,
+    iteration_limit: u32,
+    restarts: u32,
+    /// As the command line names it, such as `solved`.
+    stop_reason: Option<String>,
+    elapsed_seconds: f64,
+    /// The best board's queen rows, by column.
+    positions: Vec<u16>,
+    /// Compact rows of iteration, best conflicts, average conflicts, diversity, and
+    /// whether the search restarted.
+    samples: Vec<(u32, u32, f32, Option<f32>, bool)>,
+}
+
+impl From<&Entry> for SavedRun {
+    fn from(entry: &Entry) -> Self {
+        let progress = &entry.progress;
+        Self {
+            id: entry.id,
+            config: SavedConfig::from(&entry.config),
+            iteration: progress.iteration,
+            iteration_limit: progress.iteration_limit,
+            restarts: progress.restarts,
+            stop_reason: progress.stop_reason.map(|reason| reason.to_string()),
+            elapsed_seconds: progress.elapsed.as_secs_f64(),
+            positions: progress.board.get_positions().to_vec(),
+            samples: entry
+                .samples
+                .iter()
+                .map(|sample| {
+                    (
+                        sample.iteration,
+                        sample.best_conflicts,
+                        sample.average_conflicts,
+                        sample.diversity,
+                        sample.restarted,
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+impl SavedRun {
+    fn into_entry(self, sizes: RangeInclusive<u16>) -> Option<Entry> {
+        let config = self.config.config(sizes);
+        if self.positions.len() != usize::from(config.size) {
+            return None;
+        }
+        let board = Chromosome::try_new(self.positions).ok()?;
+        let stop_reason = match self.stop_reason.as_deref() {
+            Some("solved") => Some(StopReason::Solved),
+            Some("epoch_limit") => Some(StopReason::EpochLimit),
+            Some("cancelled") => Some(StopReason::Cancelled),
+            Some("unsolvable") => Some(StopReason::Unsolvable),
+            _ => None,
+        };
+        let progress = Progress {
+            solver: config.solver,
+            iteration: self.iteration,
+            iteration_limit: self.iteration_limit,
+            restarts: self.restarts,
+            board,
+            stop_reason,
+            elapsed: Duration::try_from_secs_f64(self.elapsed_seconds).unwrap_or_default(),
+        };
+        let samples = self
+            .samples
+            .into_iter()
+            .map(
+                |(iteration, best_conflicts, average_conflicts, diversity, restarted)| Sample {
+                    iteration,
+                    best_conflicts,
+                    average_conflicts,
+                    diversity,
+                    restarted,
+                },
+            )
+            .collect();
+        Some(Entry {
+            id: self.id,
+            config,
+            progress,
+            samples,
+        })
     }
 }
 
@@ -270,5 +397,39 @@ mod tests {
         assert!(notes[1].0.starts_with("Board sizes differ") && notes[1].1);
         assert!(notes[2].0.contains("different amounts of work") && notes[2].1);
         assert_eq!(iteration_name(pair), "Epoch / pass");
+    }
+
+    #[test]
+    fn the_saved_history_restores_every_run() {
+        let mut history = RunHistory::default();
+        let ids: Vec<u32> = (1..=3).map(|seed| record(&mut history, seed)).collect();
+        let text = serde_json::to_string(&history.to_saved()).unwrap();
+        let mut restored = RunHistory::from_saved(serde_json::from_str(&text).unwrap(), 4..=100);
+        assert_eq!(restored.len(), 3);
+        for (before, after) in history.entries().zip(restored.entries()) {
+            assert_eq!(after.id, before.id);
+            assert_eq!(after.config, before.config);
+            assert_eq!(
+                after.progress.board.get_positions(),
+                before.progress.board.get_positions()
+            );
+            assert_eq!(after.progress.stop_reason, before.progress.stop_reason);
+            assert_eq!(after.progress.iteration, before.progress.iteration);
+            assert_eq!(after.samples, before.samples);
+        }
+        assert_eq!(
+            record(&mut restored, 9),
+            ids[2] + 1,
+            "new runs continue the ids"
+        );
+    }
+
+    #[test]
+    fn a_saved_run_with_a_broken_board_is_skipped() {
+        let mut history = RunHistory::default();
+        record(&mut history, 1);
+        let mut saved = history.to_saved();
+        saved.runs[0].positions[0] = saved.runs[0].positions[1];
+        assert!(RunHistory::from_saved(saved, 4..=100).is_empty());
     }
 }

@@ -1,0 +1,285 @@
+//! Batch runs: the current settings over consecutive seeds, each run to its end on
+//! a worker thread, summarised the way the command line's parameter sweep does.
+
+use std::{
+    num::NonZeroUsize,
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use n_queens_problem::{
+    ga::StopReason,
+    run::{Run, RunConfig, RunError},
+};
+
+/// The batch sizes to pick from.
+pub const RUN_COUNTS: [usize; 5] = [5, 10, 20, 50, 100];
+/// Solver time between checks for cancellation.
+const SLICE: Duration = Duration::from_millis(20);
+
+/// How one run of a batch ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchRun {
+    pub seed: u64,
+    pub stop_reason: StopReason,
+    /// The epoch or pass the run ended at.
+    pub iteration: u32,
+    pub best_conflicts: u32,
+    pub elapsed: Duration,
+}
+
+impl BatchRun {
+    pub const fn solved(&self) -> bool {
+        matches!(self.stop_reason, StopReason::Solved)
+    }
+}
+
+/// The seed of the run at `index` in a batch starting at `first`.
+pub const fn seed_at(first: u64, index: usize) -> u64 {
+    first.wrapping_add(index as u64)
+}
+
+/// How many runs of a batch of `count` go at once: one per core.
+pub fn workers(count: usize) -> usize {
+    thread::available_parallelism()
+        .map_or(1, NonZeroUsize::get)
+        .min(count)
+}
+
+/// The work of one batch, shared by its worker threads and the app that shows it.
+pub struct Shared {
+    config: RunConfig,
+    count: usize,
+    next: AtomicUsize,
+    cancelled: AtomicBool,
+    finished_workers: AtomicUsize,
+    finished: Mutex<Vec<BatchRun>>,
+    failure: Mutex<Option<RunError>>,
+}
+
+impl Shared {
+    /// A batch of `count` runs of `config`, from its seed on.
+    pub const fn new(config: RunConfig, count: usize) -> Self {
+        Self {
+            config,
+            count,
+            next: AtomicUsize::new(0),
+            cancelled: AtomicBool::new(false),
+            finished_workers: AtomicUsize::new(0),
+            finished: Mutex::new(Vec::new()),
+            failure: Mutex::new(None),
+        }
+    }
+
+    /// Runs the batch's runs one after another until none are left or it is
+    /// cancelled. Several threads can work on the same batch.
+    pub fn work(&self) {
+        loop {
+            let index = self.next.fetch_add(1, Ordering::Relaxed);
+            if index >= self.count || self.is_cancelled() {
+                break;
+            }
+            let config = RunConfig {
+                seed: seed_at(self.config.seed, index),
+                ..self.config
+            };
+            match self.run_to_end(config) {
+                Ok(Some(run)) => lock(&self.finished).push(run),
+                Ok(None) => break,
+                Err(error) => {
+                    *lock(&self.failure) = Some(error);
+                    self.cancel();
+                    break;
+                }
+            }
+        }
+        self.finished_workers.fetch_add(1, Ordering::Release);
+    }
+
+    /// Runs `config` to its end, or returns `None` once the batch is cancelled.
+    fn run_to_end(&self, config: RunConfig) -> Result<Option<BatchRun>, RunError> {
+        let mut run = Run::start(config)?;
+        while run.step_for(SLICE) {
+            if self.is_cancelled() {
+                return Ok(None);
+            }
+        }
+        let progress = run.progress();
+        Ok(progress.stop_reason.map(|stop_reason| BatchRun {
+            seed: config.seed,
+            stop_reason,
+            iteration: progress.iteration,
+            best_conflicts: progress.board.get_conflicts_sum(),
+            elapsed: progress.elapsed,
+        }))
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Whether `workers` threads have all stopped working.
+    pub fn is_done(&self, workers: usize) -> bool {
+        self.finished_workers.load(Ordering::Acquire) >= workers
+    }
+
+    /// The runs finished since the last call.
+    pub fn take_finished(&self) -> Vec<BatchRun> {
+        std::mem::take(&mut *lock(&self.finished))
+    }
+
+    /// The error that stopped the batch, if a run could not start.
+    pub fn take_failure(&self) -> Option<RunError> {
+        lock(&self.failure).take()
+    }
+}
+
+/// The lock's value; a worker that panicked while holding it left it consistent,
+/// since each critical section is a single push or swap.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A batch's results, as the command-line sweep summarises them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Summary {
+    pub runs: usize,
+    pub solved: usize,
+    /// Over all runs.
+    pub median_elapsed: Option<Duration>,
+    /// Over the solved runs.
+    pub median_solved_iteration: Option<f64>,
+    /// Over all runs; zero for solved ones.
+    pub median_best_conflicts: Option<f64>,
+    pub fewest_best_conflicts: Option<u32>,
+}
+
+impl Summary {
+    pub fn of(runs: &[BatchRun]) -> Self {
+        Self {
+            runs: runs.len(),
+            solved: runs.iter().filter(|run| run.solved()).count(),
+            median_elapsed: median(runs.iter().map(|run| run.elapsed.as_secs_f64()))
+                .map(Duration::from_secs_f64),
+            median_solved_iteration: median(
+                runs.iter()
+                    .filter(|run| run.solved())
+                    .map(|run| f64::from(run.iteration)),
+            ),
+            median_best_conflicts: median(runs.iter().map(|run| f64::from(run.best_conflicts))),
+            fewest_best_conflicts: runs.iter().map(|run| run.best_conflicts).min(),
+        }
+    }
+}
+
+/// The middle value, or the mean of the two middle values; `None` for no values.
+fn median(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let mut values: Vec<f64> = values.collect();
+    values.sort_by(f64::total_cmp);
+    let middle = values.len() / 2;
+    match values.len() {
+        0 => None,
+        length if length % 2 == 1 => Some(values[middle]),
+        _ => Some(f64::midpoint(values[middle - 1], values[middle])),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use n_queens_problem::Solver;
+
+    use super::*;
+
+    fn run(seed: u64, stop_reason: StopReason, iteration: u32, best_conflicts: u32) -> BatchRun {
+        BatchRun {
+            seed,
+            stop_reason,
+            iteration,
+            best_conflicts,
+            elapsed: Duration::from_millis(u64::from(iteration)),
+        }
+    }
+
+    #[test]
+    fn median_takes_the_middle_or_the_mean_of_the_two_middles() {
+        assert_eq!(median([].into_iter()), None);
+        assert_eq!(median([3.0, 1.0, 2.0].into_iter()), Some(2.0));
+        assert_eq!(median([4.0, 1.0, 3.0, 2.0].into_iter()), Some(2.5));
+    }
+
+    #[test]
+    fn the_summary_counts_solved_runs_and_takes_medians_like_the_sweep() {
+        let runs = [
+            run(1, StopReason::Solved, 10, 0),
+            run(2, StopReason::Solved, 30, 0),
+            run(3, StopReason::EpochLimit, 100, 4),
+        ];
+        let summary = Summary::of(&runs);
+        assert_eq!(summary.runs, 3);
+        assert_eq!(summary.solved, 2);
+        assert_eq!(summary.median_elapsed, Some(Duration::from_millis(30)));
+        assert_eq!(summary.median_solved_iteration, Some(20.0));
+        assert_eq!(summary.median_best_conflicts, Some(0.0));
+        assert_eq!(summary.fewest_best_conflicts, Some(0));
+
+        let empty = Summary::of(&[]);
+        assert_eq!(empty.solved, 0);
+        assert_eq!(empty.median_elapsed, None);
+    }
+
+    #[test]
+    fn a_batch_runs_consecutive_seeds_each_as_a_single_run_would() {
+        let config = RunConfig::new(Solver::MinConflicts, 16, 40);
+        let shared = Shared::new(config, 4);
+        shared.work();
+        assert!(shared.is_done(1));
+        let mut runs = shared.take_finished();
+        runs.sort_by_key(|run| run.seed);
+        assert_eq!(
+            runs.iter().map(|run| run.seed).collect::<Vec<_>>(),
+            [40, 41, 42, 43]
+        );
+
+        let single = Shared::new(RunConfig { seed: 42, ..config }, 1);
+        single.work();
+        let alone = single.take_finished()[0];
+        let in_batch = runs[2];
+        assert_eq!(
+            (alone.stop_reason, alone.iteration, alone.best_conflicts),
+            (
+                in_batch.stop_reason,
+                in_batch.iteration,
+                in_batch.best_conflicts
+            ),
+            "the same seed, the same run"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_batch_starts_no_more_runs() {
+        let shared = Shared::new(RunConfig::new(Solver::MinConflicts, 16, 1), 10);
+        shared.cancel();
+        shared.work();
+        assert_eq!(shared.take_finished(), Vec::new());
+        assert!(shared.is_done(1));
+    }
+
+    #[test]
+    fn a_run_that_cannot_start_stops_the_batch_with_its_error() {
+        let mut config = RunConfig::new(Solver::Ga, 16, 1);
+        config.ga.population = 0;
+        let shared = Shared::new(config, 3);
+        shared.work();
+        assert!(shared.take_failure().is_some());
+        assert!(shared.is_cancelled());
+        assert_eq!(shared.take_finished(), Vec::new());
+    }
+}
