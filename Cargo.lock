@@ -3563,6 +3563,8 @@ dependencies = [
  "gpui",
  "log",
  "n_queens_problem",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rand 0.10.4",
  "serde",
  "serde_json",

@@ -191,6 +191,7 @@ impl NQueensApp {
     ) -> Self {
         let app = Self::from_saved(cx, saved);
         app.focus_handle.focus(window);
+        keys::check_theme(app.theme_choice);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
         let subscriptions = vec![

@@ -151,19 +151,64 @@ pub fn menus() -> Vec<Menu> {
             ],
         },
         Menu {
-            name: "View".into(),
+            name: VIEW_MENU.into(),
             items: vec![
                 MenuItem::action("Next Attacked Queen", NextAttackedQueen),
                 MenuItem::action("Previous Attacked Queen", PreviousAttackedQueen),
                 MenuItem::action("Show Whole Board", ShowWholeBoard),
                 MenuItem::separator(),
-                MenuItem::action("System Theme", ThemeSystem),
-                MenuItem::action("Dark Theme", ThemeDark),
-                MenuItem::action("Light Theme", ThemeLight),
+                MenuItem::action(theme_item(ThemeChoice::System), ThemeSystem),
+                MenuItem::action(theme_item(ThemeChoice::Dark), ThemeDark),
+                MenuItem::action(theme_item(ThemeChoice::Light), ThemeLight),
             ],
         },
     ]
 }
+
+const VIEW_MENU: &str = "View";
+
+/// A theme's item in the View menu.
+const fn theme_item(choice: ThemeChoice) -> &'static str {
+    match choice {
+        ThemeChoice::System => "System Theme",
+        ThemeChoice::Dark => "Dark Theme",
+        ThemeChoice::Light => "Light Theme",
+    }
+}
+
+/// Puts a checkmark beside `choice` in the View menu and clears the other themes'.
+/// gpui's menus have no checked state, so this sets it on the native menu items,
+/// which gpui builds once and leaves alone. Off the main thread, as in tests, there
+/// is no menu to mark.
+#[cfg(target_os = "macos")]
+pub(super) fn check_theme(choice: ThemeChoice) {
+    use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn};
+    use objc2_foundation::{MainThreadMarker, NSString};
+
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(view) = NSApplication::sharedApplication(main_thread)
+        .mainMenu()
+        .and_then(|menu| menu.itemWithTitle(&NSString::from_str(VIEW_MENU)))
+        .and_then(|item| item.submenu())
+    else {
+        return;
+    };
+    for theme in ThemeChoice::ALL {
+        if let Some(item) = view.itemWithTitle(&NSString::from_str(theme_item(theme))) {
+            item.setState(if theme == choice {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+        }
+    }
+}
+
+/// Other platforms show no menu bar.
+#[cfg(not(target_os = "macos"))]
+pub(super) const fn check_theme(_: ThemeChoice) {}
 
 impl NQueensApp {
     /// Handles the actions that apply now.

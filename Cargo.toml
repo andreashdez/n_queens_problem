@@ -22,3 +22,6 @@ clap = { version = "4.6", features = ["derive"] }
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
 criterion = "0.8"
 proptest = "1.11"
+# The View menu's checkmark beside the theme in use; gpui's menus have no checked state.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSMenu", "NSMenuItem", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }

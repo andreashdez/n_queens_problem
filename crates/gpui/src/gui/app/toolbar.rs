@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gpui::{ClipboardItem, Context, SharedString, div, prelude::*};
 
-use super::{NQueensApp, driver::Phase};
+use super::{NQueensApp, driver::Phase, keys};
 use crate::gui::{
     export,
     theme::{Theme, ThemeChoice},
@@ -90,6 +90,7 @@ impl NQueensApp {
 
     pub(super) fn select_theme(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
         self.theme_choice = choice;
+        keys::check_theme(choice);
         self.persist(cx);
         cx.notify();
     }
