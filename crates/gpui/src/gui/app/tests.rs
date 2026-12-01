@@ -426,7 +426,7 @@ fn clicking_a_queen_inspects_it_and_escape_clears_it(cx: &mut TestAppContext) {
 fn chart_readout_shows_the_hovered_or_latest_sample(cx: &mut TestAppContext) {
     let app = new_app(cx, Solver::Ga, TEST_SIZE);
     let readout = app.read_with(cx, |app, _| app.chart_readout(None));
-    assert_eq!(readout, "Run a search to chart its progress.");
+    assert!(readout.starts_with("Run a search to chart its progress."));
 
     app.update(cx, NQueensApp::run);
     cx.run_until_parked();

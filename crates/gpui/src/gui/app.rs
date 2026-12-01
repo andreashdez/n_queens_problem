@@ -518,25 +518,57 @@ impl NQueensApp {
             })
     }
 
-    /// What the next run uses, since its settings live in the side panel, above the
-    /// run controls.
+    /// How the run on the board ended, if it has, in the outcome's color.
+    fn headline(&self, theme: &Theme) -> Option<(String, Rgba)> {
+        let progress = self.progress.as_deref()?;
+        let reason = progress.stop_reason?;
+        let (outcome, color) = outcome(reason, theme);
+        let iterations = match (self.config.solver, progress.iteration) {
+            (Solver::Ga, 1) => "1 epoch".to_owned(),
+            (Solver::Ga, count) => format!("{} epochs", group_digits(count)),
+            (Solver::MinConflicts, 1) => "1 pass".to_owned(),
+            (Solver::MinConflicts, count) => format!("{} passes", group_digits(count)),
+        };
+        let conflicts = progress.board.get_conflicts_sum();
+        let text = match reason {
+            StopReason::Solved => format!("{outcome} in {iterations}"),
+            StopReason::Unsolvable => outcome.to_owned(),
+            StopReason::EpochLimit | StopReason::Cancelled => format!(
+                "{outcome} after {iterations} · {} conflict{} left",
+                group_digits(conflicts),
+                if conflicts == 1 { "" } else { "s" }
+            ),
+        };
+        Some((text, color))
+    }
+
+    /// How the run on the board ended, if it has, and what the next run uses, since
+    /// its settings live in the side panel; above the run controls.
     fn render_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let config = &self.config;
+        let settings = format!(
+            "{} · {}×{} · seed {}",
+            solver_label(config.solver),
+            config.size,
+            config.size,
+            config.seed
+        );
         div()
             .flex()
             .flex_col()
             .items_center()
             .gap_2()
-            .child(label(
-                theme,
-                format!(
-                    "{} · {}×{} · seed {}",
-                    solver_label(config.solver),
-                    config.size,
-                    config.size,
-                    config.seed
-                ),
-            ))
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .text_sm()
+                    .when_some(self.headline(theme), |line, (text, color)| {
+                        line.child(div().text_color(color).child(text))
+                            .child(label(theme, "·"))
+                    })
+                    .child(label(theme, settings)),
+            )
             .child(self.render_run_row(theme, cx))
     }
 
@@ -684,8 +716,7 @@ impl Render for NQueensApp {
                     .child(self.render_controls(theme, cx))
                     .child(self.render_board(theme, cx))
                     .child(self.render_stats(theme))
-                    .child(self.render_toolbar(theme, cx))
-                    .child(self.render_hint_line(theme)),
+                    .child(self.render_toolbar(theme, cx)),
             )
             .child(
                 div()

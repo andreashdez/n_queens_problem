@@ -170,9 +170,10 @@ impl NQueensApp {
     }
 
     /// The readout above a run's charts: the hovered sample, or else the latest one.
+    /// Before a run, it says how to move around the charts instead.
     pub(super) fn chart_readout(&self, hovered: Option<Sample>) -> String {
         let Some(sample) = hovered.or_else(|| self.history.last().copied()) else {
-            return "Run a search to chart its progress.".to_owned();
+            return "Run a search to chart its progress. Scroll zooms, drag pans, and double-click shows the whole run.".to_owned();
         };
         let (iteration_label, average_label) = series_labels(self.config.solver);
         let mut parts = vec![
@@ -407,12 +408,6 @@ impl NQueensApp {
                 };
                 div().text_xs().text_color(rgb(color)).child(note)
             }))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(theme.muted_text))
-                    .child("Scroll zooms · drag pans · double-click resets"),
-            )
     }
 
     /// The Progress and Compare A/B tabs, and the log-scale switch.

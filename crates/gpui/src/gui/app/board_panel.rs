@@ -1,15 +1,18 @@
 //! The board on screen: hovering names a square, clicking a queen inspects it, Tab
 //! jumps between attacked queens, scrolling zooms around the pointer, dragging pans,
 //! and double-clicking shows the whole board again.
+//!
+//! The one line under the board briefly shows a notice, else explains the inspected
+//! queen or the square under the pointer, else lists the main shortcuts.
 
 use std::rc::Rc;
 
 use gpui::{
     Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollWheelEvent, canvas, div, point, prelude::*, px, rgb, size,
+    ScrollWheelEvent, SharedString, canvas, div, point, prelude::*, px, rgb, size,
 };
 
-use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL};
+use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL, keys::SHORTCUT_HINT};
 use crate::gui::{
     board::{self, BoardView, Viewport},
     theme::Theme,
@@ -206,7 +209,20 @@ impl NQueensApp {
         let hovered = self
             .hovered_square
             .filter(|(column, row)| *column < size && *row < size);
-        let inspection = board::inspection(self.positions(), self.selected_queen, hovered);
+        let (line, line_color) = match &self.notice {
+            Some((text, error)) => (
+                text.clone(),
+                if *error { theme.error } else { theme.solved },
+            ),
+            None => {
+                let inspection = board::inspection(self.positions(), self.selected_queen, hovered);
+                if inspection.is_empty() {
+                    (SharedString::new_static(SHORTCUT_HINT), theme.muted_text)
+                } else {
+                    (inspection.into(), theme.muted_text)
+                }
+            }
+        };
         let board = BoardView {
             viewport: self.viewport(),
             progress: self.progress.clone(),
@@ -284,8 +300,8 @@ impl NQueensApp {
                     .h(px(18.0))
                     .flex_shrink_0()
                     .text_sm()
-                    .text_color(rgb(theme.muted_text))
-                    .child(inspection),
+                    .text_color(rgb(line_color))
+                    .child(line),
             )
     }
 }

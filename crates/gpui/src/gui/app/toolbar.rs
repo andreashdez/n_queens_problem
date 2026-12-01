@@ -1,16 +1,16 @@
-//! The row under the stats: export the run as CSV, copy its CLI command, and pick a
-//! theme. The line under it lists the shortcuts, or briefly reports an export, a copy,
-//! or a typed value a field does not take.
+//! The row under the stats: export the run as CSV and copy its CLI command. Notices
+//! about an export, a copy, or a typed value a field does not take show briefly
+//! under the board. The theme is picked in the View menu.
 
 use std::time::Duration;
 
-use gpui::{ClipboardItem, Context, SharedString, div, prelude::*, px, rgb};
+use gpui::{ClipboardItem, Context, SharedString, div, prelude::*};
 
-use super::{NQueensApp, driver::Phase, keys::SHORTCUT_HINT};
+use super::{NQueensApp, driver::Phase};
 use crate::gui::{
     export,
     theme::{Theme, ThemeChoice},
-    widgets::{accent_button, button, label, tip},
+    widgets::{button, tip},
 };
 
 /// How long a notice stays up.
@@ -109,16 +109,6 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// The shortcut hint, or the latest notice while it shows.
-    pub(super) fn render_hint_line(&self, theme: &Theme) -> impl IntoElement {
-        let (text, color) = match &self.notice {
-            Some((text, true)) => (text.clone(), theme.error),
-            Some((text, false)) => (text.clone(), theme.solved),
-            None => (SharedString::new_static(SHORTCUT_HINT), theme.muted_text),
-        };
-        div().text_xs().text_color(rgb(color)).child(text)
-    }
-
     pub(super) fn render_toolbar(
         &self,
         theme: &'static Theme,
@@ -132,24 +122,6 @@ impl NQueensApp {
         } else {
             "Run a search to export it"
         };
-        let themes = ThemeChoice::ALL.map(|choice| {
-            let tip_text = match choice {
-                ThemeChoice::System => "Follow the system's light or dark appearance",
-                ThemeChoice::Dark => "Always dark",
-                ThemeChoice::Light => "Always light",
-            };
-            accent_button(
-                theme,
-                ("theme", choice as usize),
-                choice.label(),
-                choice == self.theme_choice,
-            )
-            .px_2()
-            .py_0()
-            .text_sm()
-            .tooltip(tip(theme, tip_text))
-            .on_click(cx.listener(move |this, _, _, cx| this.select_theme(choice, cx)))
-        });
 
         div()
             .w_full()
@@ -174,8 +146,5 @@ impl NQueensApp {
                     ))
                     .on_click(cx.listener(|this, _, _, cx| this.copy_cli_command(cx))),
             )
-            .child(div().w(px(16.0)))
-            .child(label(theme, "Theme"))
-            .children(themes)
     }
 }

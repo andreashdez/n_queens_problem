@@ -143,14 +143,6 @@ pub enum ThemeChoice {
 impl ThemeChoice {
     pub const ALL: [Self; 3] = [Self::System, Self::Dark, Self::Light];
 
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::System => "System",
-            Self::Dark => "Dark",
-            Self::Light => "Light",
-        }
-    }
-
     /// The name saved in the settings file.
     pub const fn name(self) -> &'static str {
         match self {

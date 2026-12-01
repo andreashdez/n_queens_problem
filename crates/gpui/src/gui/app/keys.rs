@@ -97,7 +97,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-pub(super) const SHORTCUT_HINT: &str = "Space run/pause · → step · Esc stop · Tab next attacked queen · every shortcut is in the menus";
+/// What the line under the board says while it has nothing else to explain.
+pub(super) const SHORTCUT_HINT: &str =
+    "Space runs or pauses · → steps · Esc stops · every shortcut is in the menus";
 
 /// The menu bar: every action, with its shortcut.
 pub fn menus() -> Vec<Menu> {
