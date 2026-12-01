@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui::{
     Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollWheelEvent, SharedString, canvas, div, point, prelude::*, px, rgb, size,
+    ScrollWheelEvent, SharedString, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
 
 use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL, keys::SHORTCUT_HINT};
@@ -26,6 +26,11 @@ const BORDER: f32 = 2.0;
 const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
 /// How far the pointer may move with the button down and still click a square.
 const DRAG_THRESHOLD: f32 = 4.0;
+/// The opacity of the panel color behind the prompt on an empty board.
+const PLACEHOLDER_ALPHA: u32 = 0xe6;
+/// What the line under a board finer than the screen says while nothing is pointed at.
+const HEATMAP_HINT: &str =
+    "Red cells hold attacked queens · scroll to zoom in until each queen shows";
 
 /// Where a press on the board started: dragging pans from there, and a press that
 /// stays put is a click.
@@ -215,14 +220,39 @@ impl NQueensApp {
                 if *error { theme.error } else { theme.solved },
             ),
             None => {
+                let heatmap = self
+                    .square_side()
+                    .is_some_and(|side| side < board::MIN_MARKER_SQUARE);
                 let inspection = board::inspection(self.positions(), self.selected_queen, hovered);
                 if inspection.is_empty() {
                     (SharedString::new_static(SHORTCUT_HINT), theme.muted_text)
+                } else if heatmap && self.selected_queen.is_none() && hovered.is_none() {
+                    (SharedString::new_static(HEATMAP_HINT), theme.muted_text)
                 } else {
                     (inspection.into(), theme.muted_text)
                 }
             }
         };
+        let placeholder =
+            (self.progress.is_none() && self.is_idle() && self.error.is_none()).then(|| {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .bg(rgba((theme.panel << 8) | PLACEHOLDER_ALPHA))
+                            .text_color(rgb(theme.text))
+                            .child("Press Space or ▶ Run to place the queens"),
+                    )
+            });
         let board = BoardView {
             viewport: self.viewport(),
             progress: self.progress.clone(),
@@ -245,6 +275,7 @@ impl NQueensApp {
             .child(
                 div()
                     .id("board")
+                    .relative()
                     .flex_1()
                     .w_full()
                     .min_h(px(MIN_FRAMED_PIXELS))
@@ -293,7 +324,8 @@ impl NQueensApp {
                             },
                         )
                         .size_full(),
-                    ),
+                    )
+                    .children(placeholder),
             )
             .child(
                 div()

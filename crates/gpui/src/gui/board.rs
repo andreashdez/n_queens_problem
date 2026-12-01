@@ -4,8 +4,10 @@
 //! One canvas instead of one element per square keeps large boards cheap, and the
 //! dark squares go out as one path: each painted quad costs gpui's scene a sorted
 //! insertion, so a 100×100 board's 5,000 dark squares as quads took about 3 ms a frame.
-//! Boards too fine for a visible checker pattern, up to 5,000×5,000, skip the dark
-//! squares and paint their queens as square markers, one path per color. A
+//! Boards too fine for a visible checker pattern skip the dark squares and paint their
+//! queens as square markers, one path per color. Boards finer than the screen, up to
+//! 5,000×5,000, where markers of every queen would only make noise, paint safe
+//! queens as single pixels under a heatmap of where the attacked queens are. A
 //! [`Viewport`] zooms in on part of the board, and only the squares in view are painted.
 
 use std::{fmt::Write as _, ops::Range, rc::Rc};
@@ -32,6 +34,13 @@ const DOT_SCALE: f32 = 0.6;
 const MIN_CHECKER_SQUARE: f32 = 3.0;
 /// A queen marker's smallest side in pixels, however fine the board.
 const MIN_MARKER: f32 = 2.0;
+/// Below this many pixels per square, attacked queens show as a heatmap.
+pub const MIN_MARKER_SQUARE: f32 = 1.0;
+/// The side of a heatmap cell, in pixels.
+const HEAT_CELL: f32 = 8.0;
+/// The heatmap's shades of the attacked-queen color, as alpha, from the cells with
+/// the fewest attacked queens to the fullest. Each shade is one path.
+const HEAT_ALPHAS: [u32; 4] = [0x66, 0x99, 0xcc, 0xff];
 /// The smallest box a hover, selection, or attacker ring outlines, in pixels.
 const MIN_RING: f32 = 8.0;
 /// A conflict-count badge's diameter relative to its square.
@@ -232,8 +241,10 @@ impl BoardView {
             self.paint_glyphs(&queens, px(side * GLYPH_SCALE), window, cx);
         } else if side >= MIN_CHECKER_SQUARE {
             self.paint_dots(&queens, px(side * DOT_SCALE), window);
-        } else {
+        } else if side >= MIN_MARKER_SQUARE {
             self.paint_markers(bounds, &queens, window);
+        } else {
+            self.paint_heatmap(bounds, &queens, window);
         }
 
         if let Some((column, row)) = selected {
@@ -319,6 +330,74 @@ impl BoardView {
             }
         }
     }
+
+    /// Safe queens as single pixels, and over them, cells of [`HEAT_CELL`] pixels
+    /// shaded by how many attacked queens they hold relative to the fullest cell.
+    fn paint_heatmap(
+        &self,
+        bounds: Bounds<Pixels>,
+        queens: &[(usize, Bounds<Pixels>, u32)],
+        window: &mut Window,
+    ) {
+        let mut safe = queens
+            .iter()
+            .filter(|(_, _, conflicts)| *conflicts == 0)
+            .map(|(_, square, _)| at_least(*square, px(1.0)))
+            .peekable();
+        if safe.peek().is_some() {
+            window.paint_path(rects_path(bounds, safe), rgb(self.theme.queen));
+        }
+
+        let width: f32 = bounds.size.width.into();
+        let cells_across = floor_index((width / HEAT_CELL).ceil()).max(1);
+        let mut counts = vec![0_u32; cells_across * cells_across];
+        for (_, square, _) in queens.iter().filter(|(_, _, conflicts)| *conflicts > 0) {
+            let center = square.center() - bounds.origin;
+            let cell =
+                |offset: Pixels| floor_index(f32::from(offset) / HEAT_CELL).min(cells_across - 1);
+            counts[cell(center.y) * cells_across + cell(center.x)] += 1;
+        }
+        let Some(fullest) = counts.iter().copied().max().filter(|max| *max > 0) else {
+            return;
+        };
+        let cell_bounds = |index: usize| {
+            let (x, y) = (index % cells_across, index / cells_across);
+            Bounds::new(
+                point(
+                    bounds.left() + px(as_f32(x) * HEAT_CELL),
+                    bounds.top() + px(as_f32(y) * HEAT_CELL),
+                ),
+                size(px(HEAT_CELL), px(HEAT_CELL)),
+            )
+        };
+        for (shade, alpha) in HEAT_ALPHAS.into_iter().enumerate() {
+            let mut cells = counts
+                .iter()
+                .enumerate()
+                .filter(|(_, count)| heat_shade(**count, fullest) == Some(shade))
+                .map(|(index, _)| cell_bounds(index))
+                .peekable();
+            if cells.peek().is_some() {
+                let color = (self.theme.attacked_queen << 8) | alpha;
+                window.paint_path(rects_path(bounds, cells), rgba(color));
+            }
+        }
+    }
+}
+
+/// The index in [`HEAT_ALPHAS`] of a heatmap cell holding `count` attacked queens
+/// when the fullest cell holds `fullest`; `None` for an empty cell. A cell with any
+/// attacked queen gets at least the lightest shade.
+fn heat_shade(count: u32, fullest: u32) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    let shades = HEAT_ALPHAS.len();
+    let shade = usize::try_from(count)
+        .ok()?
+        .saturating_mul(shades)
+        .div_ceil(usize::try_from(fullest).ok()?.max(1));
+    Some(shade.clamp(1, shades) - 1)
 }
 
 /// Each attacked queen's conflict count in a disc at its square's top-right corner,
@@ -699,5 +778,17 @@ mod tests {
             text.ends_with("(7, 7) and 3 more as (column, row)."),
             "{text}"
         );
+    }
+
+    #[test]
+    fn heat_shades_scale_to_the_fullest_cell_and_never_hide_one_attacked_queen() {
+        assert_eq!(heat_shade(0, 9), None);
+        assert_eq!(
+            heat_shade(1, 1_000),
+            Some(0),
+            "one attacked queen still shows"
+        );
+        assert_eq!(heat_shade(500, 1_000), Some(1));
+        assert_eq!(heat_shade(1_000, 1_000), Some(HEAT_ALPHAS.len() - 1));
     }
 }
