@@ -93,6 +93,17 @@ Warnings and errors print to the terminal. Set `RUST_LOG=info` to also see each 
 
 On macOS, the Xcode Command Line Tools are enough. The `runtime_shaders` GPUI feature compiles the Metal shaders when the app starts, so you don't need the `metal` compiler from a full Xcode install. On Linux, GPUI needs the Wayland/X11, xkbcommon, and Vulkan development packages.
 
+### macOS app bundle
+
+`cargo run` starts the bare executable, so the menu bar and Dock show `n_queens_problem_gpui` and a generic icon. To get a proper app named N-Queens with its own icon, build the bundle:
+
+```bash
+scripts/bundle-macos.sh
+open target/release/bundle/N-Queens.app
+```
+
+The script builds the release binary, wraps it with an `Info.plist` and `assets/AppIcon.icns` in `target/release/bundle/N-Queens.app`, and signs the bundle ad hoc. Drag the app into `/Applications` to keep it. `swift scripts/make-icon.swift` redraws the icon if you change its design.
+
 ## Library
 
 ```rust
