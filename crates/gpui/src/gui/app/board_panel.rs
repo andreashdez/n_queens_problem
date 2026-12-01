@@ -11,6 +11,7 @@ use gpui::{
     Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ScrollWheelEvent, SharedString, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
+use n_queens_problem::ga::StopReason;
 
 use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL, keys::SHORTCUT_HINT};
 use crate::gui::{
@@ -21,8 +22,8 @@ use crate::gui::{
 /// The smallest side the board shrinks to in a short window; it grows to fill a
 /// larger one.
 const MIN_BOARD_PIXELS: f32 = 360.0;
-/// The frame drawn around the board.
-const BORDER: f32 = 2.0;
+/// The frame drawn around the board, wide enough to read as solved in its color.
+const BORDER: f32 = 3.0;
 const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
 /// How far the pointer may move with the button down and still click a square.
 const DRAG_THRESHOLD: f32 = 4.0;
@@ -261,6 +262,16 @@ impl NQueensApp {
             theme,
         };
         let board_bounds = Rc::clone(&self.board_bounds);
+        // A solved board's frame turns the solved color, so the outcome shows on the board.
+        let solved = self
+            .progress
+            .as_deref()
+            .is_some_and(|progress| progress.stop_reason == Some(StopReason::Solved));
+        let frame_color = if solved {
+            theme.solved
+        } else {
+            theme.board_border
+        };
 
         // The board fills the space the controls and stats leave, down to its
         // minimum, staying square inside whatever area it gets.
@@ -315,11 +326,7 @@ impl NQueensApp {
                                 (frame, squares)
                             },
                             move |_, (frame, squares), window, cx| {
-                                window.paint_quad(board::ring(
-                                    frame,
-                                    px(BORDER),
-                                    theme.board_border,
-                                ));
+                                window.paint_quad(board::ring(frame, px(BORDER), frame_color));
                                 board.paint(squares, window, cx);
                             },
                         )

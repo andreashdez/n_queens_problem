@@ -29,6 +29,10 @@ const MIN_BADGE_SQUARE: f32 = 28.0;
 const GLYPH_SCALE: f32 = 0.85;
 /// A queen dot's diameter relative to its square.
 const DOT_SCALE: f32 = 0.6;
+/// How far a queen glyph's halo reaches past it, relative to its font size.
+const HALO_SCALE: f32 = 0.05;
+/// The smallest queen dot, in pixels, that gets a rim.
+const MIN_RIMMED_DOT: f32 = 4.0;
 /// Below this many pixels per square, the board shows no checker pattern and queens
 /// are square markers instead of dots.
 const MIN_CHECKER_SQUARE: f32 = 3.0;
@@ -263,6 +267,8 @@ impl BoardView {
         }
     }
 
+    /// Each queen glyph over a halo of the light-square color, so dark and red queens
+    /// stay legible on dark squares.
     fn paint_glyphs(
         &self,
         queens: &[(usize, Bounds<Pixels>, u32)],
@@ -272,6 +278,8 @@ impl BoardView {
     ) {
         let safe = shape(QUEEN, font_size, self.theme.queen, window);
         let attacked = shape(QUEEN, font_size, self.theme.attacked_queen, window);
+        let halo = shape(QUEEN, font_size, self.theme.light_square, window);
+        let reach = (font_size * HALO_SCALE).max(px(1.0));
 
         for (_, square, conflicts) in queens {
             let glyph = if *conflicts > 0 { &attacked } else { &safe };
@@ -280,19 +288,38 @@ impl BoardView {
                 square.top(),
             );
             // The line height centers the glyph vertically in its square.
-            if let Err(error) = glyph.paint(origin, square.size.height, window, cx) {
+            let height = square.size.height;
+            let mut paint = || -> gpui::Result<()> {
+                for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                    halo.paint(
+                        point(origin.x + reach * x, origin.y + reach * y),
+                        height,
+                        window,
+                        cx,
+                    )?;
+                }
+                glyph.paint(origin, height, window, cx)
+            };
+            if let Err(error) = paint() {
                 log::warn!("could not paint queen: {error}");
             }
         }
     }
 
-    /// Every dot gets the same `diameter`, though rounding makes squares differ by a pixel.
+    /// Every dot gets the same `diameter`, though rounding makes squares differ by a
+    /// pixel. Dots large enough get a rim of the light-square color, for contrast on
+    /// dark squares.
     fn paint_dots(
         &self,
         queens: &[(usize, Bounds<Pixels>, u32)],
         diameter: Pixels,
         window: &mut Window,
     ) {
+        let rim = if diameter >= px(MIN_RIMMED_DOT) {
+            px(1.0)
+        } else {
+            px(0.0)
+        };
         for (_, square, conflicts) in queens {
             let color = if *conflicts > 0 {
                 self.theme.attacked_queen
@@ -306,7 +333,12 @@ impl BoardView {
                 ),
                 size(diameter, diameter),
             );
-            window.paint_quad(fill(dot, rgb(color)).corner_radii(diameter / 2.0));
+            window.paint_quad(
+                fill(dot, rgb(color))
+                    .corner_radii(diameter / 2.0)
+                    .border_widths(rim)
+                    .border_color(rgb(self.theme.light_square)),
+            );
         }
     }
 
