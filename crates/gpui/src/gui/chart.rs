@@ -18,6 +18,9 @@ pub const BUCKETS: usize = 320;
 /// The fewest iterations a zoomed chart shows.
 const MIN_SPAN: f64 = 8.0;
 const LINE_WIDTH: f32 = 2.0;
+/// The smallest gap between two labelled gridlines, as a share of the plot's height,
+/// so their labels do not overlap on the shortest plot.
+const MIN_LABEL_GAP: f32 = 0.12;
 const DOT_RADIUS: f32 = 4.0;
 const DOT_RING: f32 = 2.0;
 
@@ -123,7 +126,9 @@ impl Scale {
     /// The share axis for diversity, from 0 to 100 %.
     pub const SHARE: Self = Self::Linear { max: 1.0 };
 
-    pub const fn max(self) -> f32 {
+    /// The axis's top; the gridlines label it on screen.
+    #[cfg(test)]
+    const fn max(self) -> f32 {
         match self {
             Self::Linear { max } | Self::Log { max } => max,
         }
@@ -134,6 +139,33 @@ impl Scale {
         match self {
             Self::Linear { max } => value / max,
             Self::Log { max } => value.max(0.0).ln_1p() / max.ln_1p(),
+        }
+    }
+
+    /// Hairlines across the chart, as fractions up it, each with the value to label it
+    /// with, if any. A linear axis labels its bottom and top and halves the height
+    /// between them; a log axis also marks each power of ten below its top, labelled
+    /// where the label has room.
+    pub fn gridlines(self) -> Vec<(f32, Option<f32>)> {
+        match self {
+            Self::Linear { max } => vec![(0.0, Some(0.0)), (0.5, None), (1.0, Some(max))],
+            Self::Log { max } => {
+                let mut lines = vec![(0.0, Some(0.0))];
+                let mut labelled = 0.0;
+                let mut power = 1.0;
+                while power < max {
+                    let fraction = self.fraction(power);
+                    let fits =
+                        fraction - labelled >= MIN_LABEL_GAP && 1.0 - fraction >= MIN_LABEL_GAP;
+                    if fits {
+                        labelled = fraction;
+                    }
+                    lines.push((fraction, fits.then_some(power)));
+                    power *= 10.0;
+                }
+                lines.push((1.0, Some(max)));
+                lines
+            }
         }
     }
 }
@@ -457,7 +489,7 @@ pub fn sample_near(samples: &[Sample], iteration: f64) -> Option<Sample> {
 
 pub fn paint(bounds: Bounds<Pixels>, plot: &Plot, window: &mut Window) {
     let theme = plot.theme;
-    paint_grid(bounds, theme, window);
+    paint_grid(bounds, plot.scale, theme, window);
     let x = |iteration| plot.span.fraction(iteration);
     let y = |value| plot.scale.fraction(value);
     // Lines extend one sample past each edge, so clip them to the plot.
@@ -489,9 +521,9 @@ pub fn paint(bounds: Bounds<Pixels>, plot: &Plot, window: &mut Window) {
     }
 }
 
-/// Hairlines at the bottom, middle, and top of the plot.
-fn paint_grid(bounds: Bounds<Pixels>, theme: &Theme, window: &mut Window) {
-    for fraction in [0.0, 0.5, 1.0] {
+/// Hairlines at the scale's gridlines.
+fn paint_grid(bounds: Bounds<Pixels>, scale: Scale, theme: &Theme, window: &mut Window) {
+    for (fraction, _) in scale.gridlines() {
         let y = to_pixel(bounds, (0.0, fraction)).y;
         let top = (y - px(0.5)).min(bounds.bottom() - px(1.0));
         window.paint_quad(fill(
@@ -729,6 +761,27 @@ mod tests {
         assert!(log.fraction(0.0).abs() < f32::EPSILON);
         assert!((log.fraction(log.max()) - 1.0).abs() < 1e-6);
         assert!(log.fraction(3.0) > 4.0 * linear.fraction(3.0));
+    }
+
+    #[test]
+    fn log_axis_labels_powers_of_ten_that_have_room() {
+        let labels = |max: f32| -> Vec<f32> {
+            Scale::conflicts(max, true)
+                .gridlines()
+                .into_iter()
+                .filter_map(|(_, label)| label)
+                .collect()
+        };
+        assert_eq!(labels(80.0), [0.0, 1.0, 10.0, 80.0]);
+        // 1 sits too close to 0 on an axis up to 1,000 to fit a label.
+        assert_eq!(labels(1_000.0), [0.0, 10.0, 100.0, 1_000.0]);
+        // 10 would sit just under the top of 12, so only its hairline shows.
+        assert_eq!(labels(12.0), [0.0, 1.0, 12.0]);
+        assert_eq!(
+            Scale::conflicts(12.0, true).gridlines().len(),
+            4,
+            "an unlabelled hairline at 10"
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{
     Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    ScrollWheelEvent, Stateful, canvas, div, prelude::*, px, rgb,
+    ScrollWheelEvent, SharedString, Stateful, canvas, div, prelude::*, px, relative, rgb,
 };
 use n_queens_problem::{Solver, run::Sample};
 
@@ -319,7 +319,15 @@ impl NQueensApp {
         } else {
             f64::from(charts.last_iteration)
         };
-        let y_top = group_digits(format!("{:.0}", charts.conflicts.scale.max()));
+        let y_labels = charts
+            .conflicts
+            .scale
+            .gridlines()
+            .into_iter()
+            .filter_map(|(fraction, value)| {
+                Some((fraction, group_digits(format!("{:.0}", value?)).into()))
+            })
+            .collect();
 
         let conflicts = Rc::new(charts.conflicts);
         let conflicts_plot = {
@@ -368,7 +376,7 @@ impl NQueensApp {
                 Self::chart_area(cx)
                     .flex_1()
                     .child(grow(
-                        plot_row(theme, y_top, "0", conflicts_plot),
+                        plot_row(theme, y_labels, conflicts_plot),
                         CONFLICTS_SHARE,
                         CONFLICTS_MIN_HEIGHT,
                     ))
@@ -394,7 +402,11 @@ impl NQueensApp {
                                     .child(label(theme, "Diversity · distinct boards")),
                             )
                             .child(grow(
-                                plot_row(theme, "100 %".to_owned(), "0 %", plot),
+                                plot_row(
+                                    theme,
+                                    vec![(0.0, "0 %".into()), (1.0, "100 %".into())],
+                                    plot,
+                                ),
                                 DIVERSITY_SHARE,
                                 DIVERSITY_MIN_HEIGHT,
                             ))
@@ -514,22 +526,29 @@ const fn series_labels(solver: Solver) -> (&'static str, &'static str) {
     }
 }
 
-/// A plot with its y-axis's top and bottom values to its left.
-fn plot_row(theme: &Theme, top: String, bottom: &'static str, plot: impl IntoElement) -> gpui::Div {
+/// A plot with labels to its left, each beside its height as a fraction up the plot.
+fn plot_row(theme: &Theme, labels: Vec<(f32, SharedString)>, plot: impl IntoElement) -> gpui::Div {
     div()
         .flex()
         .gap_1()
         .child(
             div()
+                .relative()
+                .flex_shrink_0()
                 .w(px(AXIS_LABEL_WIDTH))
-                .flex()
-                .flex_col()
-                .justify_between()
-                .items_end()
                 .text_xs()
                 .text_color(rgb(theme.muted_text))
-                .child(top)
-                .child(bottom),
+                // A zero-height row at each label's height centers the label on it.
+                .children(labels.into_iter().map(|(fraction, text)| {
+                    div()
+                        .absolute()
+                        .right_0()
+                        .top(relative(1.0 - fraction))
+                        .h_0()
+                        .flex()
+                        .items_center()
+                        .child(text)
+                })),
         )
         .child(plot)
 }
