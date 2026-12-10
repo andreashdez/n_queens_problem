@@ -327,6 +327,15 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
         ThemeChoice::Dark
     );
 
+    // The solver list opens on the solver in effect; G and M are not shortcuts in it.
+    open(Dropdown::Solver, cx);
+    assert_eq!(highlight(cx), Some(0));
+    cx.simulate_keystrokes("m down enter");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.config.solver),
+        Solver::MinConflicts
+    );
+
     // A click elsewhere in the window closes a list too.
     open(Dropdown::Speed, cx);
     cx.simulate_click(point(px(1.0), px(1.0)), Modifiers::none());

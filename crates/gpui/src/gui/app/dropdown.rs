@@ -1,5 +1,5 @@
 //! Buttons that drop down a list of choices, floating over the window: the preset
-//! picker, the speed limit, and the theme. A list takes ↑ ↓ to move its highlight,
+//! picker, the solver, the speed limit, and the theme. A list takes ↑ ↓ to move its highlight,
 //! Enter or Space to pick the highlighted row, and Esc to close; a click elsewhere
 //! closes it too, since the window takes focus back from the list. One list is open
 //! at a time.
@@ -8,6 +8,7 @@ use gpui::{
     Anchor, Context, Div, MouseButton, SharedString, Stateful, Window, anchored, deferred, div,
     point, prelude::*, px, rgb,
 };
+use n_queens_problem::Solver;
 
 use super::{
     NQueensApp,
@@ -29,6 +30,7 @@ const CHECK_WIDTH: f32 = 16.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dropdown {
     Presets,
+    Solver,
     Speed,
     Theme,
 }
@@ -37,6 +39,7 @@ impl Dropdown {
     const fn len(self) -> usize {
         match self {
             Self::Presets => Preset::ALL.len(),
+            Self::Solver => Solver::ALL.len(),
             Self::Speed => Speed::ALL.len(),
             Self::Theme => ThemeChoice::ALL.len(),
         }
@@ -47,6 +50,9 @@ impl Dropdown {
         match self {
             Self::Presets => Preset::matching(&app.config)
                 .and_then(|matching| Preset::ALL.iter().position(|preset| *preset == matching)),
+            Self::Solver => Solver::ALL
+                .iter()
+                .position(|solver| *solver == app.config.solver),
             Self::Speed => Speed::ALL.iter().position(|speed| *speed == app.speed),
             Self::Theme => ThemeChoice::ALL
                 .iter()
@@ -54,10 +60,11 @@ impl Dropdown {
         }
     }
 
-    /// Whether the list can open now: presets only while no run holds the settings.
+    /// Whether the list can open now: the presets and the solver only while no run
+    /// holds the settings.
     fn enabled(self, app: &NQueensApp) -> bool {
         match self {
-            Self::Presets => app.is_idle(),
+            Self::Presets | Self::Solver => app.is_idle(),
             Self::Speed | Self::Theme => true,
         }
     }
@@ -132,6 +139,7 @@ impl NQueensApp {
             Dropdown::Presets => self.apply_preset(Preset::ALL[row], cx),
             Dropdown::Speed => self.select_speed(Speed::ALL[row], cx),
             Dropdown::Theme => self.select_theme(ThemeChoice::ALL[row], cx),
+            Dropdown::Solver => self.select_solver(Solver::ALL[row], cx),
         }
     }
 

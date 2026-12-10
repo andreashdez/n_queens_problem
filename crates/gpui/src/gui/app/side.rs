@@ -14,7 +14,7 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, button, format_elapsed, group_digits, label, option_button,
+        accent_button, button, fit_labels, format_elapsed, group_digits, label, option_button,
         scroll_indicator, step_button, tip,
     },
 };
@@ -271,27 +271,42 @@ impl NQueensApp {
     fn render_run_settings(&self, theme: &'static Theme, cx: &Context<Self>) -> [gpui::Div; 3] {
         let config = &self.config;
         let idle = self.is_idle();
-        let solver_buttons = Solver::ALL.map(|solver| {
-            let tip_text = match solver {
-                Solver::Ga => "Solve with the genetic algorithm (G)",
-                Solver::MinConflicts => "Solve with min-conflicts repair (M)",
-            };
-            option_button(
+        let solver_open = self.is_open(Dropdown::Solver);
+        let solver_toggle = fit_labels(
+            button(
                 theme,
-                solver.name(),
-                solver_label(solver),
-                solver == config.solver,
+                "solver",
+                format!(
+                    "{} {}",
+                    solver_label(config.solver),
+                    if solver_open { "▴" } else { "▾" }
+                ),
                 idle,
             )
-            .flex_1()
-            .flex()
-            .justify_center()
             .px_2()
-            .tooltip(tip(theme, if idle { tip_text } else { LOCKED_TIP }))
-            .when(idle, |button| {
-                button.on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
-            })
-        });
+            .py_0()
+            .text_sm(),
+            &["Genetic algorithm ▾", "Min-conflicts ▾"],
+        );
+        let solver_rows = Solver::ALL
+            .into_iter()
+            .zip(["G", "M"])
+            .map(|(solver, key)| Row {
+                label: solver_label(solver).into(),
+                shortcut: Some(key),
+            });
+        let solver_picker = self.dropdown(
+            Dropdown::Solver,
+            solver_toggle,
+            if idle {
+                "The search that places the queens: the genetic algorithm (G) or min-conflicts repair (M)"
+            } else {
+                LOCKED_TIP
+            },
+            solver_rows,
+            theme,
+            cx,
+        );
         let seed_row = setting_row(theme, "Seed").child(
             div()
                 .flex_1()
@@ -323,7 +338,7 @@ impl NQueensApp {
                 ),
         );
         [
-            div().pt_2().flex().gap_1().children(solver_buttons),
+            setting_row(theme, "Solver").child(solver_picker),
             self.render_size_row(theme, cx),
             seed_row,
         ]
