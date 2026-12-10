@@ -203,7 +203,7 @@ impl NQueensApp {
                 .tooltip(tip(theme, LOCKED_TIP))
                 .child(shown);
         }
-        let hint = match field {
+        let mut hint = match field {
             Field::Seed => "Click to type a seed; the same seed gives the same run".to_owned(),
             Field::Size => format!(
                 "Click to type a size, {MIN_BOARD_SIZE}–{}",
@@ -211,6 +211,7 @@ impl NQueensApp {
             ),
             Field::Setting(setting) => format!("Click to type a value, {}", setting.range()),
         };
+        hint.push_str(" · ↑ ↓ step it while typing");
         let element = element
             .text_color(rgb(color))
             .cursor_text()
