@@ -1,18 +1,21 @@
 //! The typed fields: the seed, the board size, and the solver settings. Click a
-//! value to type a new one; Enter applies it and Esc cancels.
+//! value to type a new one into the number input; Enter applies it and Esc cancels.
 
-use gpui::{Context, Div, ElementId, KeyDownEvent, Stateful, Window, div, prelude::*, px, rgb};
+use gpui::{
+    Context, Div, ElementId, Focusable, MouseButton, Stateful, Window, div, prelude::*, rgb,
+};
 use n_queens_problem::run::RunConfig;
 
-use super::{LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, keys::FIELD_CONTEXT};
+use super::{LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp};
 use crate::gui::{
+    number_input::{Cancel, Confirm, NumberField},
     settings::Setting,
     theme::Theme,
     widgets::{group_digits, tip},
 };
 
 /// The most digits a field takes: `u64::MAX`, the largest seed, has 20.
-const MAX_DIGITS: usize = 20;
+pub(super) const MAX_DIGITS: usize = 20;
 
 /// A value that can be typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,113 +74,35 @@ impl Field {
     }
 }
 
-/// A value being typed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Draft {
-    pub(super) field: Field,
-    pub(super) text: String,
-    /// Whether the whole text is selected, so typing replaces it.
-    pub(super) selected: bool,
-    /// Set when Enter was pressed on text the field does not take.
-    pub(super) invalid: bool,
-}
-
-impl Draft {
-    fn new(field: Field, config: &RunConfig) -> Self {
-        Self {
-            field,
-            text: field.digits(config),
-            selected: true,
-            invalid: false,
-        }
-    }
-
-    /// Types the digits in `typed`, ignoring anything else and digits past the 20th.
-    /// Text without digits, such as a pasted word, leaves the field as it was.
-    fn insert(&mut self, typed: &str) {
-        let mut digits = typed.chars().filter(char::is_ascii_digit).peekable();
-        if digits.peek().is_none() {
-            return;
-        }
-        if self.selected {
-            self.text.clear();
-            self.selected = false;
-        }
-        for digit in digits {
-            if self.text.len() < MAX_DIGITS {
-                self.text.push(digit);
-            }
-        }
-        self.invalid = false;
-    }
-
-    fn backspace(&mut self) {
-        if self.selected {
-            self.text.clear();
-            self.selected = false;
-        } else {
-            self.text.pop();
-        }
-        self.invalid = false;
-    }
-}
-
 impl NQueensApp {
-    /// Starts typing into `field`, unless a run holds the settings.
+    /// Starts typing into `field`, its value selected, unless a run holds the settings.
     pub(super) fn start_edit(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         if !self.is_idle() {
             return;
         }
-        if self.draft.as_ref().is_none_or(|draft| draft.field != field) {
-            self.draft = Some(Draft::new(field, &self.config));
+        if self.editing != Some(field) {
+            self.editing = Some(field);
+            let digits = field.digits(&self.config);
+            self.field_input
+                .update(cx, |input, cx| input.set_text(&digits, cx));
         }
-        self.field_focus.focus(window, cx);
-        cx.notify();
-    }
-
-    /// Types into the field: digits, Backspace, ⌘V, Enter to apply, Esc to cancel.
-    fn field_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(draft) = &mut self.draft else {
-            return;
-        };
-        let keystroke = &event.keystroke;
-        match keystroke.key.as_str() {
-            "enter" => self.commit_edit(window, cx),
-            "escape" => self.cancel_edit(window, cx),
-            "backspace" => draft.backspace(),
-            "v" if keystroke.modifiers.platform => {
-                let pasted = cx
-                    .read_from_clipboard()
-                    .and_then(|item| item.text())
-                    .unwrap_or_default();
-                draft.insert(&pasted);
-            }
-            key if !keystroke.modifiers.modified()
-                && key.len() == 1
-                && key.chars().all(|key| key.is_ascii_digit()) =>
-            {
-                draft.insert(key);
-            }
-            // Leave other keys, such as ⌘Q, to the rest of the window.
-            _ => return,
-        }
-        cx.stop_propagation();
+        self.field_input.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
     /// Applies the typed value, or flags it and says what the field takes.
     fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(draft) = &mut self.draft else {
+        let Some(field) = self.editing else {
             return;
         };
-        match draft.field.applied(&self.config, &draft.text) {
+        match field.applied(&self.config, self.field_input.read(cx).text()) {
             Ok(config) => {
-                self.draft = None;
+                self.editing = None;
                 self.focus_handle.focus(window, cx);
                 self.update_config(|current| *current = config, cx);
             }
             Err(message) => {
-                draft.invalid = true;
+                self.field_input.update(cx, |input, cx| input.flag(cx));
                 self.show_notice(message, true, cx);
             }
         }
@@ -185,17 +110,20 @@ impl NQueensApp {
     }
 
     fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.draft = None;
+        self.editing = None;
         self.focus_handle.focus(window, cx);
         cx.notify();
     }
 
     /// When the field loses focus: keeps a value it takes, and drops any other.
     pub(super) fn finish_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(draft) = &self.draft else {
+        let Some(field) = self.editing else {
             return;
         };
-        if draft.field.applied(&self.config, &draft.text).is_ok() {
+        if field
+            .applied(&self.config, self.field_input.read(cx).text())
+            .is_ok()
+        {
             self.commit_edit(window, cx);
         } else {
             self.cancel_edit(window, cx);
@@ -212,11 +140,13 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let draft = self.draft.as_ref().filter(|draft| draft.field == field);
-        let border = match draft {
-            None => theme.button,
-            Some(draft) if draft.invalid => theme.error,
-            Some(_) => theme.accent,
+        let editing = self.editing == Some(field);
+        let border = if !editing {
+            theme.button
+        } else if self.field_input.read(cx).is_flagged() {
+            theme.error
+        } else {
+            theme.accent
         };
         let element = div()
             .id(field.id())
@@ -245,23 +175,23 @@ impl NQueensApp {
             .cursor_text()
             .tooltip(tip(theme, hint))
             .on_click(cx.listener(move |this, _, window, cx| this.start_edit(field, window, cx)));
-        match draft {
-            None => element.child(shown),
-            Some(draft) => {
-                let text = div()
-                    .child(draft.text.clone())
-                    .when(draft.selected, |text| {
-                        text.bg(rgb(theme.accent)).text_color(rgb(theme.on_accent))
-                    });
-                element
-                    .track_focus(&self.field_focus)
-                    .key_context(FIELD_CONTEXT)
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                        this.field_key(event, window, cx);
-                    }))
-                    .child(text)
-                    .child(div().w(px(1.5)).h(px(16.0)).bg(rgb(theme.text)))
-            }
+        if editing {
+            element
+                // A press anywhere in the box places the caret instead of ending the edit.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event, window, cx| {
+                        this.field_input
+                            .update(cx, |input, cx| input.press(event, window, cx));
+                    }),
+                )
+                .on_action(
+                    cx.listener(|this, _: &Confirm, window, cx| this.commit_edit(window, cx)),
+                )
+                .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel_edit(window, cx)))
+                .child(NumberField::new(self.field_input.clone(), theme))
+        } else {
+            element.child(shown)
         }
     }
 }
@@ -277,52 +207,18 @@ mod tests {
     }
 
     #[test]
-    fn typing_replaces_the_selected_value_and_keeps_only_digits() {
-        let mut draft = Draft::new(Field::Seed, &config());
-        draft.insert("7");
-        assert_eq!(draft.text, "7");
-        draft.insert("a1-2 ");
-        assert_eq!(draft.text, "712");
-        assert_eq!(
+    fn seeds_take_every_u64_and_no_more() {
+        let seed = |text: &str| {
             Field::Seed
-                .applied(&config(), &draft.text)
-                .map(|config| config.seed),
-            Ok(712)
-        );
-    }
-
-    #[test]
-    fn pasting_text_without_digits_keeps_the_value() {
-        let mut draft = Draft::new(Field::Seed, &config());
-        draft.insert("seed");
-        assert_eq!(draft.text, "42");
+                .applied(&config(), text)
+                .map(|config| config.seed)
+        };
+        assert_eq!(seed("712"), Ok(712));
+        assert_eq!(seed(&u64::MAX.to_string()), Ok(u64::MAX));
         assert!(
-            draft.selected,
-            "the value stays selected for the next keystroke"
-        );
-    }
-
-    #[test]
-    fn the_field_stops_at_twenty_digits_and_rejects_seeds_past_u64() {
-        let mut draft = Draft::new(Field::Seed, &config());
-        draft.insert(&"9".repeat(25));
-        assert_eq!(draft.text.len(), 20);
-        assert!(
-            Field::Seed.applied(&config(), &draft.text).is_err(),
+            seed(&"9".repeat(MAX_DIGITS)).is_err(),
             "twenty nines do not fit in a u64"
         );
-        let applied = Field::Seed.applied(&config(), &u64::MAX.to_string());
-        assert_eq!(applied.map(|config| config.seed), Ok(u64::MAX));
-    }
-
-    #[test]
-    fn backspace_clears_a_selected_value_or_deletes_one_digit() {
-        let mut draft = Draft::new(Field::Seed, &config());
-        draft.backspace();
-        assert_eq!(draft.text, "");
-        draft.insert("45");
-        draft.backspace();
-        assert_eq!(draft.text, "4");
     }
 
     #[test]
@@ -344,7 +240,7 @@ mod tests {
     #[test]
     fn a_rejected_setting_says_what_it_takes() {
         let field = Field::Setting(Setting::MutationRate);
-        assert_eq!(Draft::new(field, &config()).text, "16");
+        assert_eq!(field.digits(&config()), "16");
         assert_eq!(
             field.applied(&config(), "250"),
             Err("Mutation rate is 0–100 %.".to_owned())

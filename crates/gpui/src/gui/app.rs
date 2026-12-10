@@ -19,8 +19,8 @@ mod toolbar;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use gpui::{
-    Bounds, Context, Div, FocusHandle, MouseButton, Pixels, Rgba, ScrollHandle, SharedString, Size,
-    Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
+    Bounds, Context, Div, Entity, FocusHandle, Focusable, MouseButton, Pixels, Rgba, ScrollHandle,
+    SharedString, Size, Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
 };
 use n_queens_problem::{
     Solver,
@@ -33,13 +33,14 @@ use self::{
     batch_panel::Batch,
     board_panel::BoardDrag,
     driver::{Drive, Phase, Request, Speed},
-    field::Draft,
+    field::{Field, MAX_DIGITS},
     keys::KEY_CONTEXT,
 };
 use super::{
     board::Viewport,
     chart::{Samples, Shown, Span},
     history::{RunHistory, Slot},
+    number_input::NumberInput,
     presets::Preset,
     settings::{Direction, Setting},
     store::{Saved, SavedConfig, Store},
@@ -133,10 +134,10 @@ pub struct NQueensApp {
     board_zoom: Option<Viewport>,
     board_drag: Option<BoardDrag>,
 
-    /// The value being typed, while a field is being edited.
-    draft: Option<Draft>,
-    /// Focused while a field is being edited.
-    field_focus: FocusHandle,
+    /// The field being typed into, if any.
+    editing: Option<Field>,
+    /// The text typed into the field being edited.
+    field_input: Entity<NumberInput>,
 
     /// Finished runs of this session.
     runs: RunHistory,
@@ -196,9 +197,13 @@ impl NQueensApp {
             .detach();
         let subscriptions = vec![
             // Clicking away from a field keeps a value it takes.
-            cx.on_blur(&app.field_focus, window, |this, window, cx| {
-                this.finish_edit(window, cx);
-            }),
+            cx.on_blur(
+                &app.field_input.focus_handle(cx),
+                window,
+                |this, window, cx| {
+                    this.finish_edit(window, cx);
+                },
+            ),
             cx.observe_window_bounds(window, |this, window, _| {
                 this.window_size = Some(window.window_bounds().get_bounds().size);
             }),
@@ -223,11 +228,11 @@ impl NQueensApp {
 
     /// The app with default settings, saving nothing.
     #[cfg(test)]
-    fn new(cx: &Context<Self>) -> Self {
+    fn new(cx: &mut Context<Self>) -> Self {
         Self::from_saved(cx, &Saved::default())
     }
 
-    fn from_saved(cx: &Context<Self>, saved: &Saved) -> Self {
+    fn from_saved(cx: &mut Context<Self>, saved: &Saved) -> Self {
         Self {
             config: saved.run.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE),
             speed: Speed::from_name(&saved.speed).unwrap_or(Speed::Max),
@@ -241,8 +246,8 @@ impl NQueensApp {
             board_bounds: Rc::default(),
             board_zoom: None,
             board_drag: None,
-            draft: None,
-            field_focus: cx.focus_handle(),
+            editing: None,
+            field_input: cx.new(|cx| NumberInput::new(MAX_DIGITS, cx)),
             runs: RunHistory::default(),
             batch: Batch::default(),
             shown_entry: None,

@@ -7,7 +7,7 @@ use gpui::{Context, KeyBinding, Menu, MenuItem, prelude::*};
 use n_queens_problem::Solver;
 
 use super::{NQueensApp, driver::Speed};
-use crate::gui::{presets::Preset, settings::Direction, theme::ThemeChoice};
+use crate::gui::{number_input, presets::Preset, settings::Direction, theme::ThemeChoice};
 
 /// The window's actions.
 pub(super) mod actions {
@@ -65,15 +65,13 @@ use actions::{
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
-/// A typed field's context. Its keys are typed into the field, not taken as shortcuts.
-pub(super) const FIELD_CONTEXT: &str = "NumberField";
 
-/// The window's keyboard shortcuts. The menus show them, and [`SHORTCUT_HINT`]
-/// repeats the most used.
+/// The window's keyboard shortcuts, and the keys of its number fields. The menus show
+/// the shortcuts, and [`SHORTCUT_HINT`] repeats the most used.
 pub fn key_bindings() -> Vec<KeyBinding> {
     // Keys without a modifier would be typed into a field instead.
     let context = Some("NQueens && !NumberField");
-    vec![
+    let shortcuts = [
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("space", ToggleRun, context),
         KeyBinding::new("right", StepOnce, context),
@@ -94,7 +92,11 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-tab", PreviousAttackedQueen, context),
         KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
         KeyBinding::new("cmd-shift-c", CopyCliCommand, Some(KEY_CONTEXT)),
-    ]
+    ];
+    shortcuts
+        .into_iter()
+        .chain(number_input::key_bindings())
+        .collect()
 }
 
 /// What the line under the board says while it has nothing else to explain.

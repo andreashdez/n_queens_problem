@@ -1,4 +1,4 @@
-use gpui::{Action, Entity, TestAppContext, VisualTestContext, point};
+use gpui::{Action, ClipboardItem, Entity, TestAppContext, VisualTestContext, point};
 
 use super::{batch_panel::BATCH_POLL, driver::PACE_TICK, field::Field, *};
 use crate::gui::{batch::BatchRun, chart};
@@ -497,15 +497,28 @@ fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContex
     cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(Field::Seed, window, cx)));
     cx.run_until_parked();
     cx.simulate_keystrokes("1 2 x 3 backspace 4 space");
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.draft.as_ref().unwrap().text, "124");
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.field_input.read(cx).text(), "124");
         assert_eq!(app.speed, Speed::Max, "digits are not speed shortcuts");
         assert!(app.is_idle(), "space does not start a run");
     });
+    // The arrows move the caret instead of stepping a run.
+    cx.simulate_keystrokes("left left 5 right");
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.field_input.read(cx).text(), "1524");
+        assert!(app.progress.is_none(), "→ does not step");
+    });
+    // A paste keeps only the digits, replacing the selection.
+    cx.write_to_clipboard(ClipboardItem::new_string("seed 7 7".to_owned()));
+    cx.simulate_keystrokes("cmd-a cmd-v");
+    assert_eq!(
+        app.read_with(cx, |app, cx| app.field_input.read(cx).text().to_owned()),
+        "77"
+    );
     cx.simulate_keystrokes("enter");
     app.read_with(cx, |app, _| {
-        assert_eq!(app.config.seed, 124);
-        assert!(app.draft.is_none());
+        assert_eq!(app.config.seed, 77);
+        assert!(app.editing.is_none());
     });
     // Shortcuts work again once the seed is applied.
     cx.simulate_keystrokes("1");
@@ -515,11 +528,11 @@ fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContex
     cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(Field::Seed, window, cx)));
     cx.run_until_parked();
     cx.simulate_keystrokes("9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9 enter");
-    assert!(app.read_with(cx, |app, _| app.draft.as_ref().unwrap().invalid));
+    assert!(app.read_with(cx, |app, cx| app.field_input.read(cx).is_flagged()));
     cx.simulate_keystrokes("escape");
     app.read_with(cx, |app, _| {
-        assert!(app.draft.is_none());
-        assert_eq!(app.config.seed, 124);
+        assert!(app.editing.is_none());
+        assert_eq!(app.config.seed, 77);
     });
 }
 
@@ -740,8 +753,8 @@ fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext)
     cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(population, window, cx)));
     cx.run_until_parked();
     cx.simulate_keystrokes("5 enter");
-    app.read_with(cx, |app, _| {
-        assert!(app.draft.as_ref().unwrap().invalid);
+    app.read_with(cx, |app, cx| {
+        assert!(app.field_input.read(cx).is_flagged());
         let notice = app
             .notice
             .as_ref()
@@ -750,7 +763,7 @@ fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext)
     });
     cx.simulate_keystrokes("backspace 7 5 0 enter");
     app.read_with(cx, |app, _| {
-        assert!(app.draft.is_none());
+        assert!(app.editing.is_none());
         assert_eq!(app.config.ga.population, 750);
     });
 }

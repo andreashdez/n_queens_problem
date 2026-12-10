@@ -6,6 +6,7 @@ mod board;
 mod chart;
 mod export;
 mod history;
+mod number_input;
 mod presets;
 mod settings;
 pub mod store;
