@@ -4,7 +4,8 @@
 //!
 //! [`NumberInput`] holds the text and the selection; [`NumberField`] draws it and
 //! routes the editing keys and the pointer to it. Enter and Esc dispatch [`Confirm`]
-//! and [`Cancel`] for the field's owner to handle.
+//! and [`Cancel`], and ↑ and ↓ dispatch [`Increment`] and [`Decrement`], for the
+//! field's owner to handle: only it knows the value's steps.
 
 use std::ops::Range;
 
@@ -36,6 +37,10 @@ mod actions {
             Confirm,
             /// Drop the typed value.
             Cancel,
+            /// Step the typed value up.
+            Increment,
+            /// Step the typed value down.
+            Decrement,
             Backspace,
             Delete,
             Left,
@@ -55,14 +60,16 @@ mod actions {
 use actions::{
     Backspace, Copy, Cut, Delete, End, Home, Left, Paste, Right, SelectAll, SelectLeft, SelectRight,
 };
-pub use actions::{Cancel, Confirm};
+pub use actions::{Cancel, Confirm, Decrement, Increment};
 
 /// The keys a focused field takes.
-pub fn key_bindings() -> [KeyBinding; 16] {
+pub fn key_bindings() -> [KeyBinding; 18] {
     let context = Some(KEY_CONTEXT);
     [
         KeyBinding::new("enter", Confirm, context),
         KeyBinding::new("escape", Cancel, context),
+        KeyBinding::new("up", Increment, context),
+        KeyBinding::new("down", Decrement, context),
         KeyBinding::new("backspace", Backspace, context),
         KeyBinding::new("delete", Delete, context),
         KeyBinding::new("left", Left, context),

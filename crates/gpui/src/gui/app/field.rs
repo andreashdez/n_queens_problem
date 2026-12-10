@@ -1,15 +1,16 @@
 //! The typed fields: the seed, the board size, and the solver settings. Click a
-//! value to type a new one into the number input; Enter applies it and Esc cancels.
+//! value to type a new one into the number input; ↑ and ↓ step it, Enter applies it,
+//! and Esc cancels.
 
 use gpui::{
     Context, Div, ElementId, Focusable, MouseButton, Stateful, Window, div, prelude::*, rgb,
 };
 use n_queens_problem::run::RunConfig;
 
-use super::{LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp};
+use super::{LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, step_board_size};
 use crate::gui::{
-    number_input::{Cancel, Confirm, NumberField},
-    settings::Setting,
+    number_input::{Cancel, Confirm, Decrement, Increment, NumberField},
+    settings::{Direction, Setting},
     theme::Theme,
     widgets::{group_digits, tip},
 };
@@ -72,6 +73,29 @@ impl Field {
             Self::Setting(setting) => format!("{} is {}.", setting.label(), setting.range()),
         })
     }
+
+    /// The typed value one step `direction`, or the current value when the field does
+    /// not take the typed one, stepped as the `−` and `+` buttons and shortcuts step it.
+    /// `None` at the end of the range.
+    fn stepped(self, config: &RunConfig, text: &str, direction: Direction) -> Option<RunConfig> {
+        let mut config = self.applied(config, text).unwrap_or(*config);
+        let stepped = match self {
+            Self::Seed => match direction {
+                Direction::Up => config.seed.checked_add(1),
+                Direction::Down => config.seed.checked_sub(1),
+            }
+            .map(|seed| config.seed = seed)
+            .is_some(),
+            Self::Size => {
+                let size = step_board_size(config.size, direction);
+                let changed = size != config.size;
+                config.size = size;
+                changed
+            }
+            Self::Setting(setting) => setting.step(&mut config, direction),
+        };
+        stepped.then_some(config)
+    }
 }
 
 impl NQueensApp {
@@ -87,6 +111,23 @@ impl NQueensApp {
                 .update(cx, |input, cx| input.set_text(&digits, cx));
         }
         self.field_input.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    /// Steps the typed value with ↑ or ↓, keeping the edit open and the new value
+    /// selected; Enter still applies it.
+    fn step_edit(&mut self, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.editing else {
+            return;
+        };
+        let Some(config) = field.stepped(&self.config, self.field_input.read(cx).text(), direction)
+        else {
+            window.play_system_bell();
+            return;
+        };
+        let digits = field.digits(&config);
+        self.field_input
+            .update(cx, |input, cx| input.set_text(&digits, cx));
         cx.notify();
     }
 
@@ -189,6 +230,12 @@ impl NQueensApp {
                     cx.listener(|this, _: &Confirm, window, cx| this.commit_edit(window, cx)),
                 )
                 .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel_edit(window, cx)))
+                .on_action(cx.listener(|this, _: &Increment, window, cx| {
+                    this.step_edit(Direction::Up, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &Decrement, window, cx| {
+                    this.step_edit(Direction::Down, window, cx);
+                }))
                 .child(NumberField::new(self.field_input.clone(), theme))
         } else {
             element.child(shown)
@@ -247,5 +294,33 @@ mod tests {
         );
         let applied = field.applied(&config(), "40").unwrap();
         assert_eq!(Setting::MutationRate.value(&applied), "40 %");
+    }
+
+    #[test]
+    fn arrows_step_the_typed_value_as_the_buttons_do() {
+        let stepped =
+            |field: Field, text: &str, direction| field.stepped(&config(), text, direction);
+        let seed = |text: &str, direction| stepped(Field::Seed, text, direction).map(|c| c.seed);
+        assert_eq!(seed("712", Direction::Up), Some(713));
+        assert_eq!(seed("712", Direction::Down), Some(711));
+        assert_eq!(seed("0", Direction::Down), None);
+        assert_eq!(seed(&u64::MAX.to_string(), Direction::Up), None);
+
+        let size = |text: &str, direction| stepped(Field::Size, text, direction).map(|c| c.size);
+        assert_eq!(size("1234", Direction::Up), Some(1_300));
+        assert_eq!(size("1234", Direction::Down), Some(1_200));
+        assert_eq!(size("5000", Direction::Up), None);
+        assert_eq!(
+            size("3", Direction::Up),
+            Some(9),
+            "steps from 8, the current size"
+        );
+
+        let rate = Field::Setting(Setting::MutationRate);
+        let applied = stepped(rate, "40", Direction::Up).unwrap();
+        assert_eq!(Setting::MutationRate.value(&applied), "45 %");
+        let mut current = config();
+        Setting::MutationRate.step(&mut current, Direction::Up);
+        assert_eq!(stepped(rate, "250", Direction::Up), Some(current));
     }
 }

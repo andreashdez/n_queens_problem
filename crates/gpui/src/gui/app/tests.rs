@@ -749,6 +749,18 @@ fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext)
     cx.simulate_keystrokes("1 2 3 4 enter");
     assert_eq!(app.read_with(cx, |app, _| app.config.size), 1_234);
 
+    // ↑ and ↓ step the typed value as the + and − buttons do, without resizing the
+    // board until Enter.
+    cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(Field::Size, window, cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("up up");
+    app.read_with(cx, |app, cx| {
+        assert_eq!(app.field_input.read(cx).text(), "1400");
+        assert_eq!(app.config.size, 1_234);
+    });
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(app.read_with(cx, |app, _| app.config.size), 1_300);
+
     let population = Field::Setting(Setting::Population);
     cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(population, window, cx)));
     cx.run_until_parked();
