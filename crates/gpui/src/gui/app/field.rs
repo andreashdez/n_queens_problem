@@ -131,7 +131,7 @@ impl NQueensApp {
         if self.draft.as_ref().is_none_or(|draft| draft.field != field) {
             self.draft = Some(Draft::new(field, &self.config));
         }
-        self.field_focus.focus(window);
+        self.field_focus.focus(window, cx);
         cx.notify();
     }
 
@@ -173,7 +173,7 @@ impl NQueensApp {
         match draft.field.applied(&self.config, &draft.text) {
             Ok(config) => {
                 self.draft = None;
-                self.focus_handle.focus(window);
+                self.focus_handle.focus(window, cx);
                 self.update_config(|current| *current = config, cx);
             }
             Err(message) => {
@@ -186,7 +186,7 @@ impl NQueensApp {
 
     fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.draft = None;
-        self.focus_handle.focus(window);
+        self.focus_handle.focus(window, cx);
         cx.notify();
     }
 

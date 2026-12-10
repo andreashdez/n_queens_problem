@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui::{
     Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollWheelEvent, SharedString, canvas, div, point, prelude::*, px, rgb, rgba, size,
+    ScrollEvent, SharedString, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
 use n_queens_problem::ga::StopReason;
 
@@ -134,7 +134,7 @@ impl NQueensApp {
     }
 
     /// Vertical scrolling zooms around the pointer; horizontal scrolling pans.
-    fn scroll_board(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn scroll_board(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let (Some(bounds), Some(side)) = (self.board_bounds.get(), self.square_side()) else {
             return;
         };
@@ -314,7 +314,7 @@ impl NQueensApp {
                         MouseButton::Left,
                         cx.listener(|this, _, _, _| this.board_drag = None),
                     )
-                    .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                         this.scroll_board(event, cx);
                     }))
                     .child(

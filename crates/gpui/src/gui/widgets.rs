@@ -140,7 +140,7 @@ pub fn scroll_indicator(handle: ScrollHandle, theme: &'static Theme) -> impl Int
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let hidden: f32 = handle.max_offset().height.into();
+            let hidden: f32 = handle.max_offset().y.into();
             // Layout rounding can leave a fraction of a pixel to scroll.
             if hidden < 1.0 {
                 return;

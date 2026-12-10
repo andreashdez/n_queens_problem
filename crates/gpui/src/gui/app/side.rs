@@ -61,7 +61,7 @@ impl NQueensApp {
             });
 
         div()
-            .flex_shrink()
+            .flex_shrink_1()
             .min_h(px(0.0))
             .flex()
             .flex_col()

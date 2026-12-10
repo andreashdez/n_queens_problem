@@ -13,8 +13,9 @@
 use std::{fmt::Write as _, ops::Range, rc::Rc};
 
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Path, Pixels, Point, ShapedLine, SharedString, TextRun,
-    Window, fill, point, px, quad, rgb, rgba, size, transparent_black,
+    App, Background, BorderStyle, Bounds, ContentMask, PathBuilder, Pixels, Point, ShapedLine,
+    SharedString, TextAlign, TextRun, Window, fill, point, px, quad, rgb, rgba, size,
+    transparent_black,
 };
 use n_queens_problem::run::Progress;
 
@@ -208,7 +209,7 @@ impl BoardView {
                     .filter(move |column| (row + column) % 2 == 1)
                     .map(move |column| square(column, row))
             });
-            window.paint_path(rects_path(bounds, dark), rgb(theme.dark_square));
+            paint_rects(dark, rgb(theme.dark_square), window);
         }
 
         let selected = self.selected.and_then(|column| {
@@ -220,7 +221,7 @@ impl BoardView {
             let tinted = diagonals(squares, column, row)
                 .filter(in_view)
                 .map(|(column, row)| at_least(square(column, row), px(1.0)));
-            window.paint_path(rects_path(bounds, tinted), rgba(theme.diagonal));
+            paint_rects(tinted, rgba(theme.diagonal), window);
         }
         if let Some((column, row)) = self.hovered.filter(|(column, row)| {
             *column < squares && *row < squares && selected != Some((*column, *row))
@@ -246,7 +247,7 @@ impl BoardView {
         } else if side >= MIN_CHECKER_SQUARE {
             self.paint_dots(&queens, px(side * DOT_SCALE), window);
         } else if side >= MIN_MARKER_SQUARE {
-            self.paint_markers(bounds, &queens, window);
+            self.paint_markers(&queens, window);
         } else {
             self.paint_heatmap(bounds, &queens, window);
         }
@@ -294,11 +295,13 @@ impl BoardView {
                     halo.paint(
                         point(origin.x + reach * x, origin.y + reach * y),
                         height,
+                        TextAlign::Left,
+                        None,
                         window,
                         cx,
                     )?;
                 }
-                glyph.paint(origin, height, window, cx)
+                glyph.paint(origin, height, TextAlign::Left, None, window, cx)
             };
             if let Err(error) = paint() {
                 log::warn!("could not paint queen: {error}");
@@ -345,12 +348,7 @@ impl BoardView {
     /// Queens as squares of at least [`MIN_MARKER`] pixels, one path per color.
     /// Markers can overlap on boards finer than the screen, so attacked queens go
     /// last to keep conflicts visible.
-    fn paint_markers(
-        &self,
-        bounds: Bounds<Pixels>,
-        queens: &[(usize, Bounds<Pixels>, u32)],
-        window: &mut Window,
-    ) {
+    fn paint_markers(&self, queens: &[(usize, Bounds<Pixels>, u32)], window: &mut Window) {
         for (attacked, color) in [(false, self.theme.queen), (true, self.theme.attacked_queen)] {
             let mut markers = queens
                 .iter()
@@ -358,7 +356,7 @@ impl BoardView {
                 .map(|(_, square, _)| at_least(*square, px(MIN_MARKER)))
                 .peekable();
             if markers.peek().is_some() {
-                window.paint_path(rects_path(bounds, markers), rgb(color));
+                paint_rects(markers, rgb(color), window);
             }
         }
     }
@@ -377,7 +375,7 @@ impl BoardView {
             .map(|(_, square, _)| at_least(*square, px(1.0)))
             .peekable();
         if safe.peek().is_some() {
-            window.paint_path(rects_path(bounds, safe), rgb(self.theme.queen));
+            paint_rects(safe, rgb(self.theme.queen), window);
         }
 
         let width: f32 = bounds.size.width.into();
@@ -411,7 +409,7 @@ impl BoardView {
                 .peekable();
             if cells.peek().is_some() {
                 let color = (self.theme.attacked_queen << 8) | alpha;
-                window.paint_path(rects_path(bounds, cells), rgba(color));
+                paint_rects(cells, rgba(color), window);
             }
         }
     }
@@ -454,7 +452,7 @@ fn paint_badges(
             window,
         );
         let origin = point(disc.left() + (diameter - count.width) / 2.0, disc.top());
-        if let Err(error) = count.paint(origin, diameter, window, cx) {
+        if let Err(error) = count.paint(origin, diameter, TextAlign::Left, None, window, cx) {
             log::warn!("could not paint conflict count: {error}");
         }
     }
@@ -496,19 +494,24 @@ fn at_least(bounds: Bounds<Pixels>, min: Pixels) -> Bounds<Pixels> {
     )
 }
 
-/// The given rectangles filled as one path, two triangles each.
-fn rects_path(bounds: Bounds<Pixels>, rects: impl Iterator<Item = Bounds<Pixels>>) -> Path<Pixels> {
-    // Texture coordinates of (0, 1) mark a triangle as fully covered, as for straight lines.
-    let solid = (point(0.0, 1.0), point(0.0, 1.0), point(0.0, 1.0));
-    let mut path = Path::new(bounds.origin);
+/// The given rectangles filled as one path.
+fn paint_rects(
+    rects: impl Iterator<Item = Bounds<Pixels>>,
+    color: impl Into<Background>,
+    window: &mut Window,
+) {
+    let mut path = PathBuilder::fill();
     for rect in rects {
         let (top_left, bottom_right) = (rect.origin, rect.bottom_right());
-        let top_right = point(bottom_right.x, top_left.y);
-        let bottom_left = point(top_left.x, bottom_right.y);
-        path.push_triangle((top_left, top_right, bottom_right), solid);
-        path.push_triangle((top_left, bottom_right, bottom_left), solid);
+        path.move_to(top_left);
+        path.line_to(point(bottom_right.x, top_left.y));
+        path.line_to(bottom_right);
+        path.line_to(point(top_left.x, bottom_right.y));
+        path.close();
     }
-    path
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
 }
 
 /// The other squares on the two diagonals through `(column, row)`.

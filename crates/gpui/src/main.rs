@@ -7,9 +7,7 @@
 
 mod gui;
 
-use gpui::{
-    App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
-};
+use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use log::LevelFilter;
 use simple_logger::SimpleLogger;
 
@@ -33,12 +31,12 @@ fn main() {
         eprintln!("failed to start logging: {error}");
     }
 
-    Application::new().run(|cx: &mut App| {
+    gpui_platform::application().run(|cx: &mut App| {
         cx.bind_keys(app::key_bindings());
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.set_menus(app::menus());
         // A single-window app: closing the window ends it.
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
             }
@@ -66,13 +64,16 @@ fn main() {
                 window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| NQueensApp::new_in_window(window, cx, store, &saved)),
+            move |window, cx| cx.new(|cx| NQueensApp::new_in_window(window, cx, store, &saved)),
         );
-        if let Err(error) = window {
-            eprintln!("failed to open window: {error}");
-            cx.quit();
-            return;
-        }
+        // gpui 0.3 opens windows asynchronously.
+        cx.spawn(async move |cx| {
+            if let Err(error) = window.await {
+                eprintln!("failed to open window: {error}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
         cx.activate(true);
     });
 }

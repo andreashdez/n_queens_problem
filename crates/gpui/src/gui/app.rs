@@ -190,7 +190,7 @@ impl NQueensApp {
         saved: &Saved,
     ) -> Self {
         let app = Self::from_saved(cx, saved);
-        app.focus_handle.focus(window);
+        app.focus_handle.focus(window, cx);
         keys::check_theme(app.theme_choice);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
@@ -694,7 +694,7 @@ impl Render for NQueensApp {
             // Clicking anywhere keeps the shortcuts working.
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, window, _| this.focus_handle.focus(window)),
+                cx.listener(|this, _, window, cx| this.focus_handle.focus(window, cx)),
             )
             .size_full()
             .p_4()

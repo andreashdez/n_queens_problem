@@ -17,9 +17,12 @@ rayon = "1.12"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 clap = { version = "4.6", features = ["derive"] }
-# `runtime_shaders` compiles the Metal shaders at startup on macOS, so building
-# needs only the Command Line Tools instead of a full Xcode install.
-gpui = { version = "0.2.2", features = ["runtime_shaders"] }
+gpui = "0.3.0"
+# gpui 0.3 moved the platform backends out of `gpui`; this crate picks the one for
+# the target. `font-kit` is the macOS text system (without it nothing is drawn), and
+# `runtime_shaders` compiles the Metal shaders at startup, so building needs only the
+# Command Line Tools instead of a full Xcode install.
+gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
 criterion = "0.8"
 proptest = "1.11"
 # The View menu's checkmark beside the theme in use; gpui's menus have no checked state.

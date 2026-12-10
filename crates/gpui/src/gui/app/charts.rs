@@ -5,8 +5,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    ScrollWheelEvent, SharedString, Stateful, canvas, div, prelude::*, px, relative, rgb,
+    Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent,
+    SharedString, Stateful, canvas, div, prelude::*, px, relative, rgb,
 };
 use n_queens_problem::{Solver, run::Sample};
 
@@ -144,7 +144,7 @@ impl NQueensApp {
     }
 
     /// Vertical scrolling zooms around the pointer; horizontal scrolling pans.
-    fn scroll_chart(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn scroll_chart(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let Some((fraction, width)) = self.plot_fraction(event.position) else {
             return;
         };
@@ -512,7 +512,7 @@ impl NQueensApp {
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.release_chart()),
             )
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 this.scroll_chart(event, cx);
             }))
     }
