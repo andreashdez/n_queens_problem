@@ -227,68 +227,6 @@ impl NQueensApp {
             )
     }
 
-    /// The preset the settings match, or Custom, on a button that lists every preset
-    /// below it; picking one fills in its settings and closes the list.
-    fn render_preset_picker(
-        &self,
-        matching: Option<Preset>,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
-        let idle = self.is_idle();
-        let open = idle && self.presets_open;
-        let current = matching.map_or("Custom", Preset::label);
-        let toggle = button(
-            theme,
-            "preset-picker",
-            format!("{current} {}", if open { "▴" } else { "▾" }),
-            idle,
-        )
-        .px_2()
-        .py_0()
-        .text_sm()
-        .tooltip(tip(
-            theme,
-            if idle {
-                "Pick a preset: it sets the solver, size, and every setting, and keeps the seed"
-            } else {
-                LOCKED_TIP
-            },
-        ))
-        .when(idle, |button| {
-            button.on_click(cx.listener(|this, _, _, cx| {
-                this.presets_open = !this.presets_open;
-                cx.notify();
-            }))
-        });
-        let options = Preset::ALL.map(|preset| {
-            option_button(
-                theme,
-                preset.label(),
-                preset.label(),
-                matching == Some(preset),
-                true,
-            )
-            .py_0()
-            .text_sm()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.presets_open = false;
-                this.apply_preset(preset, cx);
-                cx.notify();
-            }))
-        });
-
-        div()
-            .pt_1()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(setting_row(theme, "Preset").child(toggle))
-            .when(open, |picker| {
-                picker.child(div().pl_4().flex().flex_col().gap_1().children(options))
-            })
-    }
-
     /// The solver, the board size, and the seed.
     fn render_run_settings(&self, theme: &'static Theme, cx: &Context<Self>) -> [gpui::Div; 3] {
         let config = &self.config;

@@ -1,4 +1,6 @@
-use gpui::{Action, ClipboardItem, Entity, TestAppContext, VisualTestContext, point};
+use gpui::{
+    Action, ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext, point, px,
+};
 
 use super::{batch_panel::BATCH_POLL, driver::PACE_TICK, field::Field, *};
 use crate::gui::{batch::BatchRun, chart};
@@ -268,6 +270,52 @@ fn a_preset_fills_in_every_setting_but_the_seed(cx: &mut TestAppContext) {
         app.read_with(cx, |app, _| Preset::matching(&app.config)),
         None
     );
+}
+
+#[gpui::test]
+fn the_preset_list_takes_the_arrows_and_closes_on_esc_or_a_click_away(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    // Focus changes reach blur listeners only in the active window.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let before = app.read_with(cx, |app, _| app.config);
+    let open = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| app.update(cx, |app, cx| app.toggle_presets(window, cx)));
+        cx.run_until_parked();
+    };
+
+    // ↑ moves the highlight, stopping at the first preset, instead of growing the board.
+    open(cx);
+    cx.simulate_keystrokes("up up up up up up up");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.preset_list, Some(0));
+        assert_eq!(app.config, before);
+    });
+    cx.simulate_keystrokes("down enter");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.preset_list, None);
+        assert_eq!(app.config, Preset::ALL[1].config(before.seed));
+    });
+    let picked = app.read_with(cx, |app, _| app.config);
+
+    // Esc closes the list without changing anything, and the shortcuts work again.
+    open(cx);
+    cx.simulate_keystrokes("down escape");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.preset_list, None);
+        assert_eq!(app.config, picked);
+    });
+    cx.simulate_keystrokes("1");
+    assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Slow);
+
+    // A click elsewhere in the window closes it too.
+    open(cx);
+    cx.simulate_click(point(px(1.0), px(1.0)), Modifiers::none());
+    assert_eq!(app.read_with(cx, |app, _| app.preset_list), None);
+    assert_eq!(app.read_with(cx, |app, _| app.config), picked);
 }
 
 /// The history holds each iteration exactly once, from zero to the latest.

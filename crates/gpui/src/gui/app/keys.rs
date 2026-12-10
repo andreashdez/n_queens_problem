@@ -51,26 +51,38 @@ pub(super) mod actions {
             PresetLargeBoard,
             PresetMinConflicts,
             PresetHugeBoard,
+            /// Highlight the preset above in the open preset list.
+            PreviousPreset,
+            /// Highlight the preset below in the open preset list.
+            NextPreset,
+            /// Apply the highlighted preset and close the list.
+            PickPreset,
+            /// Close the preset list without changing the settings.
+            ClosePresets,
         ]
     );
 }
 
 pub use actions::Quit;
 use actions::{
-    CancelBatch, CopyCliCommand, ExportCsv, LargerBoard, NewSeed, NextAttackedQueen, PresetDemo,
-    PresetHugeBoard, PresetHybrid, PresetLargeBoard, PresetMinConflicts, PresetRecommended,
-    PreviousAttackedQueen, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard,
-    SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark,
-    ThemeLight, ThemeSystem, ToggleRun,
+    CancelBatch, ClosePresets, CopyCliCommand, ExportCsv, LargerBoard, NewSeed, NextAttackedQueen,
+    NextPreset, PickPreset, PresetDemo, PresetHugeBoard, PresetHybrid, PresetLargeBoard,
+    PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousPreset, ResetBoard,
+    RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax,
+    SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem, ToggleRun,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
+/// The open preset list's context. It takes the arrows, Enter, Space, and Esc.
+pub(super) const PRESET_LIST_CONTEXT: &str = "PresetList";
 
-/// The window's keyboard shortcuts, and the keys of its number fields. The menus show
-/// the shortcuts, and [`SHORTCUT_HINT`] repeats the most used.
+/// The window's keyboard shortcuts, and the keys of its number fields and preset list.
+/// The menus show the shortcuts, and [`SHORTCUT_HINT`] repeats the most used.
 pub fn key_bindings() -> Vec<KeyBinding> {
-    // Keys without a modifier would be typed into a field instead.
-    let context = Some("NQueens && !NumberField");
+    // Keys without a modifier would be typed into a field or move through the preset
+    // list instead.
+    let context = Some("NQueens && !NumberField && !PresetList");
+    let presets = Some(PRESET_LIST_CONTEXT);
     let shortcuts = [
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("space", ToggleRun, context),
@@ -92,6 +104,11 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-tab", PreviousAttackedQueen, context),
         KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
         KeyBinding::new("cmd-shift-c", CopyCliCommand, Some(KEY_CONTEXT)),
+        KeyBinding::new("up", PreviousPreset, presets),
+        KeyBinding::new("down", NextPreset, presets),
+        KeyBinding::new("enter", PickPreset, presets),
+        KeyBinding::new("space", PickPreset, presets),
+        KeyBinding::new("escape", ClosePresets, presets),
     ];
     shortcuts
         .into_iter()

@@ -13,6 +13,7 @@ mod charts;
 mod driver;
 mod field;
 mod keys;
+mod preset_menu;
 mod side;
 mod toolbar;
 
@@ -148,8 +149,10 @@ pub struct NQueensApp {
     side_tab: SideTab,
     /// Where the side panel's tab is scrolled to, for its scroll indicator.
     side_scroll: ScrollHandle,
-    /// Whether the preset list under the preset button is open.
-    presets_open: bool,
+    /// The highlighted row of the preset list, while the list is open.
+    preset_list: Option<usize>,
+    /// Focused while the preset list is open, so it takes the arrow keys.
+    preset_focus: FocusHandle,
     chart_tab: ChartTab,
 
     /// The pointer's position across the charts, from 0.0 to 1.0, while it is over them.
@@ -204,6 +207,9 @@ impl NQueensApp {
                     this.finish_edit(window, cx);
                 },
             ),
+            cx.on_blur(&app.preset_focus, window, |this, _, cx| {
+                this.presets_blurred(cx)
+            }),
             cx.observe_window_bounds(window, |this, window, _| {
                 this.window_size = Some(window.window_bounds().get_bounds().size);
             }),
@@ -253,7 +259,8 @@ impl NQueensApp {
             shown_entry: None,
             side_tab: SideTab::Settings,
             side_scroll: ScrollHandle::new(),
-            presets_open: false,
+            preset_list: None,
+            preset_focus: cx.focus_handle(),
             chart_tab: ChartTab::Run,
             chart_hover: None,
             chart_span: None,
