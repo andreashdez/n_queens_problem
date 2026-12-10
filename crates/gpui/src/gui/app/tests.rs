@@ -273,7 +273,7 @@ fn a_preset_fills_in_every_setting_but_the_seed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_preset_list_takes_the_arrows_and_closes_on_esc_or_a_click_away(cx: &mut TestAppContext) {
+fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys(key_bindings()));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
@@ -282,40 +282,43 @@ fn the_preset_list_takes_the_arrows_and_closes_on_esc_or_a_click_away(cx: &mut T
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     let before = app.read_with(cx, |app, _| app.config);
-    let open = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| app.update(cx, |app, cx| app.toggle_presets(window, cx)));
+    let open = |which, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| app.update(cx, |app, cx| app.toggle_dropdown(which, window, cx)));
         cx.run_until_parked();
+    };
+    let highlight = |cx: &mut VisualTestContext| {
+        app.read_with(cx, |app, _| app.dropdown.map(|open| open.highlight))
     };
 
     // ↑ moves the highlight, stopping at the first preset, instead of growing the board.
-    open(cx);
+    open(Dropdown::Presets, cx);
     cx.simulate_keystrokes("up up up up up up up");
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.preset_list, Some(0));
-        assert_eq!(app.config, before);
-    });
+    assert_eq!(highlight(cx), Some(0));
+    assert_eq!(app.read_with(cx, |app, _| app.config), before);
     cx.simulate_keystrokes("down enter");
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.preset_list, None);
-        assert_eq!(app.config, Preset::ALL[1].config(before.seed));
-    });
+    assert_eq!(highlight(cx), None);
     let picked = app.read_with(cx, |app, _| app.config);
+    assert_eq!(picked, Preset::ALL[1].config(before.seed));
 
     // Esc closes the list without changing anything, and the shortcuts work again.
-    open(cx);
+    open(Dropdown::Presets, cx);
     cx.simulate_keystrokes("down escape");
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.preset_list, None);
-        assert_eq!(app.config, picked);
-    });
+    assert_eq!(highlight(cx), None);
+    assert_eq!(app.read_with(cx, |app, _| app.config), picked);
     cx.simulate_keystrokes("1");
     assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Slow);
 
-    // A click elsewhere in the window closes it too.
-    open(cx);
+    // The speed list opens on the speed in effect; its digits are not shortcuts.
+    open(Dropdown::Speed, cx);
+    assert_eq!(highlight(cx), Some(0));
+    cx.simulate_keystrokes("4 down down enter");
+    assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Fast);
+
+    // A click elsewhere in the window closes a list too.
+    open(Dropdown::Speed, cx);
     cx.simulate_click(point(px(1.0), px(1.0)), Modifiers::none());
-    assert_eq!(app.read_with(cx, |app, _| app.preset_list), None);
-    assert_eq!(app.read_with(cx, |app, _| app.config), picked);
+    assert_eq!(highlight(cx), None);
+    assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Fast);
 }
 
 /// The history holds each iteration exactly once, from zero to the latest.

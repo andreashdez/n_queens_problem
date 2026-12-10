@@ -5,8 +5,8 @@ use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
 use super::{
-    LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, SideTab, field::Field, outcome,
-    solver_label,
+    Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row, SideTab, field::Field,
+    outcome, solver_label,
 };
 use crate::gui::{
     history::{self, Entry, Slot},
@@ -225,6 +225,46 @@ impl NQueensApp {
                     .text_color(rgb(theme.muted_text))
                     .child(note),
             )
+    }
+
+    /// The preset the settings match, or Custom, on a button that drops down every
+    /// preset; picking one fills in its settings, keeping the seed.
+    fn render_preset_picker(
+        &self,
+        matching: Option<Preset>,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let idle = self.is_idle();
+        let current = matching.map_or("Custom", Preset::label);
+        let arrow = if self.is_open(Dropdown::Presets) {
+            "▴"
+        } else {
+            "▾"
+        };
+        let toggle = button(theme, "preset-picker", format!("{current} {arrow}"), idle)
+            .px_2()
+            .py_0()
+            .text_sm();
+        let rows = Preset::ALL.iter().map(|preset| Row {
+            label: preset.label().into(),
+            shortcut: None,
+        });
+        let picker = self.dropdown(
+            Dropdown::Presets,
+            toggle,
+            if idle {
+                "Pick a preset: it sets the solver, size, and every setting, and keeps the seed"
+            } else {
+                LOCKED_TIP
+            },
+            rows,
+            theme,
+            cx,
+        );
+        div()
+            .pt_1()
+            .child(setting_row(theme, "Preset").child(picker))
     }
 
     /// The solver, the board size, and the seed.

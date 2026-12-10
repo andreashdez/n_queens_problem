@@ -11,9 +11,9 @@ mod batch_panel;
 mod board_panel;
 mod charts;
 mod driver;
+mod dropdown;
 mod field;
 mod keys;
-mod preset_menu;
 mod side;
 mod toolbar;
 
@@ -34,6 +34,7 @@ use self::{
     batch_panel::Batch,
     board_panel::BoardDrag,
     driver::{Drive, Phase, Request, Speed},
+    dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
     keys::KEY_CONTEXT,
 };
@@ -149,10 +150,10 @@ pub struct NQueensApp {
     side_tab: SideTab,
     /// Where the side panel's tab is scrolled to, for its scroll indicator.
     side_scroll: ScrollHandle,
-    /// The highlighted row of the preset list, while the list is open.
-    preset_list: Option<usize>,
-    /// Focused while the preset list is open, so it takes the arrow keys.
-    preset_focus: FocusHandle,
+    /// The open dropdown list, if any.
+    dropdown: Option<OpenDropdown>,
+    /// Focused while a dropdown list is open, so it takes the arrow keys.
+    dropdown_focus: FocusHandle,
     chart_tab: ChartTab,
 
     /// The pointer's position across the charts, from 0.0 to 1.0, while it is over them.
@@ -207,8 +208,8 @@ impl NQueensApp {
                     this.finish_edit(window, cx);
                 },
             ),
-            cx.on_blur(&app.preset_focus, window, |this, _, cx| {
-                this.presets_blurred(cx)
+            cx.on_blur(&app.dropdown_focus, window, |this, _, cx| {
+                this.dropdown_blurred(cx);
             }),
             cx.observe_window_bounds(window, |this, window, _| {
                 this.window_size = Some(window.window_bounds().get_bounds().size);
@@ -259,8 +260,8 @@ impl NQueensApp {
             shown_entry: None,
             side_tab: SideTab::Settings,
             side_scroll: ScrollHandle::new(),
-            preset_list: None,
-            preset_focus: cx.focus_handle(),
+            dropdown: None,
+            dropdown_focus: cx.focus_handle(),
             chart_tab: ChartTab::Run,
             chart_hover: None,
             chart_span: None,
@@ -620,20 +621,41 @@ impl NQueensApp {
             Solver::MinConflicts => "passes",
         };
 
-        let speed_buttons = Speed::ALL.into_iter().zip(1..).map(|(speed, key)| {
-            let tip_text = speed.steps_per_second().map_or_else(
-                || format!("As fast as possible ({key})"),
-                |rate| {
-                    format!(
-                        "At most {} {iterations} a second ({key})",
-                        group_digits(rate)
-                    )
-                },
-            );
-            accent_button(theme, speed.label(), speed.label(), speed == self.speed)
-                .tooltip(tip(theme, tip_text))
-                .on_click(cx.listener(move |this, _, _, cx| this.select_speed(speed, cx)))
-        });
+        let speed_open = self.is_open(Dropdown::Speed);
+        let speed_toggle = fit_labels(
+            button(
+                theme,
+                "speed",
+                format!(
+                    "{} {}",
+                    self.speed.label(),
+                    if speed_open { "▴" } else { "▾" }
+                ),
+                true,
+            ),
+            &["10 ▾", "100 ▾", "1k ▾", "Max ▾"],
+        );
+        let speed_rows = Speed::ALL
+            .into_iter()
+            .zip(["1", "2", "3", "4"])
+            .map(|(speed, key)| {
+                let label = speed.steps_per_second().map_or_else(
+                    || "As fast as possible".into(),
+                    |rate| format!("At most {} {iterations} a second", group_digits(rate)).into(),
+                );
+                Row {
+                    label,
+                    shortcut: Some(key),
+                }
+            });
+        let speed = self.dropdown(
+            Dropdown::Speed,
+            speed_toggle,
+            format!("The most {iterations} a run takes a second (1–4)"),
+            speed_rows,
+            theme,
+            cx,
+        );
 
         div()
             .flex()
@@ -663,7 +685,7 @@ impl NQueensApp {
             )
             .child(div().w(px(16.0)))
             .child(label(theme, rate_label(self.config.solver)))
-            .children(speed_buttons)
+            .child(speed)
     }
 
     /// Run, Resume, or Pause, whichever the run's phase allows.
