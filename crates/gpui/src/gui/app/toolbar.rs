@@ -1,16 +1,16 @@
-//! The row under the stats: export the run as CSV and copy its CLI command. Notices
-//! about an export, a copy, or a typed value a field does not take show briefly
-//! under the board. The theme is picked in the View menu.
+//! The row under the stats: export the run as CSV, copy its CLI command, and pick the
+//! theme, which the View menu offers too. Notices about an export, a copy, or a typed
+//! value a field does not take show briefly under the board.
 
 use std::time::Duration;
 
 use gpui::{ClipboardItem, Context, SharedString, div, prelude::*};
 
-use super::{NQueensApp, driver::Phase, keys};
+use super::{Dropdown, NQueensApp, Row, driver::Phase, keys};
 use crate::gui::{
     export,
     theme::{Theme, ThemeChoice},
-    widgets::{button, tip},
+    widgets::{button, fit_labels, tip},
 };
 
 /// How long a notice stays up.
@@ -123,6 +123,38 @@ impl NQueensApp {
         } else {
             "Run a search to export it"
         };
+        let arrow = if self.is_open(Dropdown::Theme) {
+            "▴"
+        } else {
+            "▾"
+        };
+        let theme_toggle = fit_labels(
+            button(
+                theme,
+                "theme",
+                format!("Theme: {} {arrow}", self.theme_choice.label()),
+                true,
+            )
+            .text_sm(),
+            &["Theme: System ▾", "Theme: Dark ▾", "Theme: Light ▾"],
+        );
+        let theme_rows = ThemeChoice::ALL.iter().map(|choice| Row {
+            label: match choice {
+                ThemeChoice::System => "Match the system's appearance",
+                ThemeChoice::Dark => "Dark",
+                ThemeChoice::Light => "Light",
+            }
+            .into(),
+            shortcut: None,
+        });
+        let theme_picker = self.dropdown(
+            Dropdown::Theme,
+            theme_toggle,
+            "Light or dark colors, or the system's appearance; also in the View menu",
+            theme_rows,
+            theme,
+            cx,
+        );
 
         div()
             .w_full()
@@ -147,5 +179,6 @@ impl NQueensApp {
                     ))
                     .on_click(cx.listener(|this, _, _, cx| this.copy_cli_command(cx))),
             )
+            .child(theme_picker)
     }
 }

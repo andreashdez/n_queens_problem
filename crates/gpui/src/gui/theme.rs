@@ -156,6 +156,15 @@ impl ThemeChoice {
         Self::ALL.into_iter().find(|choice| choice.name() == name)
     }
 
+    /// The name the toolbar's theme button shows.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+        }
+    }
+
     /// The theme to draw with while the system's appearance is `appearance`.
     pub const fn resolve(self, appearance: WindowAppearance) -> &'static Theme {
         match self {

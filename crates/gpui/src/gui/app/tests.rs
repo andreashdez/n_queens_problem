@@ -314,6 +314,19 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
     cx.simulate_keystrokes("4 down down enter");
     assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Fast);
 
+    // The theme list opens on the theme in effect, and picking one switches to it.
+    assert_eq!(
+        app.read_with(cx, |app, _| app.theme_choice),
+        ThemeChoice::System
+    );
+    open(Dropdown::Theme, cx);
+    assert_eq!(highlight(cx), Some(0));
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.theme_choice),
+        ThemeChoice::Dark
+    );
+
     // A click elsewhere in the window closes a list too.
     open(Dropdown::Speed, cx);
     cx.simulate_click(point(px(1.0), px(1.0)), Modifiers::none());

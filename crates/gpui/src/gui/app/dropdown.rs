@@ -1,7 +1,8 @@
 //! Buttons that drop down a list of choices, floating over the window: the preset
-//! picker and the speed limit. A list takes ↑ ↓ to move its highlight, Enter or Space
-//! to pick the highlighted row, and Esc to close; a click elsewhere closes it too,
-//! since the window takes focus back from the list. One list is open at a time.
+//! picker, the speed limit, and the theme. A list takes ↑ ↓ to move its highlight,
+//! Enter or Space to pick the highlighted row, and Esc to close; a click elsewhere
+//! closes it too, since the window takes focus back from the list. One list is open
+//! at a time.
 
 use gpui::{
     Anchor, Context, Div, MouseButton, SharedString, Stateful, Window, anchored, deferred, div,
@@ -16,7 +17,11 @@ use super::{
         actions::{CloseDropdown, HighlightNext, HighlightPrevious, PickHighlighted},
     },
 };
-use crate::gui::{presets::Preset, theme::Theme, widgets::tip};
+use crate::gui::{
+    presets::Preset,
+    theme::{Theme, ThemeChoice},
+    widgets::tip,
+};
 
 /// The width of the check mark column, so the labels line up.
 const CHECK_WIDTH: f32 = 16.0;
@@ -25,6 +30,7 @@ const CHECK_WIDTH: f32 = 16.0;
 pub(super) enum Dropdown {
     Presets,
     Speed,
+    Theme,
 }
 
 impl Dropdown {
@@ -32,6 +38,7 @@ impl Dropdown {
         match self {
             Self::Presets => Preset::ALL.len(),
             Self::Speed => Speed::ALL.len(),
+            Self::Theme => ThemeChoice::ALL.len(),
         }
     }
 
@@ -41,6 +48,9 @@ impl Dropdown {
             Self::Presets => Preset::matching(&app.config)
                 .and_then(|matching| Preset::ALL.iter().position(|preset| *preset == matching)),
             Self::Speed => Speed::ALL.iter().position(|speed| *speed == app.speed),
+            Self::Theme => ThemeChoice::ALL
+                .iter()
+                .position(|choice| *choice == app.theme_choice),
         }
     }
 
@@ -48,8 +58,14 @@ impl Dropdown {
     fn enabled(self, app: &NQueensApp) -> bool {
         match self {
             Self::Presets => app.is_idle(),
-            Self::Speed => true,
+            Self::Speed | Self::Theme => true,
         }
+    }
+
+    /// Whether the list opens above its button instead of below, as for a button at
+    /// the bottom of the window.
+    const fn opens_up(self) -> bool {
+        matches!(self, Self::Theme)
     }
 }
 
@@ -115,6 +131,7 @@ impl NQueensApp {
         match which {
             Dropdown::Presets => self.apply_preset(Preset::ALL[row], cx),
             Dropdown::Speed => self.select_speed(Speed::ALL[row], cx),
+            Dropdown::Theme => self.select_theme(ThemeChoice::ALL[row], cx),
         }
     }
 
@@ -153,13 +170,19 @@ impl NQueensApp {
             })
             .when_some(open, |toggle, open| {
                 let list = self.render_list(which, open.highlight, rows, theme, cx);
-                // A zero-size point at the toggle's bottom right corner, where the list hangs.
+                // A zero-size point at the toggle's bottom right corner, where the list
+                // hangs, or at its top right corner, where it stands.
+                let (corner, anchor, offset) = if which.opens_up() {
+                    (div().top_0(), Anchor::BottomRight, px(-4.0))
+                } else {
+                    (div().bottom_0(), Anchor::TopRight, px(4.0))
+                };
                 toggle.child(
-                    div().absolute().bottom_0().right_0().child(
+                    corner.absolute().right_0().child(
                         deferred(
                             anchored()
-                                .anchor(Anchor::TopRight)
-                                .offset(point(px(0.0), px(4.0)))
+                                .anchor(anchor)
+                                .offset(point(px(0.0), offset))
                                 .snap_to_window_with_margin(px(8.0))
                                 .child(list),
                         )
