@@ -14,8 +14,8 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, button, fit_labels, format_elapsed, group_digits, label, option_button,
-        scroll_indicator, step_button, tip,
+        accent_button, button, fit_labels, format_elapsed, group_digits, label, scroll_indicator,
+        step_button, tip,
     },
 };
 
@@ -171,37 +171,51 @@ impl NQueensApp {
         let rows = Setting::visible(config).map(|setting| self.render_setting(setting, theme, cx));
 
         let strategy_row = (config.solver == Solver::Ga).then(|| {
-            let strategies = [
-                (
-                    SelectionStrategy::Roulette,
-                    "Roulette",
-                    "Pick each parent with a chance in proportion to its fitness",
-                ),
-                (
-                    SelectionStrategy::Tournament,
-                    "Tournament",
-                    "Pick each parent as the board with the fewest conflicts among a random few; Tournament size sets how many",
-                ),
-            ];
-            setting_row(theme, "Selection").child(div().flex().gap_1().children(strategies.map(
-                |(strategy, name, tip_text)| {
-                    option_button(
-                        theme,
-                        name,
-                        name,
-                        strategy == config.ga.selection_strategy,
-                        idle,
-                    )
-                    .px_2()
-                    .py_0()
-                    .tooltip(tip(theme, if idle { tip_text } else { LOCKED_TIP }))
-                    .when(idle, |button| {
-                        button.on_click(
-                            cx.listener(move |this, _, _, cx| this.select_strategy(strategy, cx)),
-                        )
-                    })
+            let strategy_label = |strategy| match strategy {
+                SelectionStrategy::Roulette => "Roulette",
+                SelectionStrategy::Tournament => "Tournament",
+            };
+            let open = self.is_open(Dropdown::Strategy);
+            let toggle = fit_labels(
+                button(
+                    theme,
+                    "strategy",
+                    format!(
+                        "{} {}",
+                        strategy_label(config.ga.selection_strategy),
+                        if open { "▴" } else { "▾" }
+                    ),
+                    idle,
+                )
+                .px_2()
+                .py_0()
+                .text_sm(),
+                &["Roulette ▾", "Tournament ▾"],
+            );
+            // Each row says how it picks parents.
+            let rows = SelectionStrategy::ALL.into_iter().map(|strategy| Row {
+                label: match strategy {
+                    SelectionStrategy::Roulette => "Roulette: a chance in proportion to fitness",
+                    SelectionStrategy::Tournament => {
+                        "Tournament: the fewest conflicts of a random few"
+                    }
+                }
+                .into(),
+                shortcut: None,
+            });
+            let picker = self.dropdown(
+                Dropdown::Strategy,
+                toggle,
+                if idle {
+                    "How each parent is picked; Tournament size sets how many boards a tournament compares"
+                } else {
+                    LOCKED_TIP
                 },
-            )))
+                rows,
+                theme,
+                cx,
+            );
+            setting_row(theme, "Selection").child(picker)
         });
         let note = if idle {
             "Click a value to type it. Changing a setting clears the board. Values in blue differ from the defaults."

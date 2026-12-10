@@ -327,6 +327,19 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
         ThemeChoice::Dark
     );
 
+    // The selection strategy list opens on the strategy in effect.
+    let strategy = app.read_with(cx, |app, _| app.config.ga.selection_strategy);
+    open(Dropdown::Strategy, cx);
+    assert_eq!(
+        highlight(cx),
+        SelectionStrategy::ALL.iter().position(|s| *s == strategy)
+    );
+    cx.simulate_keystrokes("up enter");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.config.ga.selection_strategy),
+        SelectionStrategy::Roulette
+    );
+
     // The solver list opens on the solver in effect; G and M are not shortcuts in it.
     open(Dropdown::Solver, cx);
     assert_eq!(highlight(cx), Some(0));

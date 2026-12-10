@@ -37,6 +37,10 @@ pub enum SelectionStrategy {
     Tournament,
 }
 
+impl SelectionStrategy {
+    pub const ALL: [Self; 2] = [Self::Roulette, Self::Tournament];
+}
+
 impl fmt::Display for SelectionStrategy {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
