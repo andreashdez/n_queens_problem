@@ -3,8 +3,8 @@
 use std::{fmt::Display, time::Duration};
 
 use gpui::{
-    AnyView, App, Bounds, Context, Div, ElementId, Rgba, ScrollHandle, SharedString, Stateful,
-    Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, Rgba, ScrollHandle, SharedString,
+    Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb, size, transparent_black,
 };
 
 use super::theme::Theme;
@@ -121,6 +121,60 @@ pub fn fit_labels(button: Stateful<Div>, labels: &[&'static str]) -> Stateful<Di
             .iter()
             .map(|label| div().invisible().h_0().child(*label)),
     )
+}
+
+/// The key context of a focused [`segmented`] control, which takes ← and →.
+pub const SEGMENTED_CONTEXT: &str = "Segmented";
+
+/// Tabs as one strip of joined segments, the selected one raised in the accent
+/// color, as macOS draws a segmented control. It takes keyboard focus with `focus`,
+/// as when one of its segments is clicked, and outlines itself while it has it.
+pub fn segmented(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    focus: &FocusHandle,
+    segments: impl IntoIterator<Item = Stateful<Div>>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .track_focus(focus)
+        .key_context(SEGMENTED_CONTEXT)
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .p(px(2.0))
+        .rounded_md()
+        // A border that is always there, so focus colors it without moving anything.
+        .border_1()
+        .border_color(transparent_black())
+        .focus(move |style| style.border_color(rgb(theme.accent)))
+        .bg(rgb(theme.background))
+        .text_sm()
+        .children(segments)
+}
+
+/// One segment of a [`segmented`] control. A disabled one is dimmed and ignores the
+/// pointer; give it no click handler.
+pub fn segment(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    selected: bool,
+    enabled: bool,
+) -> Stateful<Div> {
+    let segment = div().id(id).px_2().rounded_sm().child(text.into());
+    if selected {
+        segment
+            .bg(rgb(theme.accent))
+            .text_color(rgb(theme.on_accent))
+    } else if enabled {
+        segment
+            .text_color(rgb(theme.text))
+            .hover(move |style| style.bg(rgb(theme.button)))
+            .cursor_pointer()
+    } else {
+        segment.text_color(rgb(theme.disabled_text))
+    }
 }
 
 /// A small `−` / `+` button for a stepper.

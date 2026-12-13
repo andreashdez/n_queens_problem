@@ -15,7 +15,7 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, group_digits, label, step_button, tip},
+    widgets::{accent_button, group_digits, label, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -159,14 +159,6 @@ impl NQueensApp {
             self.set_span(Some(span.pan(f64::from(-delta.x / width), last)));
         }
         cx.notify();
-    }
-
-    fn show_chart_tab(&mut self, tab: ChartTab, cx: &mut Context<Self>) {
-        if self.chart_tab != tab {
-            self.chart_tab = tab;
-            self.chart_span = None;
-            cx.notify();
-        }
     }
 
     /// The readout above a run's charts: the hovered sample, or else the latest one.
@@ -364,7 +356,7 @@ impl NQueensApp {
             .p_4()
             .rounded_lg()
             .bg(rgb(theme.panel))
-            .child(self.render_chart_header(compared.is_some(), theme, cx))
+            .child(self.render_chart_header(theme, cx))
             .child(div().flex().flex_wrap().gap_3().children(legend))
             .child(
                 div()
@@ -423,50 +415,12 @@ impl NQueensApp {
     }
 
     /// The Progress and Compare A/B tabs, and the log-scale switch.
-    fn render_chart_header(
-        &self,
-        comparing: bool,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
-        let can_compare = self.runs.pair().is_some();
+    fn render_chart_header(&self, theme: &'static Theme, cx: &Context<Self>) -> gpui::Div {
         div()
             .flex()
             .items_center()
             .justify_between()
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        accent_button(theme, "chart-run", "Progress", !comparing)
-                            .px_2()
-                            .py_0()
-                            .tooltip(tip(theme, "Chart the run on the board"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_chart_tab(ChartTab::Run, cx);
-                            })),
-                    )
-                    .child(
-                        step_button(theme, "chart-compare", "Compare A/B", can_compare)
-                            .tooltip(tip(
-                                theme,
-                                if can_compare {
-                                    "Chart runs A and B together"
-                                } else {
-                                    "Pick runs A and B in the History tab to compare them"
-                                },
-                            ))
-                            .when(comparing, |tab| {
-                                tab.bg(rgb(theme.accent)).text_color(rgb(theme.on_accent))
-                            })
-                            .when(can_compare, |tab| {
-                                tab.on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_chart_tab(ChartTab::Compare, cx);
-                                }))
-                            }),
-                    ),
-            )
+            .child(self.render_chart_tabs(theme, cx))
             .child(
                 accent_button(theme, "log-scale", "Log scale", self.log_scale)
                     .px_2()

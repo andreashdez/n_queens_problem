@@ -15,6 +15,7 @@ mod dropdown;
 mod field;
 mod keys;
 mod side;
+mod tabs;
 mod toolbar;
 
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -150,11 +151,15 @@ pub struct NQueensApp {
     side_tab: SideTab,
     /// Where the side panel's tab is scrolled to, for its scroll indicator.
     side_scroll: ScrollHandle,
+    /// The side panel's tab strip, focused by clicking a tab so ← and → move through it.
+    side_tabs_focus: FocusHandle,
     /// The open dropdown list, if any.
     dropdown: Option<OpenDropdown>,
     /// Focused while a dropdown list is open, so it takes the arrow keys.
     dropdown_focus: FocusHandle,
     chart_tab: ChartTab,
+    /// The chart panel's tab strip, focused like the side panel's.
+    chart_tabs_focus: FocusHandle,
 
     /// The pointer's position across the charts, from 0.0 to 1.0, while it is over them.
     chart_hover: Option<f32>,
@@ -260,9 +265,11 @@ impl NQueensApp {
             shown_entry: None,
             side_tab: SideTab::Settings,
             side_scroll: ScrollHandle::new(),
+            side_tabs_focus: cx.focus_handle(),
             dropdown: None,
             dropdown_focus: cx.focus_handle(),
             chart_tab: ChartTab::Run,
+            chart_tabs_focus: cx.focus_handle(),
             chart_hover: None,
             chart_span: None,
             chart_drag: None,

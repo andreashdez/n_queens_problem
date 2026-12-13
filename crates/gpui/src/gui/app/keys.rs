@@ -7,7 +7,10 @@ use gpui::{Context, KeyBinding, Menu, MenuItem, prelude::*};
 use n_queens_problem::Solver;
 
 use super::{NQueensApp, driver::Speed};
-use crate::gui::{number_input, presets::Preset, settings::Direction, theme::ThemeChoice};
+use crate::gui::{
+    number_input, presets::Preset, settings::Direction, theme::ThemeChoice,
+    widgets::SEGMENTED_CONTEXT,
+};
 
 /// The window's actions.
 pub(super) mod actions {
@@ -59,6 +62,10 @@ pub(super) mod actions {
             PickHighlighted,
             /// Close the dropdown without changing anything.
             CloseDropdown,
+            /// Select the tab to the left in the focused tab strip.
+            PreviousTab,
+            /// Select the tab to the right in the focused tab strip.
+            NextTab,
         ]
     );
 }
@@ -66,28 +73,34 @@ pub(super) mod actions {
 pub use actions::Quit;
 use actions::{
     CancelBatch, CloseDropdown, CopyCliCommand, ExportCsv, HighlightNext, HighlightPrevious,
-    LargerBoard, NewSeed, NextAttackedQueen, PickHighlighted, PresetDemo, PresetHugeBoard,
+    LargerBoard, NewSeed, NextAttackedQueen, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard,
     PresetHybrid, PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen,
-    ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast,
-    SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem,
-    ToggleRun,
+    PreviousTab, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard,
+    SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight,
+    ThemeSystem, ToggleRun,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
 /// An open dropdown list's context. It takes the arrows, Enter, Space, and Esc.
 pub(super) const DROPDOWN_CONTEXT: &str = "Dropdown";
 
-/// The window's keyboard shortcuts, and the keys of its number fields and dropdowns.
-/// The menus show the shortcuts, and [`SHORTCUT_HINT`] repeats the most used.
+/// The window's keyboard shortcuts, and the keys of its number fields, dropdowns, and
+/// tab strips. The menus show the shortcuts, and [`SHORTCUT_HINT`] repeats the most used.
 pub fn key_bindings() -> Vec<KeyBinding> {
     // Keys without a modifier would be typed into a field or move through a dropdown
     // instead.
     let context = Some("NQueens && !NumberField && !Dropdown");
     let dropdown = Some(DROPDOWN_CONTEXT);
+    let tabs = Some(SEGMENTED_CONTEXT);
     let shortcuts = [
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("space", ToggleRun, context),
-        KeyBinding::new("right", StepOnce, context),
+        // A focused tab strip takes → to move right, keeping the other shortcuts.
+        KeyBinding::new(
+            "right",
+            StepOnce,
+            Some("NQueens && !NumberField && !Dropdown && !Segmented"),
+        ),
         KeyBinding::new("escape", StopRun, context),
         KeyBinding::new("r", ResetBoard, context),
         KeyBinding::new("down", SmallerBoard, context),
@@ -110,6 +123,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", PickHighlighted, dropdown),
         KeyBinding::new("space", PickHighlighted, dropdown),
         KeyBinding::new("escape", CloseDropdown, dropdown),
+        KeyBinding::new("left", PreviousTab, tabs),
+        KeyBinding::new("right", NextTab, tabs),
     ];
     shortcuts
         .into_iter()

@@ -356,6 +356,40 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
     assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Fast);
 }
 
+#[gpui::test]
+fn a_focused_tab_strip_takes_the_arrows_and_leaves_the_other_shortcuts(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.run_until_parked();
+    let focus = |handle: fn(&NQueensApp) -> &FocusHandle, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let handle = handle(app.read(cx)).clone();
+            handle.focus(window, cx);
+        });
+        cx.run_until_parked();
+    };
+
+    // → moves through the side panel's tabs and stops at the last instead of stepping.
+    focus(|app| &app.side_tabs_focus, cx);
+    cx.simulate_keystrokes("right right right");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.side_tab, SideTab::Batch);
+        assert!(app.progress.is_none(), "→ does not step");
+    });
+    cx.simulate_keystrokes("left");
+    assert_eq!(app.read_with(cx, |app, _| app.side_tab), SideTab::History);
+    // The other shortcuts still work.
+    cx.simulate_keystrokes("1");
+    assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Slow);
+
+    // Compare A/B is skipped until two runs are picked to compare.
+    focus(|app| &app.chart_tabs_focus, cx);
+    cx.simulate_keystrokes("right");
+    assert_eq!(app.read_with(cx, |app, _| app.chart_tab), ChartTab::Run);
+}
+
 /// The history holds each iteration exactly once, from zero to the latest.
 fn assert_history_matches_progress(app: &Entity<NQueensApp>, cx: &TestAppContext) {
     app.read_with(cx, |app, _| {

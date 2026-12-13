@@ -20,28 +20,11 @@ use crate::gui::{
 };
 
 impl NQueensApp {
-    fn show_side_tab(&mut self, tab: SideTab, cx: &mut Context<Self>) {
-        self.side_tab = tab;
-        cx.notify();
-    }
-
     pub(super) fn render_side_panel(
         &self,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let tab = |id: &'static str, text: String, side_tab: SideTab| {
-            accent_button(theme, id, text, self.side_tab == side_tab)
-                .px_2()
-                .py_0()
-                .text_sm()
-                .on_click(cx.listener(move |this, _, _, cx| this.show_side_tab(side_tab, cx)))
-        };
-        let history_label = if self.runs.is_empty() {
-            "History".to_owned()
-        } else {
-            format!("History ({})", self.runs.len())
-        };
         let action = self.render_side_action(theme, cx);
 
         // The panel takes the height its tab needs, leaving the rest to the charts;
@@ -74,22 +57,7 @@ impl NQueensApp {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .gap_1()
-                            .child(tab(
-                                "tab-settings",
-                                "Settings".to_owned(),
-                                SideTab::Settings,
-                            ))
-                            .child(tab("tab-history", history_label, SideTab::History))
-                            .child(tab(
-                                "tab-batch",
-                                self.batch.tab_label().to_owned(),
-                                SideTab::Batch,
-                            )),
-                    )
+                    .child(self.render_side_tabs(theme, cx))
                     .child(action),
             )
             .child(
