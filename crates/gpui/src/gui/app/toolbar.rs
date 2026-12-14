@@ -121,8 +121,10 @@ impl NQueensApp {
         cx.notify();
     }
 
+    /// Export and Theme in a row, or `stacked` in a column at the stats stack's foot.
     pub(super) fn render_toolbar(
         &self,
+        stacked: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -131,7 +133,10 @@ impl NQueensApp {
         } else {
             "▾"
         };
-        let export_toggle = compact_button(theme, "export", format!("Export {export_arrow}"), true);
+        // Centered, for when the stats stack stretches it.
+        let export_toggle = compact_button(theme, "export", format!("Export {export_arrow}"), true)
+            .flex()
+            .justify_center();
         // A dimmed Export CSV says why, since the list's rows have no tooltips.
         let csv_label = if self.can_export() {
             "Export CSV…"
@@ -193,11 +198,15 @@ impl NQueensApp {
         );
 
         div()
-            .w_full()
-            .justify_center()
             .flex()
-            .items_center()
             .gap_2()
+            .map(|toolbar| {
+                if stacked {
+                    toolbar.flex_col()
+                } else {
+                    toolbar.w_full().justify_center().items_center()
+                }
+            })
             .child(export_menu)
             .child(theme_picker)
     }

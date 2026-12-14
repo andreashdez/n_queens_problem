@@ -482,7 +482,8 @@ impl NQueensApp {
         }
     }
 
-    fn render_stats(&self, theme: &'static Theme) -> impl IntoElement {
+    /// The stats as a row, or `stacked` as a column, each card as wide as the widest.
+    fn render_stats(&self, stacked: bool, theme: &'static Theme) -> impl IntoElement {
         let (status, status_color) = self.status(theme);
         let iteration_label = match self.config.solver {
             Solver::Ga => "Epoch",
@@ -500,11 +501,12 @@ impl NQueensApp {
         div()
             .flex()
             .flex_col()
-            .items_center()
+            .when(!stacked, |stats| stats.items_center())
             .gap_2()
             .child(
                 div()
                     .flex()
+                    .when(stacked, |cards| cards.flex_col())
                     .gap_2()
                     .child(stat(theme, "Status", status, Some(status_color)))
                     .child(
@@ -548,8 +550,26 @@ impl NQueensApp {
                     )),
             )
             .when_some(self.error.clone(), |stats, error| {
-                stats.child(div().text_sm().text_color(rgb(theme.error)).child(error))
+                stats.child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(theme.error))
+                        // In a stack, the message wraps to the cards' width, not widens it.
+                        .when(stacked, |message| message.w_0().min_w_full())
+                        .child(error),
+                )
             })
+    }
+
+    /// The stats and the toolbar in a column beside the board, the toolbar at its foot.
+    fn render_stats_stack(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .gap_4()
+            .child(self.render_stats(true, theme))
+            .child(self.render_toolbar(true, theme, cx))
     }
 
     /// How the run on the board ended, if it has, in the outcome's color.
@@ -741,6 +761,7 @@ impl NQueensApp {
 impl Render for NQueensApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme_choice.resolve(window.appearance());
+        let stacked = stats_beside(window.viewport_size());
         self.bind_actions(div(), cx)
             .font_features(tabular_figures())
             .key_context(KEY_CONTEXT)
@@ -769,9 +790,16 @@ impl Render for NQueensApp {
                     .justify_center()
                     .gap_4()
                     .child(self.render_controls(theme, cx))
-                    .child(self.render_board(theme, cx))
-                    .child(self.render_stats(theme))
-                    .child(self.render_toolbar(theme, cx)),
+                    .child(self.render_board(
+                        stacked.then(|| self.render_stats_stack(theme, cx).into_any_element()),
+                        theme,
+                        cx,
+                    ))
+                    .when(!stacked, |column| {
+                        column
+                            .child(self.render_stats(false, theme))
+                            .child(self.render_toolbar(false, theme, cx))
+                    }),
             )
             .child(
                 div()
@@ -784,6 +812,29 @@ impl Render for NQueensApp {
                     .child(self.render_charts(theme, cx)),
             )
     }
+}
+
+/// Whether the stats and toolbar stand beside the board rather than under it: beside
+/// when that leaves the board at least as large, as in a window wider than it is
+/// tall. The heights and width here are the layout's, rounded.
+fn stats_beside(viewport: Size<Pixels>) -> bool {
+    /// The padding around the window's content.
+    const PADDING: f32 = 16.0;
+    /// The gap before the side column.
+    const GAP: f32 = 24.0;
+    /// The settings line and run controls above the board, and the gap under them.
+    const ABOVE: f32 = 72.0;
+    /// The line under the board, and the gap over it.
+    const BELOW: f32 = 26.0;
+    /// The stats row and the toolbar, and the gaps over them, when under the board.
+    const UNDER: f32 = 108.0;
+    /// The stack of stats beside the board, and the gap between them.
+    const STACK: f32 = 166.0;
+    let width = f32::from(viewport.width) - 2.0 * PADDING - GAP - CHART_PANEL_WIDTH;
+    let height = f32::from(viewport.height) - 2.0 * PADDING - ABOVE - BELOW;
+    let beside = (width - STACK).min(height);
+    let under = width.min(height - UNDER);
+    beside >= under
 }
 
 const fn solver_label(solver: Solver) -> &'static str {

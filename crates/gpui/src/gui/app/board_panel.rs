@@ -8,8 +8,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollEvent, SharedString, canvas, div, point, prelude::*, px, rgb, rgba, size,
+    AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, ScrollEvent, SharedString, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
 use n_queens_problem::ga::StopReason;
 
@@ -205,8 +205,12 @@ impl NQueensApp {
         cx.notify();
     }
 
+    /// The board and the line under it. With `beside`, such as the stats, the board
+    /// stays square at the height it gets, and `beside` stands to its left, the two
+    /// centered together; without, the board fills the area and centers in it.
     pub(super) fn render_board(
         &self,
+        beside: Option<AnyElement>,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -273,8 +277,74 @@ impl NQueensApp {
             theme.board_border
         };
 
-        // The board fills the space the controls and stats leave, down to its
-        // minimum, staying square inside whatever area it gets.
+        let area = div()
+            .id("board")
+            .relative()
+            .min_h(px(MIN_FRAMED_PIXELS))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                this.move_over_board(event, cx);
+            }))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !hovered {
+                    this.leave_board(cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.press_board(event, cx);
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, _, cx| {
+                    this.release_board(event, cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.board_drag = None),
+            )
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                this.scroll_board(event, cx);
+            }))
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        let frame = centered_square(bounds);
+                        let squares = frame.inset(px(BORDER));
+                        board_bounds.set(Some(squares));
+                        (frame, squares)
+                    },
+                    move |_, (frame, squares), window, cx| {
+                        window.paint_quad(board::ring(frame, px(BORDER), frame_color));
+                        board.paint(squares, window, cx);
+                    },
+                )
+                .size_full(),
+            )
+            .children(placeholder);
+        let board = match beside {
+            // As wide as it is tall, narrowing if the row is short of width.
+            Some(beside) => div()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .flex()
+                .justify_center()
+                .gap_4()
+                .child(beside)
+                .child(area.aspect_square().min_w(px(0.0))),
+            None => div()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .flex()
+                .child(area.flex_1()),
+        };
+
+        // The board fills the space the controls leave, down to its minimum, staying
+        // square inside whatever area it gets.
         div()
             .flex_1()
             .min_h(px(0.0))
@@ -283,57 +353,7 @@ impl NQueensApp {
             .flex_col()
             .items_center()
             .gap_2()
-            .child(
-                div()
-                    .id("board")
-                    .relative()
-                    .flex_1()
-                    .w_full()
-                    .min_h(px(MIN_FRAMED_PIXELS))
-                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                        this.move_over_board(event, cx);
-                    }))
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        if !hovered {
-                            this.leave_board(cx);
-                        }
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                            this.press_board(event, cx);
-                        }),
-                    )
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                            this.release_board(event, cx);
-                        }),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, _| this.board_drag = None),
-                    )
-                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                        this.scroll_board(event, cx);
-                    }))
-                    .child(
-                        canvas(
-                            move |bounds, _, _| {
-                                let frame = centered_square(bounds);
-                                let squares = frame.inset(px(BORDER));
-                                board_bounds.set(Some(squares));
-                                (frame, squares)
-                            },
-                            move |_, (frame, squares), window, cx| {
-                                window.paint_quad(board::ring(frame, px(BORDER), frame_color));
-                                board.paint(squares, window, cx);
-                            },
-                        )
-                        .size_full(),
-                    )
-                    .children(placeholder),
-            )
+            .child(board)
             .child(
                 div()
                     .h(px(18.0))
