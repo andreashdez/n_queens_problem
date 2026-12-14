@@ -1,10 +1,8 @@
-//! The row under the stats: the export menu, to save the run as CSV or copy its CLI
-//! command, and the theme picker, which the View menu offers too. Notices about an
-//! export, a copy, or a typed value a field does not take show briefly under the board.
+//! The export menu, to save the run as CSV or copy its CLI command, and the theme
+//! picker, which the View menu offers too; under the stats or at the stats stack's
+//! foot. A CSV that cannot be saved is reported in an alert.
 
-use std::time::Duration;
-
-use gpui::{ClipboardItem, Context, SharedString, div, prelude::*};
+use gpui::{ClipboardItem, Context, PromptLevel, Window, div, prelude::*};
 
 use super::{Dropdown, NQueensApp, Row, driver::Phase, keys};
 use crate::gui::{
@@ -12,9 +10,6 @@ use crate::gui::{
     theme::{Theme, ThemeChoice},
     widgets::{compact_button, fit_labels},
 };
-
-/// How long a notice stays up.
-const NOTICE_DURATION: Duration = Duration::from_secs(6);
 
 /// A row of the export menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,8 +31,9 @@ impl NQueensApp {
             && !self.history.is_empty()
     }
 
-    /// Asks where to save the run on the board, then writes its CSV in the background.
-    pub(super) fn export_csv(&self, cx: &Context<Self>) {
+    /// Asks where to save the run on the board, then writes its CSV in the background,
+    /// with an alert if the dialog or the write fails.
+    pub(super) fn export_csv(&self, window: &Window, cx: &Context<Self>) {
         if !self.can_export() {
             return;
         }
@@ -51,40 +47,25 @@ impl NQueensApp {
             &export::export_directory(),
             Some(&export::file_name(&config)),
         );
-        cx.spawn(async move |this, cx| {
-            let path = match chosen.await {
-                Ok(Ok(Some(path))) => path,
+        cx.spawn_in(window, async move |_, cx| {
+            let failure = match chosen.await {
+                Ok(Ok(Some(path))) => cx
+                    .background_executor()
+                    .spawn(async move { export::write_csv(&path, &config, &progress, &samples) })
+                    .await
+                    .err()
+                    .map(|error| ("Could not save the CSV", error.to_string())),
                 // Cancelled, or the window closed while the dialog was open.
-                Ok(Ok(None)) | Err(_) => return,
-                Ok(Err(error)) => {
-                    this.update(cx, |app, cx| {
-                        app.show_notice(
-                            format!("Could not open the save dialog: {error}"),
-                            true,
-                            cx,
-                        );
-                    })
-                    .ok();
-                    return;
-                }
+                Ok(Ok(None)) | Err(_) => None,
+                Ok(Err(error)) => Some(("Could not open the save dialog", error.to_string())),
             };
-            let written = cx
-                .background_executor()
-                .spawn(async move {
-                    export::write_csv(&path, &config, &progress, &samples).map(|()| path)
+            if let Some((message, detail)) = failure {
+                cx.update(|window, cx| {
+                    // The alert has one button, so which closed it does not matter.
+                    drop(window.prompt(PromptLevel::Critical, message, Some(&detail), &["OK"], cx));
                 })
-                .await;
-            this.update(cx, |app, cx| match written {
-                Ok(path) => {
-                    let name = path.file_name().map_or_else(
-                        || path.display().to_string(),
-                        |name| name.to_string_lossy().into_owned(),
-                    );
-                    app.show_notice(format!("Saved {name}"), false, cx);
-                }
-                Err(error) => app.show_notice(format!("Could not save the CSV: {error}"), true, cx),
-            })
-            .ok();
+                .ok();
+            }
         })
         .detach();
     }
@@ -92,32 +73,12 @@ impl NQueensApp {
     /// Copies the command that runs the current settings with the command-line crate.
     pub(super) fn copy_cli_command(&mut self, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(&self.config)));
-        self.show_notice(
-            "Copied. Run it in a checkout of this project.".to_owned(),
-            false,
-            cx,
-        );
     }
 
     pub(super) fn select_theme(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
         self.theme_choice = choice;
         keys::check_theme(choice);
         self.persist(cx);
-        cx.notify();
-    }
-
-    /// Shows a notice for a few seconds; an error shows in the error color.
-    pub(super) fn show_notice(&mut self, text: String, error: bool, cx: &mut Context<Self>) {
-        self.notice = Some((SharedString::from(text), error));
-        // Replacing the task cancels the timer of an earlier notice.
-        self.notice_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTICE_DURATION).await;
-            this.update(cx, |app, cx| {
-                app.notice = None;
-                cx.notify();
-            })
-            .ok();
-        }));
         cx.notify();
     }
 

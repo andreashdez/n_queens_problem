@@ -865,7 +865,6 @@ fn copy_cli_command_puts_the_current_settings_on_the_clipboard(cx: &mut TestAppC
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     let expected = app.read_with(cx, |app, _| crate::gui::export::cli_command(&app.config));
     assert_eq!(copied, Some(expected));
-    assert!(app.read_with(cx, |app, _| app.notice.is_some()));
 }
 
 #[gpui::test]
@@ -907,14 +906,7 @@ fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext)
     cx.update(|window, cx| app.update(cx, |app, cx| app.start_edit(population, window, cx)));
     cx.run_until_parked();
     cx.simulate_keystrokes("5 enter");
-    app.read_with(cx, |app, cx| {
-        assert!(app.field_input.read(cx).is_flagged());
-        let notice = app
-            .notice
-            .as_ref()
-            .map(|(text, error)| (text.as_ref(), *error));
-        assert_eq!(notice, Some(("Population is 10–10\u{202f}000.", true)));
-    });
+    app.read_with(cx, |app, cx| assert!(app.field_input.read(cx).is_flagged()));
     cx.simulate_keystrokes("backspace 7 5 0 enter");
     app.read_with(cx, |app, _| {
         assert!(app.editing.is_none());

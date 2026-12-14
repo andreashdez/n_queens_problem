@@ -85,7 +85,7 @@ pub(super) const KEY_CONTEXT: &str = "NQueens";
 pub(super) const DROPDOWN_CONTEXT: &str = "Dropdown";
 
 /// The window's keyboard shortcuts, and the keys of its number fields, dropdowns, and
-/// tab strips. The menus show the shortcuts, and [`SHORTCUT_HINT`] repeats the most used.
+/// tab strips. The menus show the shortcuts.
 pub fn key_bindings() -> Vec<KeyBinding> {
     // Keys without a modifier would be typed into a field or move through a dropdown
     // instead.
@@ -131,10 +131,6 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         .chain(number_input::key_bindings())
         .collect()
 }
-
-/// What the line under the board says while it has nothing else to explain.
-pub(super) const SHORTCUT_HINT: &str =
-    "Space runs or pauses · → steps · Esc stops · every shortcut is in the menus";
 
 /// The menu bar: every action, with its shortcut.
 pub fn menus() -> Vec<Menu> {
@@ -286,7 +282,9 @@ impl NQueensApp {
                 }))
             })
             .when(self.can_export(), |root| {
-                root.on_action(cx.listener(|this, _: &ExportCsv, _, cx| this.export_csv(cx)))
+                root.on_action(cx.listener(|this, _: &ExportCsv, window, cx| {
+                    this.export_csv(window, cx);
+                }))
             })
             .when(!self.batch.is_running(), |root| {
                 root.on_action(cx.listener(|this, _: &RunBatch, _, cx| this.start_batch(cx)))

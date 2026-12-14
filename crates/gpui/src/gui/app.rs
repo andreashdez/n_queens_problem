@@ -49,8 +49,8 @@ use super::{
     store::{Saved, SavedConfig, Store},
     theme::{Theme, ThemeChoice},
     widgets::{
-        accent_button, board_size, button, compact, compact_button, fit_labels, format_elapsed,
-        group_digits, label, reserve_width, stat, tabular_figures, tip,
+        accent_button, button, compact, compact_button, fit_labels, format_elapsed, group_digits,
+        label, reserve_width, stat, tabular_figures, tip,
     },
 };
 
@@ -186,9 +186,6 @@ pub struct NQueensApp {
     store: Option<Store>,
     /// The window's size, saved so the next launch opens at the same size.
     window_size: Option<Size<Pixels>>,
-    /// A short message about the last export or copy, and the task that clears it.
-    notice: Option<(SharedString, bool)>,
-    notice_task: Option<Task<()>>,
     /// The pending settings write; replacing it restarts the delay.
     save_task: Option<Task<()>>,
 
@@ -292,8 +289,6 @@ impl NQueensApp {
             theme_choice: ThemeChoice::from_name(&saved.theme).unwrap_or(ThemeChoice::System),
             store: None,
             window_size: None,
-            notice: None,
-            notice_task: None,
             save_task: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: Vec::new(),
@@ -576,59 +571,6 @@ impl NQueensApp {
             .child(self.render_toolbar(true, theme, cx))
     }
 
-    /// How the run on the board ended, if it has, in the outcome's color.
-    fn headline(&self, theme: &Theme) -> Option<(String, Rgba)> {
-        let progress = self.progress.as_deref()?;
-        let reason = progress.stop_reason?;
-        let (outcome, color) = outcome(reason, theme);
-        let iterations = match (self.config.solver, progress.iteration) {
-            (Solver::Ga, 1) => "1 epoch".to_owned(),
-            (Solver::Ga, count) => format!("{} epochs", group_digits(count)),
-            (Solver::MinConflicts, 1) => "1 pass".to_owned(),
-            (Solver::MinConflicts, count) => format!("{} passes", group_digits(count)),
-        };
-        let conflicts = progress.board.get_conflicts_sum();
-        let text = match reason {
-            StopReason::Solved => format!("{outcome} in {iterations}"),
-            StopReason::Unsolvable => outcome.to_owned(),
-            StopReason::EpochLimit | StopReason::Cancelled => format!(
-                "{outcome} after {iterations} · {} conflict{} left",
-                group_digits(conflicts),
-                if conflicts == 1 { "" } else { "s" }
-            ),
-        };
-        Some((text, color))
-    }
-
-    /// How the run on the board ended, if it has, and what the next run uses, since
-    /// its settings live in the side panel; above the run controls.
-    fn render_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
-        let config = &self.config;
-        let settings = format!(
-            "{} · {} · seed {}",
-            solver_label(config.solver),
-            board_size(config.size),
-            group_digits(config.seed)
-        );
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .text_sm()
-                    .when_some(self.headline(theme), |line, (text, color)| {
-                        line.child(div().text_color(color).child(text))
-                            .child(label(theme, "·"))
-                    })
-                    .child(label(theme, settings)),
-            )
-            .child(self.render_run_row(theme, cx))
-    }
-
     /// Run, Step, Stop, and Reset, and the speed limit.
     fn render_run_row(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let main_button = fit_labels(
@@ -793,7 +735,7 @@ impl Render for NQueensApp {
                     .items_center()
                     .justify_center()
                     .gap_4()
-                    .child(self.render_controls(theme, cx))
+                    .child(self.render_run_row(theme, cx))
                     .child(self.render_board(
                         stacked.then(|| self.render_stats_stack(theme, cx)),
                         theme,
@@ -826,16 +768,14 @@ fn stats_beside(viewport: Size<Pixels>) -> bool {
     const PADDING: f32 = 16.0;
     /// The gap before the side column.
     const GAP: f32 = 24.0;
-    /// The settings line and run controls above the board, and the gap under them.
-    const ABOVE: f32 = 72.0;
-    /// The line under the board, and the gap over it.
-    const BELOW: f32 = 26.0;
+    /// The run controls above the board, and the gap under them.
+    const ABOVE: f32 = 41.0;
     /// The stats row and the toolbar, and the gaps over them, when under the board.
     const UNDER: f32 = 108.0;
     /// The stack of stats beside the board, and the gap between them.
     const STACK: f32 = 166.0;
     let width = f32::from(viewport.width) - 2.0 * PADDING - GAP - CHART_PANEL_WIDTH;
-    let height = f32::from(viewport.height) - 2.0 * PADDING - ABOVE - BELOW;
+    let height = f32::from(viewport.height) - 2.0 * PADDING - ABOVE;
     let beside = (width - STACK).min(height);
     let under = width.min(height - UNDER);
     beside >= under

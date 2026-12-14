@@ -44,8 +44,8 @@ impl Field {
         }
     }
 
-    /// `config` with the typed `text` applied, or what the field takes instead.
-    fn applied(self, config: &RunConfig, text: &str) -> Result<RunConfig, String> {
+    /// `config` with the typed `text` applied, or `None` when the field does not take it.
+    fn applied(self, config: &RunConfig, text: &str) -> Option<RunConfig> {
         let value = text.parse::<u64>().ok();
         let mut config = *config;
         let accepted = match self {
@@ -57,21 +57,7 @@ impl Field {
                 .is_some(),
             Self::Setting(setting) => value.is_some_and(|value| setting.set(&mut config, value)),
         };
-        if accepted {
-            return Ok(config);
-        }
-        Err(match self {
-            Self::Seed => format!(
-                "The seed is a whole number up to {}.",
-                group_digits(u64::MAX)
-            ),
-            Self::Size => format!(
-                "The board size is {}–{}.",
-                MIN_BOARD_SIZE,
-                group_digits(MAX_BOARD_SIZE)
-            ),
-            Self::Setting(setting) => format!("{} is {}.", setting.label(), setting.range()),
-        })
+        accepted.then_some(config)
     }
 
     /// The typed value one step `direction`, or the current value when the field does
@@ -131,21 +117,18 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// Applies the typed value, or flags it and says what the field takes.
+    /// Applies the typed value, or flags it; the field's tooltip says what it takes.
     fn commit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(field) = self.editing else {
             return;
         };
         match field.applied(&self.config, self.field_input.read(cx).text()) {
-            Ok(config) => {
+            Some(config) => {
                 self.editing = None;
                 self.focus_handle.focus(window, cx);
                 self.update_config(|current| *current = config, cx);
             }
-            Err(message) => {
-                self.field_input.update(cx, |input, cx| input.flag(cx));
-                self.show_notice(message, true, cx);
-            }
+            None => self.field_input.update(cx, |input, cx| input.flag(cx)),
         }
         cx.notify();
     }
@@ -163,7 +146,7 @@ impl NQueensApp {
         };
         if field
             .applied(&self.config, self.field_input.read(cx).text())
-            .is_ok()
+            .is_some()
         {
             self.commit_edit(window, cx);
         } else {
@@ -266,10 +249,10 @@ mod tests {
                 .applied(&config(), text)
                 .map(|config| config.seed)
         };
-        assert_eq!(seed("712"), Ok(712));
-        assert_eq!(seed(&u64::MAX.to_string()), Ok(u64::MAX));
+        assert_eq!(seed("712"), Some(712));
+        assert_eq!(seed(&u64::MAX.to_string()), Some(u64::MAX));
         assert!(
-            seed(&"9".repeat(MAX_DIGITS)).is_err(),
+            seed(&"9".repeat(MAX_DIGITS)).is_none(),
             "twenty nines do not fit in a u64"
         );
     }
@@ -281,23 +264,20 @@ mod tests {
                 .applied(&config(), text)
                 .map(|config| config.size)
         };
-        assert_eq!(size("4"), Ok(4));
-        assert_eq!(size("5000"), Ok(5_000));
-        assert_eq!(size("1234"), Ok(1_234), "any size, not only the steps");
-        assert!(size("3").is_err());
-        assert!(size("5001").is_err());
-        assert!(size("70000").is_err(), "past u16");
-        assert!(size("").is_err());
+        assert_eq!(size("4"), Some(4));
+        assert_eq!(size("5000"), Some(5_000));
+        assert_eq!(size("1234"), Some(1_234), "any size, not only the steps");
+        assert!(size("3").is_none());
+        assert!(size("5001").is_none());
+        assert!(size("70000").is_none(), "past u16");
+        assert!(size("").is_none());
     }
 
     #[test]
-    fn a_rejected_setting_says_what_it_takes() {
+    fn a_setting_takes_only_its_range() {
         let field = Field::Setting(Setting::MutationRate);
         assert_eq!(field.digits(&config()), "16");
-        assert_eq!(
-            field.applied(&config(), "250"),
-            Err("Mutation rate is 0–100 %.".to_owned())
-        );
+        assert_eq!(field.applied(&config(), "250"), None);
         let applied = field.applied(&config(), "40").unwrap();
         assert_eq!(Setting::MutationRate.value(&applied), "40 %");
     }

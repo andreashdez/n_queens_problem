@@ -184,7 +184,7 @@ impl NQueensApp {
             Dropdown::Solver => self.select_solver(Solver::ALL[row], cx),
             Dropdown::Strategy => self.select_strategy(SelectionStrategy::ALL[row], cx),
             Dropdown::Export => match ExportItem::ALL[row] {
-                ExportItem::Csv => self.export_csv(cx),
+                ExportItem::Csv => self.export_csv(window, cx),
                 ExportItem::CliCommand => self.copy_cli_command(cx),
             },
         }

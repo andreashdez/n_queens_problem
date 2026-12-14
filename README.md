@@ -14,7 +14,7 @@ Both apps use the same library, so a seed gives the same run in each.
 
 ## Status
 
-Usable on macOS, the only platform CI builds the app on. In the **Settings** tab, pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run above the board. A line above the run controls repeats the solver, size, and seed the next run uses. The solver runs in the background, and the board and stats (status, epoch or pass, best conflicts so far, restarts, solver time, and epochs or passes per second of solver time) update while it searches.
+Usable on macOS, the only platform CI builds the app on. In the **Settings** tab, pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run above the board. The solver runs in the background, and the board and stats (status, epoch or pass, best conflicts so far, restarts, solver time, and epochs or passes per second of solver time) update while it searches.
 
 **−** and **+** change the board size by 1 up to 100, by 10 up to 1,000, and by 100 above that; click the size to type any size from 4 to 5,000. The board grows to fill the window. On boards too large for the window to show every square, the checker pattern is left out and each queen is a small square mark, with attacked queens drawn on top. Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
@@ -22,12 +22,12 @@ Usable on macOS, the only platform CI builds the app on. In the **Settings** tab
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
 - **Epochs/s** (or **Passes/s** for min-conflicts) limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board; a run it ends is kept in the history as stopped.
-- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, **Large board · 100×100**, **Min-conflicts · 100×100**, and **Min-conflicts · 5000×5000**. A preset sets the solver, size, and every setting, and keeps the seed. Below them come the solver, board size, and seed, then the chosen solver's settings: the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Change them with **−** and **+** or by clicking a value and typing one within the buttons' range (rates in whole percent). A value out of range turns the field red, and the shortcut line says what it takes. Changed values show in blue, and **Defaults** restores them.
+- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, **Large board · 100×100**, **Min-conflicts · 100×100**, and **Min-conflicts · 5000×5000**. A preset sets the solver, size, and every setting, and keeps the seed. Below them come the solver, board size, and seed, then the chosen solver's settings: the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Change them with **−** and **+** or by clicking a value and typing one within the buttons' range (rates in whole percent). A value out of range turns the field red; its tooltip says what it takes. Changed values show in blue, and **Defaults** restores them.
 - While a run plays or is paused, the solver, size, seed, presets, and settings are locked, so a stray click or key cannot throw the run away. Stop or reset the run to change them.
 
 ### Inspect the board
 
-Attacked queens are red, with their number of attackers in a badge when the squares are large enough. Hover over a square to read its column and row, counted from 1 at the top left. Click a queen to inspect it: it gets a blue ring, its diagonals are tinted, its attackers get red rings, and the line under the board lists their positions. Click it again, click an empty square, or press Esc to clear the selection. The selection follows the column while a run continues. **Tab** and **Shift-Tab** inspect the next or previous attacked queen, which finds conflicts on boards too fine to click.
+Attacked queens are red, with their number of attackers in a badge when the squares are large enough. Hover over a square to outline it. Click a queen to inspect it: it gets a blue ring, its diagonals are tinted, and its attackers get red rings. Click it again, click an empty square, or press Esc to clear the selection. The selection follows the column while a run continues. **Tab** and **Shift-Tab** inspect the next or previous attacked queen, which finds conflicts on boards too fine to click.
 
 Scroll over the board to zoom in around the pointer, down to 8 squares across, drag to pan, and double-click to show the whole board again. While zoomed in, Tab moves the view to the queen it inspects.
 
@@ -54,7 +54,7 @@ The **Batch** tab runs the current settings over 5, 10, 20, 50, or 100 consecuti
 - **Export CSV** saves the run on the board, once it has finished or is paused, through the system's save dialog; picking an existing file replaces it. Each row is one epoch or pass with the run's settings, stop reason, final epoch, restart count, and solver time repeated, so the file stays rectangular. For min-conflicts, `max_epochs` holds the pass limit and `current_conflicts_sum` the board under repair. A run reopened from the history holds at most 1,024 samples and is marked `downsampled`.
 - **Copy CLI command** copies a `cargo run -p n_queens_problem_cli` command with the current settings. Run it in a checkout of this repository; the same seed gives the same result.
 
-A short confirmation, the error if saving fails, or the range a typed value must lie in replaces the shortcut line under the board for a few seconds.
+If the CSV cannot be saved, an alert says why.
 
 ### Theme and saved settings
 

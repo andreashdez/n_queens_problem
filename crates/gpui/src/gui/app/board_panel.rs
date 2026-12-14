@@ -1,19 +1,16 @@
 //! The board on screen: hovering names a square, clicking a queen inspects it, Tab
 //! jumps between attacked queens, scrolling zooms around the pointer, dragging pans,
 //! and double-clicking shows the whole board again.
-//!
-//! The one line under the board briefly shows a notice, else explains the inspected
-//! queen or the square under the pointer, else lists the main shortcuts.
 
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollEvent, SharedString, Size, canvas, div, point, prelude::*, px, rgb, rgba, size,
+    ScrollEvent, Size, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
 use n_queens_problem::ga::StopReason;
 
-use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL, keys::SHORTCUT_HINT};
+use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL};
 use crate::gui::{
     board::{self, BoardView, Viewport},
     theme::Theme,
@@ -31,9 +28,6 @@ const STACK_GAP: f32 = 16.0;
 const DRAG_THRESHOLD: f32 = 4.0;
 /// The opacity of the panel color behind the prompt on an empty board.
 const PLACEHOLDER_ALPHA: u32 = 0xe6;
-/// What the line under a board finer than the screen says while nothing is pointed at.
-const HEATMAP_HINT: &str =
-    "Red cells hold attacked queens · scroll to zoom in until each queen shows";
 
 /// Where a press on the board started: dragging pans from there, and a press that
 /// stays put is a click.
@@ -207,10 +201,9 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// The board and the line under it. With `beside`, the stats stack, the board is
-    /// the largest square the area leaves beside the stack, and the stack stands to
-    /// its left as tall as it, the two centered together; without, the board fills the
-    /// area and centers in it.
+    /// The board. With `beside`, the stats stack, the board is the largest square the
+    /// area leaves beside the stack, and the stack stands to its left as tall as it,
+    /// the two centered together; without, the board fills the area and centers in it.
     pub(super) fn render_board(
         &self,
         beside: Option<Div>,
@@ -222,25 +215,6 @@ impl NQueensApp {
         let hovered = self
             .hovered_square
             .filter(|(column, row)| *column < size && *row < size);
-        let (line, line_color) = match &self.notice {
-            Some((text, error)) => (
-                text.clone(),
-                if *error { theme.error } else { theme.solved },
-            ),
-            None => {
-                let heatmap = self
-                    .square_side()
-                    .is_some_and(|side| side < board::MIN_MARKER_SQUARE);
-                let inspection = board::inspection(self.positions(), self.selected_queen, hovered);
-                if inspection.is_empty() {
-                    (SharedString::new_static(SHORTCUT_HINT), theme.muted_text)
-                } else if heatmap && self.selected_queen.is_none() && hovered.is_none() {
-                    (SharedString::new_static(HEATMAP_HINT), theme.muted_text)
-                } else {
-                    (inspection.into(), theme.muted_text)
-                }
-            }
-        };
         let placeholder =
             (self.progress.is_none() && self.is_idle() && self.error.is_none()).then(|| {
                 div()
@@ -327,7 +301,9 @@ impl NQueensApp {
                 .size_full(),
             )
             .children(placeholder);
-        let board = match beside {
+        // The board fills the space the controls leave, down to its minimum, staying
+        // square inside whatever area it gets.
+        match beside {
             Some(stack) => {
                 // Until the row and stack are measured, the first frame after the stack
                 // appears, the stack takes the row's height and the board narrows to fit.
@@ -365,27 +341,7 @@ impl NQueensApp {
                 .w_full()
                 .flex()
                 .child(area.flex_1()),
-        };
-
-        // The board fills the space the controls leave, down to its minimum, staying
-        // square inside whatever area it gets.
-        div()
-            .flex_1()
-            .min_h(px(0.0))
-            .w_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_2()
-            .child(board)
-            .child(
-                div()
-                    .h(px(18.0))
-                    .flex_shrink_0()
-                    .text_sm()
-                    .text_color(rgb(line_color))
-                    .child(line),
-            )
+        }
     }
 }
 

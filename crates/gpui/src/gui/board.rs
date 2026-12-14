@@ -10,7 +10,7 @@
 //! queens as single pixels under a heatmap of where the attacked queens are. A
 //! [`Viewport`] zooms in on part of the board, and only the squares in view are painted.
 
-use std::{fmt::Write as _, ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc};
 
 use gpui::{
     App, Background, BorderStyle, Bounds, ContentMask, PathBuilder, Pixels, Point, ShapedLine,
@@ -19,7 +19,7 @@ use gpui::{
 };
 use n_queens_problem::run::Progress;
 
-use super::{theme::Theme, widgets::group_digits};
+use super::theme::Theme;
 
 const QUEEN: &str = "♛";
 /// Below this many pixels per square, a queen is drawn as a dot instead of a glyph.
@@ -50,8 +50,6 @@ const HEAT_ALPHAS: [u32; 4] = [0x66, 0x99, 0xcc, 0xff];
 const MIN_RING: f32 = 8.0;
 /// A conflict-count badge's diameter relative to its square.
 const BADGE_SCALE: f32 = 0.36;
-/// The most attackers the inspection text lists by position.
-const MAX_LISTED: usize = 6;
 /// The fewest squares across a zoomed-in board.
 const MIN_SPAN: f32 = 8.0;
 
@@ -571,73 +569,6 @@ pub fn attackers(positions: &[u16], column: usize) -> Vec<usize> {
         .collect()
 }
 
-/// A line under the board about the inspected queen, or else the square under the
-/// pointer. Columns and rows count from 1 at the top left.
-pub fn inspection(
-    positions: &[u16],
-    selected: Option<usize>,
-    hovered: Option<(usize, usize)>,
-) -> String {
-    let at = |column: usize| {
-        (
-            group_digits(column + 1),
-            group_digits(usize::from(positions[column]) + 1),
-        )
-    };
-    if let Some(column) = selected.filter(|column| *column < positions.len()) {
-        let (x, y) = at(column);
-        let attackers = attackers(positions, column);
-        let mut text = format!("Queen at column {x}, row {y} ");
-        if attackers.is_empty() {
-            text.push_str("is safe: no queen shares its diagonals.");
-            return text;
-        }
-        let count = attackers.len();
-        let noun = if count == 1 { "queen" } else { "queens" };
-        let _ = write!(text, "is attacked by {} {noun}: ", group_digits(count));
-        let listed: Vec<String> = attackers
-            .iter()
-            .take(MAX_LISTED)
-            .map(|attacker| {
-                let (x, y) = at(*attacker);
-                format!("({x}, {y})")
-            })
-            .collect();
-        text.push_str(&listed.join(", "));
-        if count > MAX_LISTED {
-            let _ = write!(text, " and {} more", group_digits(count - MAX_LISTED));
-        }
-        text.push_str(" as (column, row).");
-        return text;
-    }
-    match hovered {
-        Some((column, row)) => {
-            let mut text = format!(
-                "Column {}, row {}",
-                group_digits(column + 1),
-                group_digits(row + 1)
-            );
-            if positions
-                .get(column)
-                .is_some_and(|queen| usize::from(*queen) == row)
-            {
-                let count = attackers(positions, column).len();
-                match count {
-                    0 => text.push_str(" · safe queen"),
-                    1 => text.push_str(" · queen attacked by 1"),
-                    _ => {
-                        let _ = write!(text, " · queen attacked by {}", group_digits(count));
-                    }
-                }
-                text.push_str(" · click to inspect");
-            }
-            text
-        }
-        None if positions.is_empty() => String::new(),
-        None => "Click a queen to see which queens attack it · Tab jumps to the next attacked queen · scroll zooms".to_owned(),
-    }
-}
-
 #[allow(
     clippy::cast_precision_loss,
     reason = "Board sizes are at most 5,000 squares, far inside f32's exact integers."
@@ -784,44 +715,6 @@ mod tests {
             assert!(squares.contains(&square), "{square:?}");
         }
         assert_eq!(diagonals(4, 0, 0).count(), 3);
-    }
-
-    #[test]
-    fn inspection_explains_the_selection_or_the_hovered_square() {
-        let positions = [0, 1, 3, 2];
-        assert_eq!(
-            inspection(&positions, Some(0), None),
-            "Queen at column 1, row 1 is attacked by 1 queen: (2, 2) as (column, row)."
-        );
-        assert_eq!(
-            inspection(&[1, 3, 0, 2], Some(2), Some((0, 0))),
-            "Queen at column 3, row 1 is safe: no queen shares its diagonals."
-        );
-        assert_eq!(
-            inspection(&positions, None, Some((2, 3))),
-            "Column 3, row 4 · queen attacked by 1 · click to inspect"
-        );
-        assert_eq!(
-            inspection(&positions, None, Some((2, 0))),
-            "Column 3, row 1"
-        );
-        assert_eq!(
-            inspection(&positions, None, None),
-            "Click a queen to see which queens attack it · Tab jumps to the next attacked queen · scroll zooms"
-        );
-        assert_eq!(inspection(&[], None, None), "");
-    }
-
-    #[test]
-    fn inspection_lists_a_few_attackers_and_counts_the_rest() {
-        // Every queen on the main diagonal attacks every other.
-        let positions: Vec<u16> = (0..10).collect();
-        let text = inspection(&positions, Some(0), None);
-        assert!(text.starts_with("Queen at column 1, row 1 is attacked by 9 queens: (2, 2), "));
-        assert!(
-            text.ends_with("(7, 7) and 3 more as (column, row)."),
-            "{text}"
-        );
     }
 
     #[test]
