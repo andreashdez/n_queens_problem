@@ -1,8 +1,9 @@
-//! Buttons that drop down a list of choices, floating over the window: the preset
-//! picker, the solver, the GA's selection strategy, the speed limit, and the theme. A
-//! list takes ↑ ↓ to move its highlight, Enter or Space to pick the highlighted row,
-//! and Esc to close; a click elsewhere closes it too, since the window takes focus back
-//! from the list. One list is open at a time.
+//! Buttons that drop down a list floating over the window: choices for the preset
+//! picker, the solver, the GA's selection strategy, the speed limit, and the theme,
+//! and the export menu's actions. A list takes ↑ ↓ to move its highlight, skipping rows
+//! that cannot be picked now, Enter or Space to pick the highlighted row, and Esc to
+//! close; a click elsewhere closes it too, since the window takes focus back from the
+//! list. One list is open at a time.
 
 use gpui::{
     Anchor, Context, Div, MouseButton, SharedString, Stateful, Window, anchored, deferred, div,
@@ -17,6 +18,7 @@ use super::{
         DROPDOWN_CONTEXT,
         actions::{CloseDropdown, HighlightNext, HighlightPrevious, PickHighlighted},
     },
+    toolbar::ExportItem,
 };
 use crate::gui::{
     presets::Preset,
@@ -34,6 +36,7 @@ pub(super) enum Dropdown {
     Strategy,
     Speed,
     Theme,
+    Export,
 }
 
 impl Dropdown {
@@ -44,6 +47,7 @@ impl Dropdown {
             Self::Strategy => SelectionStrategy::ALL.len(),
             Self::Speed => Speed::ALL.len(),
             Self::Theme => ThemeChoice::ALL.len(),
+            Self::Export => ExportItem::ALL.len(),
         }
     }
 
@@ -62,6 +66,21 @@ impl Dropdown {
             Self::Theme => ThemeChoice::ALL
                 .iter()
                 .position(|choice| *choice == app.theme_choice),
+            Self::Export => None,
+        }
+    }
+
+    /// Whether the list offers choices, one of them in effect and checked, rather than
+    /// actions, which leave out the check mark column.
+    const fn has_checks(self) -> bool {
+        !matches!(self, Self::Export)
+    }
+
+    /// Whether `row` can be picked now: Export CSV only while there is a run to export.
+    fn row_enabled(self, app: &NQueensApp, row: usize) -> bool {
+        match self {
+            Self::Export => ExportItem::ALL[row] != ExportItem::Csv || app.can_export(),
+            _ => true,
         }
     }
 
@@ -69,14 +88,14 @@ impl Dropdown {
     fn enabled(self, app: &NQueensApp) -> bool {
         match self {
             Self::Presets | Self::Solver | Self::Strategy => app.is_idle(),
-            Self::Speed | Self::Theme => true,
+            Self::Speed | Self::Theme | Self::Export => true,
         }
     }
 
     /// Whether the list opens above its button instead of below, as for a button at
     /// the bottom of the window.
     const fn opens_up(self) -> bool {
-        matches!(self, Self::Theme)
+        matches!(self, Self::Theme | Self::Export)
     }
 }
 
@@ -95,7 +114,8 @@ pub(super) struct Row {
 }
 
 impl NQueensApp {
-    /// Opens `which` with the choice in effect highlighted, or closes it if open.
+    /// Opens `which` with the choice in effect highlighted, or else the first row that
+    /// can be picked, or closes it if open.
     pub(super) fn toggle_dropdown(
         &mut self,
         which: Dropdown,
@@ -106,7 +126,10 @@ impl NQueensApp {
             self.close_dropdown(window, cx);
             return;
         }
-        let highlight = which.current(self).unwrap_or(0);
+        let highlight = which
+            .current(self)
+            .or_else(|| (0..which.len()).find(|row| which.row_enabled(self, *row)))
+            .unwrap_or(0);
         self.dropdown = Some(OpenDropdown { which, highlight });
         self.dropdown_focus.focus(window, cx);
         cx.notify();
@@ -126,18 +149,33 @@ impl NQueensApp {
         }
     }
 
-    /// Moves the highlight by `step` rows, stopping at the first and last.
+    /// Moves the highlight by `step` rows, skipping the ones that cannot be picked and
+    /// staying put when no such row lies that way.
     fn move_highlight(&mut self, step: isize, cx: &mut Context<Self>) {
-        if let Some(open) = &mut self.dropdown {
-            open.highlight = open
-                .highlight
-                .saturating_add_signed(step)
-                .min(open.which.len() - 1);
-            cx.notify();
+        let Some(open) = self.dropdown else {
+            return;
+        };
+        let mut row = open.highlight;
+        while let Some(next) = row
+            .checked_add_signed(step)
+            .filter(|next| *next < open.which.len())
+        {
+            row = next;
+            if open.which.row_enabled(self, row) {
+                self.dropdown = Some(OpenDropdown {
+                    highlight: row,
+                    ..open
+                });
+                cx.notify();
+                return;
+            }
         }
     }
 
     fn pick(&mut self, which: Dropdown, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !which.row_enabled(self, row) {
+            return;
+        }
         self.close_dropdown(window, cx);
         match which {
             Dropdown::Presets => self.apply_preset(Preset::ALL[row], cx),
@@ -145,6 +183,10 @@ impl NQueensApp {
             Dropdown::Theme => self.select_theme(ThemeChoice::ALL[row], cx),
             Dropdown::Solver => self.select_solver(Solver::ALL[row], cx),
             Dropdown::Strategy => self.select_strategy(SelectionStrategy::ALL[row], cx),
+            Dropdown::Export => match ExportItem::ALL[row] {
+                ExportItem::Csv => self.export_csv(cx),
+                ExportItem::CliCommand => self.copy_cli_command(cx),
+            },
         }
     }
 
@@ -206,7 +248,8 @@ impl NQueensApp {
     }
 
     /// The open list: a check mark beside the choice in effect, the highlighted row in
-    /// the accent color, and each row's shortcut on the right.
+    /// the accent color, rows that cannot be picked now dimmed, and each row's shortcut
+    /// on the right.
     fn render_list(
         &self,
         which: Dropdown,
@@ -218,7 +261,8 @@ impl NQueensApp {
         let current = which.current(self);
         let rows = rows.into_iter().enumerate().map(|(index, row)| {
             let highlighted = index == highlight;
-            div()
+            let enabled = which.row_enabled(self, index);
+            let row_div = div()
                 .id(("dropdown-row", index))
                 .flex()
                 .items_center()
@@ -226,26 +270,35 @@ impl NQueensApp {
                 .px_2()
                 .py_1()
                 .rounded_sm()
-                .cursor_pointer()
                 .when(highlighted, |row| {
                     row.bg(rgb(theme.accent)).text_color(rgb(theme.on_accent))
                 })
+                .when(!enabled, |row| row.text_color(rgb(theme.disabled_text)))
                 .child(
                     div()
                         .flex()
                         .flex_1()
-                        .child(div().w(px(CHECK_WIDTH)).child(if current == Some(index) {
-                            "✓"
-                        } else {
-                            ""
-                        }))
+                        .when(which.has_checks(), |label| {
+                            label.child(div().w(px(CHECK_WIDTH)).child(if current == Some(index) {
+                                "✓"
+                            } else {
+                                ""
+                            }))
+                        })
                         .child(row.label),
                 )
                 .children(row.shortcut.map(|key| {
                     div()
-                        .when(!highlighted, |key| key.text_color(rgb(theme.muted_text)))
+                        .when(!highlighted && enabled, |key| {
+                            key.text_color(rgb(theme.muted_text))
+                        })
                         .child(key)
-                }))
+                }));
+            if !enabled {
+                return row_div;
+            }
+            row_div
+                .cursor_pointer()
                 .on_mouse_move(cx.listener(move |this, _, _, cx| {
                     if let Some(open) = &mut this.dropdown
                         && open.highlight != index

@@ -349,11 +349,30 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
         Solver::MinConflicts
     );
 
+    // With no run to export, the export menu opens on Copy CLI command, and ↑ does not
+    // reach the dimmed Export CSV.
+    open(Dropdown::Export, cx);
+    assert_eq!(highlight(cx), Some(1));
+    cx.simulate_keystrokes("up enter");
+    assert_eq!(highlight(cx), None);
+    let expected = app.read_with(cx, |app, _| crate::gui::export::cli_command(&app.config));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some(expected)
+    );
+
     // A click elsewhere in the window closes a list too.
     open(Dropdown::Speed, cx);
     cx.simulate_click(point(px(1.0), px(1.0)), Modifiers::none());
     assert_eq!(highlight(cx), None);
     assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Fast);
+
+    // Once a stepped run can be exported, the export menu opens on Export CSV.
+    app.update(cx, |app, cx| app.step(cx));
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |app, _| app.can_export()));
+    open(Dropdown::Export, cx);
+    assert_eq!(highlight(cx), Some(0));
 }
 
 #[gpui::test]

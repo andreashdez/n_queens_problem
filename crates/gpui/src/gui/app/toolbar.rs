@@ -1,6 +1,6 @@
-//! The row under the stats: export the run as CSV, copy its CLI command, and pick the
-//! theme, which the View menu offers too. Notices about an export, a copy, or a typed
-//! value a field does not take show briefly under the board.
+//! The row under the stats: the export menu, to save the run as CSV or copy its CLI
+//! command, and the theme picker, which the View menu offers too. Notices about an
+//! export, a copy, or a typed value a field does not take show briefly under the board.
 
 use std::time::Duration;
 
@@ -10,11 +10,22 @@ use super::{Dropdown, NQueensApp, Row, driver::Phase, keys};
 use crate::gui::{
     export,
     theme::{Theme, ThemeChoice},
-    widgets::{button, fit_labels, tip},
+    widgets::{button, fit_labels},
 };
 
 /// How long a notice stays up.
 const NOTICE_DURATION: Duration = Duration::from_secs(6);
+
+/// A row of the export menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExportItem {
+    Csv,
+    CliCommand,
+}
+
+impl ExportItem {
+    pub(super) const ALL: [Self; 2] = [Self::Csv, Self::CliCommand];
+}
 
 impl NQueensApp {
     /// Whether the run on the board can be exported: one has samples, and no driver
@@ -115,14 +126,41 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let can_export = self.can_export();
-        let export_tip = if can_export {
-            "Save the run's history as a CSV file (⌘E)"
-        } else if self.progress.is_some() {
-            "Pause or stop the run to export it"
+        let export_arrow = if self.is_open(Dropdown::Export) {
+            "▴"
         } else {
-            "Run a search to export it"
+            "▾"
         };
+        let export_toggle =
+            button(theme, "export", format!("Export {export_arrow}"), true).text_sm();
+        // A dimmed Export CSV says why, since the list's rows have no tooltips.
+        let csv_label = if self.can_export() {
+            "Export CSV…"
+        } else if self.progress.is_some() {
+            "Export CSV… · pause or stop the run first"
+        } else {
+            "Export CSV… · run a search first"
+        };
+        let export_rows = ExportItem::ALL.iter().map(|item| match item {
+            ExportItem::Csv => Row {
+                label: csv_label.into(),
+                shortcut: Some("⌘E"),
+            },
+            ExportItem::CliCommand => Row {
+                label: "Copy CLI command".into(),
+                shortcut: Some("⇧⌘C"),
+            },
+        });
+        let export_menu = self.dropdown(
+            Dropdown::Export,
+            export_toggle,
+            "Save the run's history as CSV, or copy a command that runs these settings with \
+             the command-line app",
+            export_rows,
+            theme,
+            cx,
+        );
+
         let arrow = if self.is_open(Dropdown::Theme) {
             "▴"
         } else {
@@ -162,23 +200,7 @@ impl NQueensApp {
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                button(theme, "export-csv", "Export CSV", can_export)
-                    .text_sm()
-                    .tooltip(tip(theme, export_tip))
-                    .when(can_export, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.export_csv(cx)))
-                    }),
-            )
-            .child(
-                button(theme, "copy-cli", "Copy CLI command", true)
-                    .text_sm()
-                    .tooltip(tip(
-                        theme,
-                        "Copy a command that runs these settings with the command-line app (⇧⌘C)",
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| this.copy_cli_command(cx))),
-            )
+            .child(export_menu)
             .child(theme_picker)
     }
 }
