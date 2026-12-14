@@ -171,8 +171,9 @@ impl NQueensApp {
         }
     }
 
-    /// A value that turns into a text field when clicked, showing `shown` until then.
-    /// While a run holds the settings, it is dimmed and ignores the pointer.
+    /// A value that turns into a text field when clicked, showing `shown` until then,
+    /// in the side panel dropdowns' smaller text. While a run holds the settings, it is
+    /// dimmed and ignores the pointer.
     pub(super) fn render_field(
         &self,
         field: Field,
@@ -192,6 +193,7 @@ impl NQueensApp {
         let element = div()
             .id(field.id())
             .px_2()
+            .text_sm()
             .flex()
             .items_center()
             .rounded_md()

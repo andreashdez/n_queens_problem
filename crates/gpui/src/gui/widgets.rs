@@ -183,14 +183,14 @@ pub fn beside_segmented(button: Stateful<Div>) -> Stateful<Div> {
     button.text_sm().px_2().py(px(3.0))
 }
 
-/// A small `−` / `+` button for a stepper.
+/// A small `−` / `+` button for a stepper, in the side panel dropdowns' smaller text.
 pub fn step_button(
     theme: &'static Theme,
     id: impl Into<ElementId>,
     text: &'static str,
     enabled: bool,
 ) -> Stateful<Div> {
-    button(theme, id, text, enabled).px_2().py_0()
+    button(theme, id, text, enabled).px_2().py_0().text_sm()
 }
 
 /// A thin thumb along the right edge of its parent, in the parent's padding, showing

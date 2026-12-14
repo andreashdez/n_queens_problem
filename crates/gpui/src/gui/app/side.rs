@@ -306,6 +306,7 @@ impl NQueensApp {
                     button(theme, "new-seed", "New", idle)
                         .px_2()
                         .py_0()
+                        .text_sm()
                         .tooltip(tip(
                             theme,
                             if idle {
