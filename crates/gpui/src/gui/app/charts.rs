@@ -167,7 +167,7 @@ impl NQueensApp {
     /// Before a run, it says how to move around the charts instead.
     pub(super) fn chart_readout(&self, hovered: Option<Sample>) -> String {
         let Some(sample) = hovered.or_else(|| self.history.last().copied()) else {
-            return "Run a search to chart its progress. Scroll zooms, drag pans, and double-click shows the whole run.".to_owned();
+            return "Run to chart it · scroll zooms, drag pans, double-click resets".to_owned();
         };
         let (iteration_label, average_label) = series_labels(self.config.solver);
         let mut parts = vec![
