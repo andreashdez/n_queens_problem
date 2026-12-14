@@ -48,7 +48,10 @@ use super::{
     settings::{Direction, Setting},
     store::{Saved, SavedConfig, Store},
     theme::{Theme, ThemeChoice},
-    widgets::{accent_button, button, fit_labels, format_elapsed, group_digits, label, stat, tip},
+    widgets::{
+        accent_button, button, compact, compact_button, fit_labels, format_elapsed, group_digits,
+        label, stat, tip,
+    },
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
@@ -596,7 +599,7 @@ impl NQueensApp {
     /// Run, Step, Stop, and Reset, and the speed limit.
     fn render_run_row(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let main_button = fit_labels(
-            self.render_main_button(theme, cx),
+            compact(self.render_main_button(theme, cx)),
             &[RUN_LABEL, RESUME_LABEL, PAUSE_LABEL],
         );
         let can_step = self.can_step();
@@ -630,7 +633,7 @@ impl NQueensApp {
 
         let speed_open = self.is_open(Dropdown::Speed);
         let speed_toggle = fit_labels(
-            button(
+            compact_button(
                 theme,
                 "speed",
                 format!(
@@ -664,30 +667,27 @@ impl NQueensApp {
             cx,
         );
 
-        // The smaller text of the other dropdowns and toolbar buttons, for every button
-        // in the row and the speed dropdown.
         div()
             .flex()
             .items_center()
             .gap_2()
-            .text_sm()
             .child(main_button)
             .child(
-                button(theme, "step", "Step", can_step)
+                compact_button(theme, "step", "Step", can_step)
                     .tooltip(tip(theme, step_tip))
                     .when(can_step, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
                     }),
             )
             .child(
-                button(theme, "stop", "■ Stop", can_stop_run)
+                compact_button(theme, "stop", "■ Stop", can_stop_run)
                     .tooltip(tip(theme, cancel_tip))
                     .when(can_stop_run, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                     }),
             )
             .child(
-                button(theme, "reset", "Reset", reset_enabled)
+                compact_button(theme, "reset", "Reset", reset_enabled)
                     .tooltip(tip(theme, reset_tip))
                     .when(reset_enabled, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))

@@ -10,7 +10,7 @@ use super::{Dropdown, NQueensApp, Row, driver::Phase, keys};
 use crate::gui::{
     export,
     theme::{Theme, ThemeChoice},
-    widgets::{button, fit_labels},
+    widgets::{compact_button, fit_labels},
 };
 
 /// How long a notice stays up.
@@ -131,8 +131,7 @@ impl NQueensApp {
         } else {
             "▾"
         };
-        let export_toggle =
-            button(theme, "export", format!("Export {export_arrow}"), true).text_sm();
+        let export_toggle = compact_button(theme, "export", format!("Export {export_arrow}"), true);
         // A dimmed Export CSV says why, since the list's rows have no tooltips.
         let csv_label = if self.can_export() {
             "Export CSV…"
@@ -167,13 +166,12 @@ impl NQueensApp {
             "▾"
         };
         let theme_toggle = fit_labels(
-            button(
+            compact_button(
                 theme,
                 "theme",
                 format!("Theme: {} {arrow}", self.theme_choice.label()),
                 true,
-            )
-            .text_sm(),
+            ),
             &["Theme: System ▾", "Theme: Dark ▾", "Theme: Light ▾"],
         );
         let theme_rows = ThemeChoice::ALL.iter().map(|choice| Row {

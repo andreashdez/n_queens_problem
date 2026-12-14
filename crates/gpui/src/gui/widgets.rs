@@ -177,14 +177,14 @@ pub fn segment(
     }
 }
 
-/// Sizes `button` to stand on one line with a [`segmented`] control: the strip's text
-/// size, and its 1 px border and 2 px padding as padding, so the two are as tall.
+/// Sizes `button` to stand on one line with a [`segmented`] control: [`compact`], with
+/// the strip's 2 px padding added, so the two are as tall.
 pub fn beside_segmented(button: Stateful<Div>) -> Stateful<Div> {
-    button.text_sm().px_2().py(px(3.0))
+    compact(button).py(px(2.0))
 }
 
-/// A compact button for a side panel row: a stepper's `−` or `+`, a dropdown's toggle,
-/// or New. An invisible 1 px border makes it as tall as the value boxes beside it.
+/// A compact button, the size of every button in the app. An invisible 1 px border
+/// makes it as tall as the value boxes beside the side panel's steppers.
 pub fn compact_button(
     theme: &'static Theme,
     id: impl Into<ElementId>,
@@ -194,8 +194,8 @@ pub fn compact_button(
     compact(button(theme, id, text, enabled))
 }
 
-/// Gives any button the side panel's compact size: [`compact_button`]'s padding,
-/// text and invisible border, for an option or accent button among those rows.
+/// Gives any button [`compact_button`]'s padding, text size and invisible border, for
+/// an option or accent button.
 pub fn compact(button: Stateful<Div>) -> Stateful<Div> {
     button
         .px_2()

@@ -14,8 +14,8 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, beside_segmented, button, compact_button, fit_labels, format_elapsed,
-        group_digits, label, scroll_indicator, tip,
+        accent_button, beside_segmented, button, compact, compact_button, fit_labels,
+        format_elapsed, group_digits, label, scroll_indicator, tip,
     },
 };
 
@@ -478,15 +478,12 @@ impl NQueensApp {
             Solver::MinConflicts => "pass",
         };
         let slot_buttons = Slot::BOTH.map(|slot| {
-            accent_button(
+            compact(accent_button(
                 theme,
                 (slot.label(), id as usize),
                 slot.label(),
                 self.runs.picked(slot) == Some(id),
-            )
-            .px_2()
-            .py_0()
-            .text_xs()
+            ))
             .tooltip(tip(theme, format!("Compare as run {}", slot.label())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -510,45 +507,16 @@ impl NQueensApp {
                     .hover(|style| style.bg(rgb(theme.button)))
                     .on_click(cx.listener(move |this, _, _, cx| this.show_entry(id, cx)))
             })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_sm().child(format!(
-                        "#{id} · {} · {}×{} · seed {}",
-                        match config.solver {
-                            Solver::Ga => "GA",
-                            Solver::MinConflicts => "MC",
-                        },
-                        config.size,
-                        config.size,
-                        config.seed
-                    )))
-                    .child(
-                        div().flex().gap_1().children(slot_buttons).child(
-                            // Bare, like the A and B buttons beside it, so all three match.
-                            button(theme, ("rerun", id as usize), "Rerun", idle)
-                                .px_2()
-                                .py_0()
-                                .text_xs()
-                                .tooltip(tip(
-                                    theme,
-                                    if idle {
-                                        "Run these settings again"
-                                    } else {
-                                        "Stop or reset the run first"
-                                    },
-                                ))
-                                .when(idle, |button| {
-                                    button.on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.rerun(id, cx);
-                                    }))
-                                }),
-                        ),
-                    ),
-            )
+            .child(div().text_sm().child(format!(
+                "#{id} · {} · {}×{} · seed {}",
+                match config.solver {
+                    Solver::Ga => "GA",
+                    Solver::MinConflicts => "MC",
+                },
+                config.size,
+                config.size,
+                config.seed
+            )))
             .child(
                 div()
                     .flex()
@@ -561,6 +529,26 @@ impl NQueensApp {
                         group_digits(progress.board.get_conflicts_sum()),
                         format_elapsed(progress.elapsed)
                     ))),
+            )
+            // On a line of their own: beside the title, they don't fit the panel's width.
+            .child(
+                div().flex().gap_1().children(slot_buttons).child(
+                    compact_button(theme, ("rerun", id as usize), "Rerun", idle)
+                        .tooltip(tip(
+                            theme,
+                            if idle {
+                                "Run these settings again"
+                            } else {
+                                "Stop or reset the run first"
+                            },
+                        ))
+                        .when(idle, |button| {
+                            button.on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.rerun(id, cx);
+                            }))
+                        }),
+                ),
             )
     }
 }
