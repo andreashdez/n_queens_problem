@@ -306,7 +306,11 @@ impl NQueensApp {
             .checked_div(summary.runs)
             .unwrap_or(0);
         let best_conflicts = match (summary.median_best_conflicts, summary.fewest_best_conflicts) {
-            (Some(median), Some(fewest)) => format!("median {median} · fewest {fewest}"),
+            (Some(median), Some(fewest)) => format!(
+                "median {} · fewest {}",
+                group_digits(median),
+                group_digits(fewest)
+            ),
             _ => "—".to_owned(),
         };
         // The smaller text of the side panel's values.
@@ -374,7 +378,11 @@ impl NQueensApp {
             ))
             .child(value(
                 "Solved",
-                format!("{} of {} ({percent} %)", summary.solved, summary.runs),
+                format!(
+                    "{} of {} ({percent} %)",
+                    group_digits(summary.solved),
+                    group_digits(summary.runs)
+                ),
             ))
             .child(value(
                 "Median time",
