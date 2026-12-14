@@ -10,7 +10,7 @@ use super::{
 };
 use crate::gui::{
     theme::Theme,
-    widgets::{segment, segmented, tip},
+    widgets::{segment, segment_divider, segmented, tip},
 };
 
 impl SideTab {
@@ -108,7 +108,9 @@ impl NQueensApp {
             .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_side_tab(1, cx)))
     }
 
-    /// Progress, and Compare A/B once two runs are picked in the history.
+    /// Progress, and Compare A/B once two runs are picked in the history, then, set
+    /// apart, the log-scale switch both charts share. ← and → move through the tabs
+    /// only.
     pub(super) fn render_chart_tabs(
         &self,
         theme: &'static Theme,
@@ -143,6 +145,21 @@ impl NQueensApp {
                 }))
             })
         });
+        let log_scale = segment(theme, "log-scale", "Log scale", self.log_scale, true)
+            // One text for both states: a tooltip shown before a click stays up after it.
+            .tooltip(tip(
+                theme,
+                "A logarithmic conflicts axis keeps small counts readable",
+            ))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.log_scale = !this.log_scale;
+                this.persist(cx);
+                this.chart_tabs_focus.focus(window, cx);
+                cx.notify();
+            }));
+        let segments = segments
+            .into_iter()
+            .chain([segment_divider(theme, "chart-tabs-divider"), log_scale]);
         segmented(theme, "chart-tabs", &self.chart_tabs_focus, segments)
             .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_chart_tab(-1, cx)))
             .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_chart_tab(1, cx)))

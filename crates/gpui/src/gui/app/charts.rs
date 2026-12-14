@@ -15,7 +15,7 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, group_digits, label, tip},
+    widgets::{group_digits, label, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -356,7 +356,7 @@ impl NQueensApp {
             .p_4()
             .rounded_lg()
             .bg(rgb(theme.panel))
-            .child(self.render_chart_header(theme, cx))
+            .child(div().flex().child(self.render_chart_tabs(theme, cx)))
             .child(div().flex().flex_wrap().gap_3().children(legend))
             .child(
                 div()
@@ -412,29 +412,6 @@ impl NQueensApp {
                 };
                 div().text_xs().text_color(rgb(color)).child(note)
             }))
-    }
-
-    /// The Progress and Compare A/B tabs, and the log-scale switch.
-    fn render_chart_header(&self, theme: &'static Theme, cx: &Context<Self>) -> gpui::Div {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(self.render_chart_tabs(theme, cx))
-            .child(
-                accent_button(theme, "log-scale", "Log scale", self.log_scale)
-                    .px_2()
-                    .py_0()
-                    .tooltip(tip(
-                        theme,
-                        "A logarithmic conflicts axis keeps small counts readable",
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.log_scale = !this.log_scale;
-                        this.persist(cx);
-                        cx.notify();
-                    })),
-            )
     }
 
     /// The area holding the plots, which takes the pointer for hover, zoom, and pan.
