@@ -5,8 +5,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent,
-    SharedString, Stateful, canvas, div, prelude::*, px, relative, rems, rgb,
+    Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems,
+    ScrollEvent, SharedString, Stateful, canvas, div, prelude::*, px, relative, rems, rgb,
 };
 use n_queens_problem::{Solver, run::Sample};
 
@@ -19,6 +19,8 @@ use crate::gui::{
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
+/// The line height of the axis labels and the readout.
+const AXIS_LINE_HEIGHT: Rems = rems(1.25);
 /// The conflicts plot's smallest height, and its share of the height the panel can spare.
 const CONFLICTS_MIN_HEIGHT: f32 = 120.0;
 const CONFLICTS_SHARE: f32 = 3.0;
@@ -364,12 +366,16 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .child(self.render_chart_header(theme, cx))
             .child(div().flex().flex_wrap().gap_3().children(legend))
-            // Two lines kept for the readout, so the charts stay put when it wraps.
+            // Two lines kept for the readout, so the charts stay put when it wraps. It
+            // sits at their bottom, as near its chart as the diversity title to its own.
             .child(
                 div()
+                    .flex()
+                    .flex_col()
+                    .justify_end()
                     .text_xs()
-                    .line_height(rems(1.25))
-                    .min_h(rems(2.5))
+                    .line_height(AXIS_LINE_HEIGHT)
+                    .min_h(AXIS_LINE_HEIGHT * 2.0)
                     .text_color(rgb(theme.muted_text))
                     .child(charts.readout),
             )
@@ -399,7 +405,7 @@ impl NQueensApp {
                         panel
                             .child(
                                 div()
-                                    .pt_1()
+                                    .py_1()
                                     .child(label(theme, "Diversity · distinct boards")),
                             )
                             .child(grow(
@@ -493,16 +499,20 @@ const fn series_labels(solver: Solver) -> (&'static str, &'static str) {
 }
 
 /// A plot with labels to its left, each beside its height as a fraction up the plot.
+/// The top label is centered on the plot's top edge, so the row keeps half a label's
+/// height above the plot for it, rather than letting it reach into what is above.
 fn plot_row(theme: &Theme, labels: Vec<(f32, SharedString)>, plot: impl IntoElement) -> gpui::Div {
     div()
         .flex()
         .gap_1()
+        .pt(AXIS_LINE_HEIGHT / 2.0)
         .child(
             div()
                 .relative()
                 .flex_shrink_0()
                 .w(px(AXIS_LABEL_WIDTH))
                 .text_xs()
+                .line_height(AXIS_LINE_HEIGHT)
                 .text_color(rgb(theme.muted_text))
                 // A zero-height row at each label's height centers the label on it.
                 .children(labels.into_iter().map(|(fraction, text)| {
