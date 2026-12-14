@@ -664,10 +664,13 @@ impl NQueensApp {
             cx,
         );
 
+        // The smaller text of the other dropdowns and toolbar buttons, for every button
+        // in the row and the speed dropdown.
         div()
             .flex()
             .items_center()
             .gap_2()
+            .text_sm()
             .child(main_button)
             .child(
                 button(theme, "step", "Step", can_step)
