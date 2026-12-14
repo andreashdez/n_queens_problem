@@ -191,7 +191,13 @@ pub fn compact_button(
     text: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
-    button(theme, id, text, enabled)
+    compact(button(theme, id, text, enabled))
+}
+
+/// Gives any button the side panel's compact size: [`compact_button`]'s padding,
+/// text and invisible border, for an option or accent button among those rows.
+pub fn compact(button: Stateful<Div>) -> Stateful<Div> {
+    button
         .px_2()
         .py_0()
         .text_sm()

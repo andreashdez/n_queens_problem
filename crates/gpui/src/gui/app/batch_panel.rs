@@ -13,7 +13,9 @@ use super::{LOCKED_TIP, NQueensApp, outcome, side::setting_row, solver_label};
 use crate::gui::{
     batch::{self, BatchRun, RUN_COUNTS, Shared, Summary},
     theme::Theme,
-    widgets::{accent_button, button, format_elapsed, group_digits, label, option_button, tip},
+    widgets::{
+        accent_button, button, compact, format_elapsed, group_digits, label, option_button, tip,
+    },
 };
 
 /// How often a running batch reports the runs it has finished.
@@ -198,15 +200,13 @@ impl NQueensApp {
         let first = self.config.seed;
         let last = batch::seed_at(first, batch.count - 1);
         let counts = RUN_COUNTS.map(|count| {
-            option_button(
+            compact(option_button(
                 theme,
                 ("batch-count", count),
                 count.to_string(),
                 count == batch.count,
                 !running,
-            )
-            .px_2()
-            .py_0()
+            ))
             .tooltip(tip(
                 theme,
                 if running {
@@ -222,7 +222,7 @@ impl NQueensApp {
         });
         let action = if running {
             let can_cancel = batch.can_cancel();
-            button(
+            compact(button(
                 theme,
                 "batch-cancel",
                 if can_cancel {
@@ -231,7 +231,7 @@ impl NQueensApp {
                     "Cancelling…"
                 },
                 can_cancel,
-            )
+            ))
             .tooltip(tip(
                 theme,
                 "Stop the batch, keeping the runs it has finished",
@@ -240,7 +240,7 @@ impl NQueensApp {
                 button.on_click(cx.listener(|this, _, _, cx| this.cancel_batch(cx)))
             })
         } else {
-            accent_button(theme, "batch-run", "Run batch", true)
+            compact(accent_button(theme, "batch-run", "Run batch", true))
                 .tooltip(tip(
                     theme,
                     format!("Run the current settings with seeds {first}–{last}"),
