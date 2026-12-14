@@ -573,11 +573,14 @@ fn chart_readout_shows_the_hovered_or_latest_sample(cx: &mut TestAppContext) {
         let last = app.history.last().unwrap().iteration;
         assert!(
             app.chart_readout(None)
-                .starts_with(&format!("Epoch {}", group_digits(last)))
+                .starts_with(&format!("Epoch\u{a0}{}", group_digits(last)))
         );
         let first = chart::sample_at(&app.history, Span::full(last), 0.0);
         let readout = app.chart_readout(first);
-        assert!(readout.starts_with("Epoch 0 · Best "), "{readout}");
+        assert!(
+            readout.starts_with("Epoch\u{a0}0 · Best\u{a0}"),
+            "{readout}"
+        );
         assert!(readout.contains("Diversity"), "{readout}");
     });
 }
@@ -910,7 +913,7 @@ fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext)
             .notice
             .as_ref()
             .map(|(text, error)| (text.as_ref(), *error));
-        assert_eq!(notice, Some(("Population is 10–10\u{2009}000.", true)));
+        assert_eq!(notice, Some(("Population is 10–10\u{202f}000.", true)));
     });
     cx.simulate_keystrokes("backspace 7 5 0 enter");
     app.read_with(cx, |app, _| {

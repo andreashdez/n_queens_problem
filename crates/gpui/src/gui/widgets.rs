@@ -1,10 +1,15 @@
 //! Small building blocks shared by the window's panels, and value formatting.
 
-use std::{fmt::Display, time::Duration};
+use std::{
+    fmt::Display,
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
 
 use gpui::{
-    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, Rgba, ScrollHandle, SharedString,
-    Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb, size, transparent_black,
+    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, FontFeatures, Rgba, ScrollHandle,
+    SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    transparent_black,
 };
 
 use super::theme::Theme;
@@ -116,11 +121,38 @@ fn styled_button(
 /// Widens `button` to fit the longest of `labels`, centering its own label, so a
 /// button whose label changes keeps its width and the controls beside it stay put.
 pub fn fit_labels(button: Stateful<Div>, labels: &[&'static str]) -> Stateful<Div> {
-    button.flex().flex_col().items_center().children(
-        labels
-            .iter()
-            .map(|label| div().invisible().h_0().child(*label)),
-    )
+    button
+        .flex()
+        .flex_col()
+        .items_center()
+        .children(labels.iter().map(|label| reserve_width(*label)))
+}
+
+/// An invisible line as wide as `text`, to keep its parent at least that wide.
+pub fn reserve_width(text: impl Into<SharedString>) -> Div {
+    div()
+        .invisible()
+        .h_0()
+        .whitespace_nowrap()
+        .child(text.into())
+}
+
+/// OpenType tabular figures: every digit is as wide as the others, so a number that
+/// changes keeps its width, and the text around it stays put.
+pub fn tabular_figures() -> FontFeatures {
+    static TABULAR: LazyLock<FontFeatures> =
+        LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
+    TABULAR.clone()
+}
+
+/// Joins a readout's parts with ` · `, its spaces inside a part made non-breaking, so
+/// the readout wraps only between parts and never splits a name from its value.
+pub fn join_readout(parts: impl IntoIterator<Item = String>) -> String {
+    parts
+        .into_iter()
+        .map(|part| part.replace(' ', "\u{a0}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The key context of a focused [`segmented`] control, which takes ← and →.
@@ -247,7 +279,8 @@ pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// A named value in the stats row.
+/// A named value in the stats row, at least 108 px wide. Its value never wraps; add a
+/// [`reserve_width`] child to widen it for the longest value it can show.
 pub fn stat(
     theme: &Theme,
     name: &'static str,
@@ -255,7 +288,7 @@ pub fn stat(
     color: Option<Rgba>,
 ) -> Div {
     div()
-        .w(px(108.0))
+        .min_w(px(108.0))
         .flex()
         .flex_col()
         .items_center()
@@ -271,18 +304,20 @@ pub fn stat(
         )
         .child(
             div()
+                .whitespace_nowrap()
                 .text_color(color.unwrap_or_else(|| rgb(theme.text)))
                 .child(value.into()),
         )
 }
 
-/// Formats a count with thin-space thousands separators, such as `5 000`.
+/// Formats a count with narrow no-break spaces between thousands, such as `5 000`, so
+/// a wrapping line never splits a number.
 pub fn group_digits(value: impl Display) -> String {
     let digits = value.to_string();
     let mut grouped = String::with_capacity(digits.len() * 2);
     for (index, digit) in digits.chars().enumerate() {
         if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push('\u{2009}');
+            grouped.push('\u{202f}');
         }
         grouped.push(digit);
     }
@@ -305,9 +340,17 @@ mod tests {
     fn group_digits_separates_thousands() {
         assert_eq!(group_digits(0), "0");
         assert_eq!(group_digits(999), "999");
-        assert_eq!(group_digits(1_000), "1\u{2009}000");
-        assert_eq!(group_digits(5_000_usize), "5\u{2009}000");
-        assert_eq!(group_digits(1_234_567), "1\u{2009}234\u{2009}567");
+        assert_eq!(group_digits(1_000), "1\u{202f}000");
+        assert_eq!(group_digits(5_000_usize), "5\u{202f}000");
+        assert_eq!(group_digits(1_234_567), "1\u{202f}234\u{202f}567");
+    }
+
+    #[test]
+    fn join_readout_breaks_only_between_parts() {
+        assert_eq!(
+            join_readout(["Epoch 12".to_owned(), "Diversity 39 %".to_owned()]),
+            "Epoch\u{a0}12 · Diversity\u{a0}39\u{a0}%"
+        );
     }
 
     #[test]

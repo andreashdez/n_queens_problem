@@ -37,6 +37,15 @@ pub struct RunConfig {
 }
 
 impl RunConfig {
+    /// The most epochs or passes a run of this configuration may take.
+    #[must_use]
+    pub const fn iteration_limit(&self) -> u32 {
+        match self.solver {
+            Solver::Ga => self.ga.max_epochs,
+            Solver::MinConflicts => self.max_passes,
+        }
+    }
+
     /// A configuration with the library's default solver settings.
     #[must_use]
     pub fn new(solver: Solver, size: u16, seed: u64) -> Self {
@@ -210,10 +219,7 @@ impl Run {
     /// Returns [`RunError`] if the solver rejects the configuration, for example a zero board size.
     pub fn start(config: RunConfig) -> Result<Self, RunError> {
         let started_at = Instant::now();
-        let iteration_limit = match config.solver {
-            Solver::Ga => config.ga.max_epochs,
-            Solver::MinConflicts => config.max_passes,
-        };
+        let iteration_limit = config.iteration_limit();
         let search = match config.solver {
             Solver::Ga => {
                 let ga_config = config

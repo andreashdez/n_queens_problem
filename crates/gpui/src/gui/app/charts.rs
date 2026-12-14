@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{
     Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent,
-    SharedString, Stateful, canvas, div, prelude::*, px, relative, rgb,
+    SharedString, Stateful, canvas, div, prelude::*, px, relative, rems, rgb,
 };
 use n_queens_problem::{Solver, run::Sample};
 
@@ -15,7 +15,7 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, beside_segmented, group_digits, label, tip},
+    widgets::{accent_button, beside_segmented, group_digits, join_readout, label, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -183,7 +183,7 @@ impl NQueensApp {
         if sample.restarted {
             parts.push("Restart".to_owned());
         }
-        parts.join(" · ")
+        join_readout(parts)
     }
 
     fn run_charts(&self, span: Span, theme: &'static Theme) -> Charts {
@@ -239,7 +239,7 @@ impl NQueensApp {
                         group_digits(entry.progress.iteration)
                     )
                 };
-                format!("{} · {}", summary("A", a), summary("B", b))
+                join_readout([summary("A", a), summary("B", b)])
             },
             |iteration| {
                 let best = |entry: &Entry| {
@@ -248,12 +248,11 @@ impl NQueensApp {
                         |sample| group_digits(sample.best_conflicts),
                     )
                 };
-                format!(
-                    "{iteration_name} {} · A best {} · B best {}",
-                    group_digits(iteration),
-                    best(a),
-                    best(b)
-                )
+                join_readout([
+                    format!("{iteration_name} {}", group_digits(iteration)),
+                    format!("A best {}", best(a)),
+                    format!("B best {}", best(b)),
+                ])
             },
         );
         let legend_name = |slot: &str, entry: &Entry| {
@@ -358,9 +357,12 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .child(self.render_chart_header(theme, cx))
             .child(div().flex().flex_wrap().gap_3().children(legend))
+            // Two lines kept for the readout, so the charts stay put when it wraps.
             .child(
                 div()
                     .text_xs()
+                    .line_height(rems(1.25))
+                    .min_h(rems(2.5))
                     .text_color(rgb(theme.muted_text))
                     .child(charts.readout),
             )

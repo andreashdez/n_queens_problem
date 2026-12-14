@@ -373,7 +373,7 @@ mod tests {
             config.ga.population, 750,
             "a rejected value changes nothing"
         );
-        assert_eq!(Setting::Population.range(), "10–10\u{2009}000");
+        assert_eq!(Setting::Population.range(), "10–10\u{202f}000");
 
         assert!(Setting::MutationRate.set(&mut config, 37));
         assert_eq!(Setting::MutationRate.value(&config), "37 %");

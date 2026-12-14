@@ -50,7 +50,7 @@ use super::{
     theme::{Theme, ThemeChoice},
     widgets::{
         accent_button, button, compact, compact_button, fit_labels, format_elapsed, group_digits,
-        label, stat, tip,
+        label, reserve_width, stat, tabular_figures, tip,
     },
 };
 
@@ -489,6 +489,11 @@ impl NQueensApp {
         let progress = self.progress.as_deref();
         let show =
             |format: fn(&Progress) -> String| progress.map_or_else(|| "—".to_owned(), format);
+        // With tabular figures, no count of the run is wider than its limit.
+        let limit = group_digits(progress.map_or_else(
+            || self.config.iteration_limit(),
+            |progress| progress.iteration_limit,
+        ));
 
         div()
             .flex()
@@ -500,18 +505,21 @@ impl NQueensApp {
                     .flex()
                     .gap_2()
                     .child(stat(theme, "Status", status, Some(status_color)))
-                    .child(stat(
-                        theme,
-                        iteration_label,
-                        show(|progress| {
-                            format!(
-                                "{} / {}",
-                                group_digits(progress.iteration),
-                                group_digits(progress.iteration_limit)
-                            )
-                        }),
-                        None,
-                    ))
+                    .child(
+                        stat(
+                            theme,
+                            iteration_label,
+                            show(|progress| {
+                                format!(
+                                    "{} / {}",
+                                    group_digits(progress.iteration),
+                                    group_digits(progress.iteration_limit)
+                                )
+                            }),
+                            None,
+                        )
+                        .child(reserve_width(format!("{limit} / {limit}"))),
+                    )
                     .child(stat(
                         theme,
                         "Best conflicts",
@@ -733,6 +741,7 @@ impl Render for NQueensApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme_choice.resolve(window.appearance());
         self.bind_actions(div(), cx)
+            .font_features(tabular_figures())
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             // Clicking anywhere keeps the shortcuts working.
