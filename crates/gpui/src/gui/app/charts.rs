@@ -15,7 +15,7 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, beside_segmented, group_digits, join_parts, label, tip},
+    widgets::{accent_button, beside_segmented, board_size, group_digits, join_parts, label, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -263,10 +263,9 @@ impl NQueensApp {
         );
         let legend_name = |slot: &str, entry: &Entry| {
             format!(
-                "{slot} #{} · {}×{}",
+                "{slot} #{} · {}",
                 group_digits(entry.id),
-                entry.config.size,
-                entry.config.size
+                board_size(entry.config.size)
             )
         };
         Charts {

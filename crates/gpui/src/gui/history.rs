@@ -10,7 +10,7 @@ use n_queens_problem::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{chart, store::SavedConfig};
+use super::{chart, store::SavedConfig, widgets::board_size};
 
 /// How many finished runs the history keeps; older ones are dropped.
 pub const CAPACITY: usize = 10;
@@ -277,8 +277,9 @@ pub fn comparison_notes([a, b]: [&Entry; 2]) -> Vec<(String, bool)> {
     if a.config.size != b.config.size {
         notes.push((
             format!(
-                "Board sizes differ: A {0}×{0}, B {1}×{1}",
-                a.config.size, b.config.size
+                "Board sizes differ: A {}, B {}",
+                board_size(a.config.size),
+                board_size(b.config.size)
             ),
             true,
         ));

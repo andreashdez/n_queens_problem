@@ -14,7 +14,7 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, beside_segmented, button, compact, compact_button, fit_labels,
+        accent_button, beside_segmented, board_size, button, compact, compact_button, fit_labels,
         format_elapsed, group_digits, join_parts, label, scroll_indicator, tip,
     },
 };
@@ -342,7 +342,7 @@ impl NQueensApp {
                         .tooltip(resize_tip(
                             can_shrink,
                             "Smaller board (↓ or −)",
-                            format!("The smallest board is {MIN_BOARD_SIZE}×{MIN_BOARD_SIZE}"),
+                            format!("The smallest board is {}", board_size(MIN_BOARD_SIZE)),
                         ))
                         .when(can_shrink, |button| {
                             button.on_click(
@@ -351,7 +351,7 @@ impl NQueensApp {
                         }),
                 )
                 .child(
-                    self.render_field(Field::Size, format!("{size}×{size}"), theme.text, theme, cx)
+                    self.render_field(Field::Size, board_size(size), theme.text, theme, cx)
                         .w(px(104.0))
                         .justify_center(),
                 )
@@ -360,7 +360,7 @@ impl NQueensApp {
                         .tooltip(resize_tip(
                             can_grow,
                             "Larger board (↑ or =)",
-                            format!("The largest board is {0}×{0}", group_digits(MAX_BOARD_SIZE)),
+                            format!("The largest board is {}", board_size(MAX_BOARD_SIZE)),
                         ))
                         .when(can_grow, |button| {
                             button.on_click(
@@ -515,7 +515,7 @@ impl NQueensApp {
                         Solver::MinConflicts => "MC",
                     }
                     .to_owned(),
-                    format!("{}×{}", config.size, config.size),
+                    board_size(config.size),
                     format!("seed {}", config.seed),
                 ])),
             )

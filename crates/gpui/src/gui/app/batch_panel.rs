@@ -14,7 +14,8 @@ use crate::gui::{
     batch::{self, BatchRun, RUN_COUNTS, Shared, Summary},
     theme::Theme,
     widgets::{
-        accent_button, button, compact, format_elapsed, group_digits, label, option_button, tip,
+        accent_button, board_size, button, compact, format_elapsed, group_digits, label,
+        option_button, tip,
     },
 };
 
@@ -368,10 +369,9 @@ impl NQueensApp {
             .child(label(
                 theme,
                 format!(
-                    "{} · {}×{} · seeds {}–{}",
+                    "{} · {} · seeds {}–{}",
                     solver_label(config.solver),
-                    config.size,
-                    config.size,
+                    board_size(config.size),
                     config.seed,
                     batch::seed_at(config.seed, total - 1)
                 ),

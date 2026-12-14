@@ -49,8 +49,8 @@ use super::{
     store::{Saved, SavedConfig, Store},
     theme::{Theme, ThemeChoice},
     widgets::{
-        accent_button, button, compact, compact_button, fit_labels, format_elapsed, group_digits,
-        label, reserve_width, stat, tabular_figures, tip,
+        accent_button, board_size, button, compact, compact_button, fit_labels, format_elapsed,
+        group_digits, label, reserve_width, stat, tabular_figures, tip,
     },
 };
 
@@ -579,10 +579,9 @@ impl NQueensApp {
     fn render_controls(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let config = &self.config;
         let settings = format!(
-            "{} · {}×{} · seed {}",
+            "{} · {} · seed {}",
             solver_label(config.solver),
-            config.size,
-            config.size,
+            board_size(config.size),
             config.seed
         );
         div()

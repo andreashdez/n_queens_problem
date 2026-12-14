@@ -34,7 +34,7 @@ impl Preset {
             Self::Hybrid => "Local-search hybrid · 18×18",
             Self::LargeBoard => "Large board · 100×100",
             Self::MinConflicts => "Min-conflicts · 100×100",
-            Self::HugeBoard => "Min-conflicts · 5000×5000",
+            Self::HugeBoard => "Min-conflicts · 5\u{202f}000×5\u{202f}000",
         }
     }
 

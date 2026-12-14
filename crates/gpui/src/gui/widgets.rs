@@ -329,6 +329,12 @@ pub fn group_digits(value: impl Display) -> String {
     grouped
 }
 
+/// A board's size as its sides, such as `5 000×5 000`, each grouped like a count.
+pub fn board_size(size: u16) -> String {
+    let side = group_digits(size);
+    format!("{side}×{side}")
+}
+
 pub fn format_elapsed(elapsed: Duration) -> String {
     if elapsed < Duration::from_secs(1) {
         format!("{} ms", elapsed.as_millis())
@@ -350,6 +356,12 @@ mod tests {
         assert_eq!(group_digits(1_234_567), "1\u{202f}234\u{202f}567");
         assert_eq!(group_digits("3234.9"), "3\u{202f}234.9");
         assert_eq!(group_digits("127.0"), "127.0");
+    }
+
+    #[test]
+    fn board_size_groups_each_side() {
+        assert_eq!(board_size(18), "18×18");
+        assert_eq!(board_size(5_000), "5\u{202f}000×5\u{202f}000");
     }
 
     #[test]
