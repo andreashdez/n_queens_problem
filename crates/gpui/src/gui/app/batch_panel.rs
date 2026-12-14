@@ -309,19 +309,25 @@ impl NQueensApp {
             (Some(median), Some(fewest)) => format!("median {median} · fewest {fewest}"),
             _ => "—".to_owned(),
         };
-        let value = |name: &'static str, text: String| setting_row(theme, name).child(text);
+        // The smaller text of the side panel's values.
+        let value = |name: &'static str, text: String| {
+            setting_row(theme, name).child(div().text_sm().child(text))
+        };
         let idle = self.is_idle();
         let rows = results.iter().enumerate().map(|(index, run)| {
             let seed = run.seed;
             let (status, status_color) = outcome(run.stop_reason, theme);
+            // Drawn like a History entry: a title, its outcome under it, in a bordered box.
             div()
                 .id(("batch-run", index))
                 .flex()
-                .items_center()
-                .justify_between()
+                .flex_col()
+                .gap_1()
                 .px_2()
+                .py_1()
                 .rounded_md()
-                .text_xs()
+                .border_1()
+                .border_color(rgb(theme.button))
                 .tooltip(tip(
                     theme,
                     if idle {
@@ -335,11 +341,12 @@ impl NQueensApp {
                         .hover(|style| style.bg(rgb(theme.button)))
                         .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
                 })
-                .child(format!("seed {seed}"))
+                .child(div().text_sm().child(format!("seed {seed}")))
                 .child(
                     div()
                         .flex()
                         .gap_1()
+                        .text_xs()
                         .child(div().text_color(status_color).child(status))
                         .child(div().text_color(rgb(theme.muted_text)).child(format!(
                             "· {iteration_name} {} · {}",
