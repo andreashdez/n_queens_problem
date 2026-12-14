@@ -279,8 +279,9 @@ pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// A named value in the stats row, at least 108 px wide. Its value never wraps; add a
-/// [`reserve_width`] child to widen it for the longest value it can show.
+/// A named value in the stats row, at least 108 px wide, its value in the buttons'
+/// smaller text. The value never wraps; add a [`reserve_width`] child, which takes the
+/// same text size, to widen it for the longest value it can show.
 pub fn stat(
     theme: &Theme,
     name: &'static str,
@@ -296,6 +297,7 @@ pub fn stat(
         .py_1()
         .rounded_md()
         .bg(rgb(theme.panel))
+        .text_sm()
         .child(
             div()
                 .text_xs()
