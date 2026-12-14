@@ -33,7 +33,7 @@ use n_queens_problem::{
 pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     batch_panel::Batch,
-    board_panel::BoardDrag,
+    board_panel::{BesideLayout, BoardDrag},
     driver::{Drive, Phase, Request, Speed},
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
@@ -138,6 +138,9 @@ pub struct NQueensApp {
     hovered_square: Option<(usize, usize)>,
     /// Where the board was last painted, to map the pointer to a square.
     board_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The size of the area the board and the stats stack beside it last shared, and
+    /// the stack's width, to make the board square and the stack as tall as it.
+    beside_layout: Rc<Cell<BesideLayout>>,
     /// The part of the board in view when zoomed in; `None` shows the whole board.
     board_zoom: Option<Viewport>,
     board_drag: Option<BoardDrag>,
@@ -261,6 +264,7 @@ impl NQueensApp {
             selected_queen: None,
             hovered_square: None,
             board_bounds: Rc::default(),
+            beside_layout: Rc::default(),
             board_zoom: None,
             board_drag: None,
             editing: None,
@@ -791,7 +795,7 @@ impl Render for NQueensApp {
                     .gap_4()
                     .child(self.render_controls(theme, cx))
                     .child(self.render_board(
-                        stacked.then(|| self.render_stats_stack(theme, cx).into_any_element()),
+                        stacked.then(|| self.render_stats_stack(theme, cx)),
                         theme,
                         cx,
                     ))

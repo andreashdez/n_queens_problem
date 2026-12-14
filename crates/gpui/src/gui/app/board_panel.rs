@@ -5,11 +5,11 @@
 //! The one line under the board briefly shows a notice, else explains the inspected
 //! queen or the square under the pointer, else lists the main shortcuts.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, ScrollEvent, SharedString, canvas, div, point, prelude::*, px, rgb, rgba, size,
+    Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollEvent, SharedString, Size, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
 use n_queens_problem::ga::StopReason;
 
@@ -25,6 +25,8 @@ const MIN_BOARD_PIXELS: f32 = 360.0;
 /// The frame drawn around the board, wide enough to read as solved in its color.
 const BORDER: f32 = 3.0;
 const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
+/// The gap between the stats stack and the board beside it.
+const STACK_GAP: f32 = 16.0;
 /// How far the pointer may move with the button down and still click a square.
 const DRAG_THRESHOLD: f32 = 4.0;
 /// The opacity of the panel color behind the prompt on an empty board.
@@ -205,12 +207,13 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// The board and the line under it. With `beside`, such as the stats, the board
-    /// stays square at the height it gets, and `beside` stands to its left, the two
-    /// centered together; without, the board fills the area and centers in it.
+    /// The board and the line under it. With `beside`, the stats stack, the board is
+    /// the largest square the area leaves beside the stack, and the stack stands to
+    /// its left as tall as it, the two centered together; without, the board fills the
+    /// area and centers in it.
     pub(super) fn render_board(
         &self,
-        beside: Option<AnyElement>,
+        beside: Option<Div>,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -325,16 +328,37 @@ impl NQueensApp {
             )
             .children(placeholder);
         let board = match beside {
-            // As wide as it is tall, narrowing if the row is short of width.
-            Some(beside) => div()
-                .flex_1()
-                .min_h(px(0.0))
-                .w_full()
-                .flex()
-                .justify_center()
-                .gap_4()
-                .child(beside)
-                .child(area.aspect_square().min_w(px(0.0))),
+            Some(stack) => {
+                // Until the row and stack are measured, the first frame after the stack
+                // appears, the stack takes the row's height and the board narrows to fit.
+                let side = self.beside_layout.get().side();
+                let stack =
+                    stack
+                        .relative()
+                        .child(measure(&self.beside_layout, |layout, bounds| {
+                            layout.stack_width = Some(bounds.size.width);
+                        }));
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .gap(px(STACK_GAP))
+                    .child(measure(&self.beside_layout, |layout, bounds| {
+                        layout.row = Some(bounds.size);
+                    }))
+                    .map(|row| match side {
+                        Some(side) => row
+                            .child(stack.h(side))
+                            .child(area.size(side).flex_shrink_0()),
+                        None => row
+                            .child(stack.h_full())
+                            .child(area.h_full().aspect_square().min_w(px(0.0))),
+                    })
+            }
             None => div()
                 .flex_1()
                 .min_h(px(0.0))
@@ -363,6 +387,46 @@ impl NQueensApp {
                     .child(line),
             )
     }
+}
+
+/// What the last frame measured of the row the board shares with the stats stack.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct BesideLayout {
+    row: Option<Size<Pixels>>,
+    stack_width: Option<Pixels>,
+}
+
+impl BesideLayout {
+    /// The board's side: the row's height, or the width the stack leaves if less,
+    /// and never under the board's smallest. Whole pixels, as the board is drawn.
+    fn side(self) -> Option<Pixels> {
+        let (row, stack_width) = (self.row?, self.stack_width?);
+        let side = row.height.min(row.width - stack_width - px(STACK_GAP));
+        Some(side.max(px(MIN_FRAMED_PIXELS)).floor())
+    }
+}
+
+/// An invisible layer over its parent that records the parent's bounds with `record`
+/// once laid out, and draws the window again when they changed, so a layout that
+/// depends on them settles in the next frame.
+fn measure(
+    layout: &Rc<Cell<BesideLayout>>,
+    record: impl Fn(&mut BesideLayout, Bounds<Pixels>) + 'static,
+) -> impl IntoElement {
+    let layout = Rc::clone(layout);
+    canvas(
+        move |bounds, window, _| {
+            let mut next = layout.get();
+            record(&mut next, bounds);
+            if next != layout.get() {
+                layout.set(next);
+                window.refresh();
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_full()
 }
 
 /// The largest square with whole-pixel sides and corner that fits centered in `bounds`.
