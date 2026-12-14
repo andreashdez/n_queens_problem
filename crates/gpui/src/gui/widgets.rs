@@ -310,17 +310,19 @@ pub fn stat(
         )
 }
 
-/// Formats a count with narrow no-break spaces between thousands, such as `5 000`, so
-/// a wrapping line never splits a number.
+/// Formats a number with narrow no-break spaces between thousands, such as `5 000` or
+/// `3 234.9`, so a wrapping line never splits it. Only the whole part is grouped.
 pub fn group_digits(value: impl Display) -> String {
-    let digits = value.to_string();
-    let mut grouped = String::with_capacity(digits.len() * 2);
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+    let text = value.to_string();
+    let (whole, fraction) = text.split_at(text.find('.').unwrap_or(text.len()));
+    let mut grouped = String::with_capacity(text.len() * 2);
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
             grouped.push('\u{202f}');
         }
         grouped.push(digit);
     }
+    grouped.push_str(fraction);
     grouped
 }
 
@@ -343,6 +345,8 @@ mod tests {
         assert_eq!(group_digits(1_000), "1\u{202f}000");
         assert_eq!(group_digits(5_000_usize), "5\u{202f}000");
         assert_eq!(group_digits(1_234_567), "1\u{202f}234\u{202f}567");
+        assert_eq!(group_digits("3234.9"), "3\u{202f}234.9");
+        assert_eq!(group_digits("127.0"), "127.0");
     }
 
     #[test]

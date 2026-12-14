@@ -173,8 +173,14 @@ impl NQueensApp {
             format!("Best {}", group_digits(sample.best_conflicts)),
             // Min-conflicts' current board is one board, so its count is whole.
             match sample.diversity {
-                Some(_) => format!("{average_label} {:.1}", sample.average_conflicts),
-                None => format!("{average_label} {:.0}", sample.average_conflicts),
+                Some(_) => format!(
+                    "{average_label} {}",
+                    group_digits(format!("{:.1}", sample.average_conflicts))
+                ),
+                None => format!(
+                    "{average_label} {}",
+                    group_digits(format!("{:.0}", sample.average_conflicts))
+                ),
             },
         ];
         if let Some(diversity) = sample.diversity {
