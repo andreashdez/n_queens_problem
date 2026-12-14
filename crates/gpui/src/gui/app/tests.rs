@@ -384,14 +384,10 @@ fn a_focused_tab_strip_takes_the_arrows_and_leaves_the_other_shortcuts(cx: &mut 
     cx.simulate_keystrokes("1");
     assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Slow);
 
-    // Compare A/B is skipped until two runs are picked to compare, and the log-scale
-    // switch after the tabs is not one the arrows reach.
+    // Compare A/B is skipped until two runs are picked to compare.
     focus(|app| &app.chart_tabs_focus, cx);
-    cx.simulate_keystrokes("right right");
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.chart_tab, ChartTab::Run);
-        assert!(app.log_scale);
-    });
+    cx.simulate_keystrokes("right");
+    assert_eq!(app.read_with(cx, |app, _| app.chart_tab), ChartTab::Run);
 }
 
 /// The history holds each iteration exactly once, from zero to the latest.

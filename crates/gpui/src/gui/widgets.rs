@@ -177,18 +177,6 @@ pub fn segment(
     }
 }
 
-/// A thin line in a [`segmented`] control, setting the segments after it apart from
-/// the tabs before it.
-pub fn segment_divider(theme: &'static Theme, id: impl Into<ElementId>) -> Stateful<Div> {
-    div()
-        .id(id)
-        .self_stretch()
-        .w(px(1.0))
-        .mx(px(2.0))
-        .my_1()
-        .bg(rgb(theme.button))
-}
-
 /// A small `−` / `+` button for a stepper.
 pub fn step_button(
     theme: &'static Theme,
