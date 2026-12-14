@@ -56,7 +56,9 @@ use super::{
 
 const MIN_BOARD_SIZE: u16 = 4;
 const MAX_BOARD_SIZE: u16 = 5_000;
-const CHART_PANEL_WIDTH: f32 = 340.0;
+/// The side column's width: wide enough for a GA readout, such as
+/// `Epoch 5 000 · Best 3 047 · Average 3 234.9 · Diversity 100 %`, on one line.
+const CHART_PANEL_WIDTH: f32 = 400.0;
 /// How long a settings change waits before it is written, so a burst of changes,
 /// such as holding ↑ to grow the board, costs one write.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
