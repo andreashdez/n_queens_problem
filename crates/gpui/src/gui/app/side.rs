@@ -14,8 +14,8 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, button, fit_labels, format_elapsed, group_digits, label, scroll_indicator,
-        step_button, tip,
+        accent_button, beside_segmented, button, fit_labels, format_elapsed, group_digits, label,
+        scroll_indicator, step_button, tip,
     },
 };
 
@@ -58,7 +58,7 @@ impl NQueensApp {
                     .items_center()
                     .justify_between()
                     .child(self.render_side_tabs(theme, cx))
-                    .child(action),
+                    .child(beside_segmented(action)),
             )
             .child(
                 div()
@@ -84,7 +84,7 @@ impl NQueensApp {
                 } else {
                     "Restore the library defaults, keeping the solver, size, and seed"
                 };
-                step_button(theme, "defaults", "Defaults", can_restore)
+                button(theme, "defaults", "Defaults", can_restore)
                     .tooltip(tip(theme, defaults_tip))
                     .when(can_restore, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| {
@@ -94,7 +94,7 @@ impl NQueensApp {
             }
             SideTab::History => {
                 let can_clear = !self.runs.is_empty();
-                step_button(theme, "clear-history", "Clear", can_clear)
+                button(theme, "clear-history", "Clear", can_clear)
                     .tooltip(tip(
                         theme,
                         if can_clear {
@@ -109,7 +109,7 @@ impl NQueensApp {
             }
             SideTab::Batch => {
                 let can_clear = self.batch.can_clear();
-                step_button(theme, "clear-batch", "Clear", can_clear)
+                button(theme, "clear-batch", "Clear", can_clear)
                     .tooltip(tip(
                         theme,
                         if can_clear {

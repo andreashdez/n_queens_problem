@@ -177,6 +177,12 @@ pub fn segment(
     }
 }
 
+/// Sizes `button` to stand on one line with a [`segmented`] control: the strip's text
+/// size, and its 1 px border and 2 px padding as padding, so the two are as tall.
+pub fn beside_segmented(button: Stateful<Div>) -> Stateful<Div> {
+    button.text_sm().px_2().py(px(3.0))
+}
+
 /// A small `−` / `+` button for a stepper.
 pub fn step_button(
     theme: &'static Theme,

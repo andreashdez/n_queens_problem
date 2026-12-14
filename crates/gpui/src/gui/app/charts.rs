@@ -15,7 +15,7 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, group_digits, label, tip},
+    widgets::{accent_button, beside_segmented, group_digits, label, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -422,21 +422,21 @@ impl NQueensApp {
             .justify_between()
             .child(self.render_chart_tabs(theme, cx))
             .child(
-                // The tab strip's text size, and its border and padding as padding, so
-                // the two stand the same height on one line.
-                accent_button(theme, "log-scale", "Log scale", self.log_scale)
-                    .text_sm()
-                    .px_2()
-                    .py(px(3.0))
-                    .tooltip(tip(
-                        theme,
-                        "A logarithmic conflicts axis keeps small counts readable",
-                    ))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.log_scale = !this.log_scale;
-                        this.persist(cx);
-                        cx.notify();
-                    })),
+                beside_segmented(accent_button(
+                    theme,
+                    "log-scale",
+                    "Log scale",
+                    self.log_scale,
+                ))
+                .tooltip(tip(
+                    theme,
+                    "A logarithmic conflicts axis keeps small counts readable",
+                ))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.log_scale = !this.log_scale;
+                    this.persist(cx);
+                    cx.notify();
+                })),
             )
     }
 
