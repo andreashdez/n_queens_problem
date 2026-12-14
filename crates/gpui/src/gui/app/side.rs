@@ -15,7 +15,7 @@ use crate::gui::{
     theme::Theme,
     widgets::{
         accent_button, beside_segmented, button, compact, compact_button, fit_labels,
-        format_elapsed, group_digits, label, scroll_indicator, tip,
+        format_elapsed, group_digits, join_parts, label, scroll_indicator, tip,
     },
 };
 
@@ -507,16 +507,18 @@ impl NQueensApp {
                     .hover(|style| style.bg(rgb(theme.button)))
                     .on_click(cx.listener(move |this, _, _, cx| this.show_entry(id, cx)))
             })
-            .child(div().text_sm().child(format!(
-                "#{id} · {} · {}×{} · seed {}",
-                match config.solver {
-                    Solver::Ga => "GA",
-                    Solver::MinConflicts => "MC",
-                },
-                config.size,
-                config.size,
-                config.seed
-            )))
+            .child(
+                div().text_sm().child(join_parts([
+                    format!("#{}", group_digits(id)),
+                    match config.solver {
+                        Solver::Ga => "GA",
+                        Solver::MinConflicts => "MC",
+                    }
+                    .to_owned(),
+                    format!("{}×{}", config.size, config.size),
+                    format!("seed {}", config.seed),
+                ])),
+            )
             .child(
                 div()
                     .flex()

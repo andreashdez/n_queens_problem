@@ -15,7 +15,7 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, beside_segmented, group_digits, join_readout, label, tip},
+    widgets::{accent_button, beside_segmented, group_digits, join_parts, label, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -189,7 +189,7 @@ impl NQueensApp {
         if sample.restarted {
             parts.push("Restart".to_owned());
         }
-        join_readout(parts)
+        join_parts(parts)
     }
 
     fn run_charts(&self, span: Span, theme: &'static Theme) -> Charts {
@@ -240,12 +240,12 @@ impl NQueensApp {
                         .map_or("Unfinished", |reason| outcome(reason, theme).0);
                     format!(
                         "{slot} #{}: {outcome} at {} {}",
-                        entry.id,
+                        group_digits(entry.id),
                         iteration_name.to_lowercase(),
                         group_digits(entry.progress.iteration)
                     )
                 };
-                join_readout([summary("A", a), summary("B", b)])
+                join_parts([summary("A", a), summary("B", b)])
             },
             |iteration| {
                 let best = |entry: &Entry| {
@@ -254,7 +254,7 @@ impl NQueensApp {
                         |sample| group_digits(sample.best_conflicts),
                     )
                 };
-                join_readout([
+                join_parts([
                     format!("{iteration_name} {}", group_digits(iteration)),
                     format!("A best {}", best(a)),
                     format!("B best {}", best(b)),
@@ -264,7 +264,9 @@ impl NQueensApp {
         let legend_name = |slot: &str, entry: &Entry| {
             format!(
                 "{slot} #{} · {}×{}",
-                entry.id, entry.config.size, entry.config.size
+                group_digits(entry.id),
+                entry.config.size,
+                entry.config.size
             )
         };
         Charts {

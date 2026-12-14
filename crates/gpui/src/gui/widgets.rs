@@ -145,9 +145,10 @@ pub fn tabular_figures() -> FontFeatures {
     TABULAR.clone()
 }
 
-/// Joins a readout's parts with ` · `, its spaces inside a part made non-breaking, so
-/// the readout wraps only between parts and never splits a name from its value.
-pub fn join_readout(parts: impl IntoIterator<Item = String>) -> String {
+/// Joins a readout's or title's parts with ` · `, the spaces inside a part made
+/// non-breaking, so the text wraps only between parts and never splits a name from
+/// its value.
+pub fn join_parts(parts: impl IntoIterator<Item = String>) -> String {
     parts
         .into_iter()
         .map(|part| part.replace(' ', "\u{a0}"))
@@ -352,9 +353,9 @@ mod tests {
     }
 
     #[test]
-    fn join_readout_breaks_only_between_parts() {
+    fn join_parts_breaks_only_between_parts() {
         assert_eq!(
-            join_readout(["Epoch 12".to_owned(), "Diversity 39 %".to_owned()]),
+            join_parts(["Epoch 12".to_owned(), "Diversity 39 %".to_owned()]),
             "Epoch\u{a0}12 · Diversity\u{a0}39\u{a0}%"
         );
     }
