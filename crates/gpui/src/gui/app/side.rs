@@ -182,12 +182,6 @@ impl NQueensApp {
             );
             setting_row(theme, "Selection").child(picker)
         });
-        let note = if idle {
-            "Click a value to type it. Changing a setting clears the board. Values in blue differ from the defaults."
-        } else {
-            "Stop or reset the run to change settings."
-        };
-
         panel
             .child(self.render_preset_picker(matching, theme, cx))
             .children(self.render_run_settings(theme, cx))
@@ -197,13 +191,6 @@ impl NQueensApp {
             )))
             .children(strategy_row)
             .children(rows)
-            .child(
-                div()
-                    .pt_2()
-                    .text_xs()
-                    .text_color(rgb(theme.muted_text))
-                    .child(note),
-            )
     }
 
     /// The preset the settings match, or Custom, on a button that drops down every
