@@ -14,8 +14,8 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, beside_segmented, button, fit_labels, format_elapsed, group_digits, label,
-        scroll_indicator, step_button, tip,
+        accent_button, beside_segmented, button, compact_button, fit_labels, format_elapsed,
+        group_digits, label, scroll_indicator, tip,
     },
 };
 
@@ -145,7 +145,7 @@ impl NQueensApp {
             };
             let open = self.is_open(Dropdown::Strategy);
             let toggle = fit_labels(
-                button(
+                compact_button(
                     theme,
                     "strategy",
                     format!(
@@ -154,10 +154,7 @@ impl NQueensApp {
                         if open { "▴" } else { "▾" }
                     ),
                     idle,
-                )
-                .px_2()
-                .py_0()
-                .text_sm(),
+                ),
                 &["Roulette ▾", "Tournament ▾"],
             );
             // Each row says how it picks parents.
@@ -224,10 +221,7 @@ impl NQueensApp {
         } else {
             "▾"
         };
-        let toggle = button(theme, "preset-picker", format!("{current} {arrow}"), idle)
-            .px_2()
-            .py_0()
-            .text_sm();
+        let toggle = compact_button(theme, "preset-picker", format!("{current} {arrow}"), idle);
         let rows = Preset::ALL.iter().map(|preset| Row {
             label: preset.label().into(),
             shortcut: None,
@@ -255,7 +249,7 @@ impl NQueensApp {
         let idle = self.is_idle();
         let solver_open = self.is_open(Dropdown::Solver);
         let solver_toggle = fit_labels(
-            button(
+            compact_button(
                 theme,
                 "solver",
                 format!(
@@ -264,10 +258,7 @@ impl NQueensApp {
                     if solver_open { "▴" } else { "▾" }
                 ),
                 idle,
-            )
-            .px_2()
-            .py_0()
-            .text_sm(),
+            ),
             &["Genetic algorithm ▾", "Min-conflicts ▾"],
         );
         let solver_rows = Solver::ALL
@@ -303,10 +294,7 @@ impl NQueensApp {
                         .overflow_hidden(),
                 )
                 .child(
-                    button(theme, "new-seed", "New", idle)
-                        .px_2()
-                        .py_0()
-                        .text_sm()
+                    compact_button(theme, "new-seed", "New", idle)
                         .tooltip(tip(
                             theme,
                             if idle {
@@ -350,7 +338,7 @@ impl NQueensApp {
                 .items_center()
                 .gap_1()
                 .child(
-                    step_button(theme, "smaller", "−", can_shrink)
+                    compact_button(theme, "smaller", "−", can_shrink)
                         .tooltip(resize_tip(
                             can_shrink,
                             "Smaller board (↓ or −)",
@@ -368,7 +356,7 @@ impl NQueensApp {
                         .justify_center(),
                 )
                 .child(
-                    step_button(theme, "larger", "+", can_grow)
+                    compact_button(theme, "larger", "+", can_grow)
                         .tooltip(resize_tip(
                             can_grow,
                             "Larger board (↑ or =)",
@@ -406,7 +394,7 @@ impl NQueensApp {
                 .items_center()
                 .gap_1()
                 .child(
-                    step_button(theme, ("setting-down", id), "−", can_lower).when(
+                    compact_button(theme, ("setting-down", id), "−", can_lower).when(
                         can_lower,
                         |button| {
                             button.on_click(cx.listener(move |this, _, _, cx| {
@@ -426,14 +414,16 @@ impl NQueensApp {
                     .w(px(72.0))
                     .justify_center(),
                 )
-                .child(step_button(theme, ("setting-up", id), "+", can_raise).when(
-                    can_raise,
-                    |button| {
-                        button.on_click(cx.listener(move |this, _, _, cx| {
-                            this.step_setting(setting, Direction::Up, cx);
-                        }))
-                    },
-                )),
+                .child(
+                    compact_button(theme, ("setting-up", id), "+", can_raise).when(
+                        can_raise,
+                        |button| {
+                            button.on_click(cx.listener(move |this, _, _, cx| {
+                                this.step_setting(setting, Direction::Up, cx);
+                            }))
+                        },
+                    ),
+                ),
         )
     }
 
@@ -537,7 +527,10 @@ impl NQueensApp {
                     )))
                     .child(
                         div().flex().gap_1().children(slot_buttons).child(
-                            step_button(theme, ("rerun", id as usize), "Rerun", idle)
+                            // Bare, like the A and B buttons beside it, so all three match.
+                            button(theme, ("rerun", id as usize), "Rerun", idle)
+                                .px_2()
+                                .py_0()
                                 .text_xs()
                                 .tooltip(tip(
                                     theme,
