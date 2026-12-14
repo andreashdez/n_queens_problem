@@ -366,16 +366,12 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .child(self.render_chart_header(theme, cx))
             .child(div().flex().flex_wrap().gap_3().children(legend))
-            // Two lines kept for the readout, so the charts stay put when it wraps. It
-            // sits at their bottom, as near its chart as the diversity title to its own.
+            // The side column fits a run's readout on one line; a longer one, such as a
+            // comparison's summary, wraps onto a second.
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .justify_end()
                     .text_xs()
                     .line_height(AXIS_LINE_HEIGHT)
-                    .min_h(AXIS_LINE_HEIGHT * 2.0)
                     .text_color(rgb(theme.muted_text))
                     .child(charts.readout),
             )
