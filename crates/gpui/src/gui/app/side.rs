@@ -288,10 +288,16 @@ impl NQueensApp {
                 .items_center()
                 .gap_1()
                 .child(
-                    self.render_field(Field::Seed, config.seed.to_string(), theme.text, theme, cx)
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .overflow_hidden(),
+                    self.render_field(
+                        Field::Seed,
+                        group_digits(config.seed),
+                        theme.text,
+                        theme,
+                        cx,
+                    )
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden(),
                 )
                 .child(
                     compact_button(theme, "new-seed", "New", idle)
@@ -516,7 +522,7 @@ impl NQueensApp {
                     }
                     .to_owned(),
                     board_size(config.size),
-                    format!("seed {}", config.seed),
+                    format!("seed {}", group_digits(config.seed)),
                 ])),
             )
             .child(

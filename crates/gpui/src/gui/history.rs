@@ -10,7 +10,11 @@ use n_queens_problem::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{chart, store::SavedConfig, widgets::board_size};
+use super::{
+    chart,
+    store::SavedConfig,
+    widgets::{board_size, group_digits},
+};
 
 /// How many finished runs the history keeps; older ones are dropped.
 pub const CAPACITY: usize = 10;
@@ -267,10 +271,17 @@ impl SavedRun {
 pub fn comparison_notes([a, b]: [&Entry; 2]) -> Vec<(String, bool)> {
     let mut notes = Vec::new();
     if a.config.seed == b.config.seed {
-        notes.push((format!("Same seed ({})", a.config.seed), false));
+        notes.push((
+            format!("Same seed ({})", group_digits(a.config.seed)),
+            false,
+        ));
     } else {
         notes.push((
-            format!("Different seeds: A {}, B {}", a.config.seed, b.config.seed),
+            format!(
+                "Different seeds: A {}, B {}",
+                group_digits(a.config.seed),
+                group_digits(b.config.seed)
+            ),
             false,
         ));
     }

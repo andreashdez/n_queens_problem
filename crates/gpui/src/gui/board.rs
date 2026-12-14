@@ -19,7 +19,7 @@ use gpui::{
 };
 use n_queens_problem::run::Progress;
 
-use super::theme::Theme;
+use super::{theme::Theme, widgets::group_digits};
 
 const QUEEN: &str = "♛";
 /// Below this many pixels per square, a queen is drawn as a dot instead of a glyph.
@@ -578,7 +578,12 @@ pub fn inspection(
     selected: Option<usize>,
     hovered: Option<(usize, usize)>,
 ) -> String {
-    let at = |column: usize| (column + 1, usize::from(positions[column]) + 1);
+    let at = |column: usize| {
+        (
+            group_digits(column + 1),
+            group_digits(usize::from(positions[column]) + 1),
+        )
+    };
     if let Some(column) = selected.filter(|column| *column < positions.len()) {
         let (x, y) = at(column);
         let attackers = attackers(positions, column);
@@ -589,7 +594,7 @@ pub fn inspection(
         }
         let count = attackers.len();
         let noun = if count == 1 { "queen" } else { "queens" };
-        let _ = write!(text, "is attacked by {count} {noun}: ");
+        let _ = write!(text, "is attacked by {} {noun}: ", group_digits(count));
         let listed: Vec<String> = attackers
             .iter()
             .take(MAX_LISTED)
@@ -600,14 +605,18 @@ pub fn inspection(
             .collect();
         text.push_str(&listed.join(", "));
         if count > MAX_LISTED {
-            let _ = write!(text, " and {} more", count - MAX_LISTED);
+            let _ = write!(text, " and {} more", group_digits(count - MAX_LISTED));
         }
         text.push_str(" as (column, row).");
         return text;
     }
     match hovered {
         Some((column, row)) => {
-            let mut text = format!("Column {}, row {}", column + 1, row + 1);
+            let mut text = format!(
+                "Column {}, row {}",
+                group_digits(column + 1),
+                group_digits(row + 1)
+            );
             if positions
                 .get(column)
                 .is_some_and(|queen| usize::from(*queen) == row)
@@ -617,7 +626,7 @@ pub fn inspection(
                     0 => text.push_str(" · safe queen"),
                     1 => text.push_str(" · queen attacked by 1"),
                     _ => {
-                        let _ = write!(text, " · queen attacked by {count}");
+                        let _ = write!(text, " · queen attacked by {}", group_digits(count));
                     }
                 }
                 text.push_str(" · click to inspect");

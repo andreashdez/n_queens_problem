@@ -339,7 +339,10 @@ pub fn format_elapsed(elapsed: Duration) -> String {
     if elapsed < Duration::from_secs(1) {
         format!("{} ms", elapsed.as_millis())
     } else {
-        format!("{:.2} s", elapsed.as_secs_f64())
+        format!(
+            "{} s",
+            group_digits(format!("{:.2}", elapsed.as_secs_f64()))
+        )
     }
 }
 
@@ -376,5 +379,9 @@ mod tests {
     fn format_elapsed_switches_to_seconds_at_one_second() {
         assert_eq!(format_elapsed(Duration::from_millis(27)), "27 ms");
         assert_eq!(format_elapsed(Duration::from_millis(1_234)), "1.23 s");
+        assert_eq!(
+            format_elapsed(Duration::from_millis(1_234_560)),
+            "1\u{202f}234.56 s"
+        );
     }
 }

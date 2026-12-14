@@ -198,8 +198,8 @@ impl NQueensApp {
     ) -> E {
         let batch = &self.batch;
         let running = batch.is_running();
-        let first = self.config.seed;
-        let last = batch::seed_at(first, batch.count - 1);
+        let first = group_digits(self.config.seed);
+        let last = group_digits(batch::seed_at(self.config.seed, batch.count - 1));
         let counts = RUN_COUNTS.map(|count| {
             compact(option_button(
                 theme,
@@ -346,7 +346,11 @@ impl NQueensApp {
                         .hover(|style| style.bg(rgb(theme.button)))
                         .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
                 })
-                .child(div().text_sm().child(format!("seed {seed}")))
+                .child(
+                    div()
+                        .text_sm()
+                        .child(format!("seed {}", group_digits(seed))),
+                )
                 .child(
                     div()
                         .flex()
@@ -372,8 +376,8 @@ impl NQueensApp {
                     "{} · {} · seeds {}–{}",
                     solver_label(config.solver),
                     board_size(config.size),
-                    config.seed,
-                    batch::seed_at(config.seed, total - 1)
+                    group_digits(config.seed),
+                    group_digits(batch::seed_at(config.seed, total - 1))
                 ),
             ))
             .child(value(

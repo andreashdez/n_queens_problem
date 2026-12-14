@@ -582,7 +582,7 @@ impl NQueensApp {
             "{} · {} · seed {}",
             solver_label(config.solver),
             board_size(config.size),
-            config.seed
+            group_digits(config.seed)
         );
         div()
             .flex()
