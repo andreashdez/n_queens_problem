@@ -211,9 +211,12 @@ impl NQueensApp {
                 "Click to type a size, {MIN_BOARD_SIZE}–{}",
                 group_digits(MAX_BOARD_SIZE)
             ),
-            Field::Setting(setting) => format!("Click to type a value, {}", setting.range()),
+            Field::Setting(setting) => format!(
+                "Click to type a value, {} · shown in blue when it differs from the default",
+                setting.range()
+            ),
         };
-        hint.push_str(" · ↑ ↓ step it while typing");
+        hint.push_str(" · ↑ ↓ step it while typing · changing it clears the board");
         let element = element
             .text_color(rgb(color))
             .cursor_text()
