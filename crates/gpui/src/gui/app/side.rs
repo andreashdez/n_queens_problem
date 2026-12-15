@@ -267,13 +267,17 @@ impl NQueensApp {
             theme,
             cx,
         );
+        // At least as wide as a stat card, as is the board size, and wider for a seed
+        // too long for it; until the cards are measured, the row's free width.
+        let card_width = self.board_layout.get().card_width;
         let seed_row = setting_row(theme, "Seed").child(
             div()
-                .flex_1()
-                .min_w(px(0.0))
                 .flex()
                 .items_center()
                 .gap_1()
+                .when(card_width.is_none(), |controls| {
+                    controls.flex_1().min_w(px(0.0))
+                })
                 .child(
                     self.render_field(
                         Field::Seed,
@@ -282,9 +286,12 @@ impl NQueensApp {
                         theme,
                         cx,
                     )
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden(),
+                    .justify_center()
+                    .overflow_hidden()
+                    .map(|field| match card_width {
+                        Some(width) => field.min_w(width),
+                        None => field.flex_1().min_w(px(0.0)),
+                    }),
                 )
                 .child(
                     compact_button(theme, "new-seed", "New", idle)
@@ -345,7 +352,7 @@ impl NQueensApp {
                 )
                 .child(
                     self.render_field(Field::Size, board_size(size), theme.text, theme, cx)
-                        .w(px(104.0))
+                        .w(self.board_layout.get().card_width.unwrap_or(px(104.0)))
                         .justify_center(),
                 )
                 .child(
