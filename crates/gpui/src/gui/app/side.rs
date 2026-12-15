@@ -14,8 +14,9 @@ use crate::gui::{
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{
-        accent_button, beside_segmented, board_size, button, compact, compact_button, fit_labels,
-        format_elapsed, group_digits, join_parts, label, scroll_indicator, tip,
+        NEW_SEED_ICON, accent_button, beside_segmented, board_size, button, compact,
+        compact_button, fit_labels, format_elapsed, group_digits, icon_button, join_parts, label,
+        scroll_indicator, tip,
     },
 };
 
@@ -294,7 +295,7 @@ impl NQueensApp {
                     }),
                 )
                 .child(
-                    compact_button(theme, "new-seed", "New", idle)
+                    icon_button(theme, "new-seed", NEW_SEED_ICON, idle)
                         .tooltip(tip(
                             theme,
                             if idle {
@@ -338,7 +339,7 @@ impl NQueensApp {
                 .items_center()
                 .gap_1()
                 .child(
-                    compact_button(theme, "smaller", "−", can_shrink)
+                    icon_button(theme, "smaller", "−", can_shrink)
                         .tooltip(resize_tip(
                             can_shrink,
                             "Smaller board (↓ or −)",
@@ -356,7 +357,7 @@ impl NQueensApp {
                         .justify_center(),
                 )
                 .child(
-                    compact_button(theme, "larger", "+", can_grow)
+                    icon_button(theme, "larger", "+", can_grow)
                         .tooltip(resize_tip(
                             can_grow,
                             "Larger board (↑ or =)",
@@ -394,7 +395,7 @@ impl NQueensApp {
                 .items_center()
                 .gap_1()
                 .child(
-                    compact_button(theme, ("setting-down", id), "−", can_lower).when(
+                    icon_button(theme, ("setting-down", id), "−", can_lower).when(
                         can_lower,
                         |button| {
                             button.on_click(cx.listener(move |this, _, _, cx| {
@@ -414,16 +415,14 @@ impl NQueensApp {
                     .w(px(72.0))
                     .justify_center(),
                 )
-                .child(
-                    compact_button(theme, ("setting-up", id), "+", can_raise).when(
-                        can_raise,
-                        |button| {
-                            button.on_click(cx.listener(move |this, _, _, cx| {
-                                this.step_setting(setting, Direction::Up, cx);
-                            }))
-                        },
-                    ),
-                ),
+                .child(icon_button(theme, ("setting-up", id), "+", can_raise).when(
+                    can_raise,
+                    |button| {
+                        button.on_click(cx.listener(move |this, _, _, cx| {
+                            this.step_setting(setting, Direction::Up, cx);
+                        }))
+                    },
+                )),
         )
     }
 

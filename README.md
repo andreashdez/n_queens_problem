@@ -18,7 +18,7 @@ Usable on macOS, the only platform CI builds the app on. In the **Settings** tab
 
 **−** and **+** change the board size by 1 up to 100, by 10 up to 1,000, and by 100 above that; click the size to type any size from 4 to 5,000. The board grows to fill the window. On boards too large for the window to show every square, the checker pattern is left out and each queen is a small square mark, with attacked queens drawn on top. Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
-- **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **New** for a random one.
+- **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **↻** beside it for a random one.
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
 - **Epochs/s** (or **Passes/s** for min-conflicts) limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board; a run it ends is kept in the history as stopped.

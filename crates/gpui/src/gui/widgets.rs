@@ -227,6 +227,22 @@ pub fn compact_button(
     compact(button(theme, id, text, enabled))
 }
 
+/// The icon of the button that picks a random seed.
+pub const NEW_SEED_ICON: &str = "↻";
+/// The icons of the side panel's small buttons, each as wide as the widest of them.
+const ICONS: [&str; 3] = ["−", "+", NEW_SEED_ICON];
+
+/// A small [`compact_button`] showing one of [`ICONS`], as wide as every other, so
+/// the steppers' `−` and `+` and the seed's new-seed button line up in a column.
+pub fn icon_button(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    enabled: bool,
+) -> Stateful<Div> {
+    fit_labels(compact_button(theme, id, icon, enabled), &ICONS)
+}
+
 /// Gives any button [`compact_button`]'s padding, text size and invisible border, for
 /// an option or accent button.
 pub fn compact(button: Stateful<Div>) -> Stateful<Div> {
