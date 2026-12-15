@@ -91,12 +91,6 @@ impl Dropdown {
             Self::Speed | Self::Theme | Self::Export => true,
         }
     }
-
-    /// Whether the list opens above its button instead of below, as for a button at
-    /// the bottom of the window.
-    const fn opens_up(self) -> bool {
-        matches!(self, Self::Theme | Self::Export)
-    }
 }
 
 /// The open dropdown and its highlighted row.
@@ -226,18 +220,13 @@ impl NQueensApp {
             .when_some(open, |toggle, open| {
                 let list = self.render_list(which, open.highlight, rows, theme, cx);
                 // A zero-size point at the toggle's bottom right corner, where the list
-                // hangs, or at its top right corner, where it stands.
-                let (corner, anchor, offset) = if which.opens_up() {
-                    (div().top_0(), Anchor::BottomRight, px(-4.0))
-                } else {
-                    (div().bottom_0(), Anchor::TopRight, px(4.0))
-                };
+                // hangs.
                 toggle.child(
-                    corner.absolute().right_0().child(
+                    div().absolute().bottom_0().right_0().child(
                         deferred(
                             anchored()
-                                .anchor(anchor)
-                                .offset(point(px(0.0), offset))
+                                .anchor(Anchor::TopRight)
+                                .offset(point(px(0.0), px(4.0)))
                                 .snap_to_window_with_margin(px(8.0))
                                 .child(list),
                         )

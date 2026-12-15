@@ -1,6 +1,6 @@
 //! The export menu, to save the run as CSV or copy its CLI command, and the theme
-//! picker, which the View menu offers too; under the stats or at the stats stack's
-//! foot. A CSV that cannot be saved is reported in an alert.
+//! picker, which the View menu offers too; at the right of the bar over the board.
+//! A CSV that cannot be saved is reported in an alert.
 
 use gpui::{ClipboardItem, Context, PromptLevel, Window, div, prelude::*};
 
@@ -82,10 +82,9 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// Export and Theme in a row, or `stacked` in a column at the stats stack's foot.
+    /// Export and Theme, side by side.
     pub(super) fn render_toolbar(
         &self,
-        stacked: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -94,10 +93,7 @@ impl NQueensApp {
         } else {
             "▾"
         };
-        // Centered, for when the stats stack stretches it.
-        let export_toggle = compact_button(theme, "export", format!("Export {export_arrow}"), true)
-            .flex()
-            .justify_center();
+        let export_toggle = compact_button(theme, "export", format!("Export {export_arrow}"), true);
         // A dimmed Export CSV says why, since the list's rows have no tooltips.
         let csv_label = if self.can_export() {
             "Export CSV…"
@@ -160,14 +156,8 @@ impl NQueensApp {
 
         div()
             .flex()
+            .items_center()
             .gap_2()
-            .map(|toolbar| {
-                if stacked {
-                    toolbar.flex_col()
-                } else {
-                    toolbar.w_full().justify_center().items_center()
-                }
-            })
             .child(export_menu)
             .child(theme_picker)
     }

@@ -33,7 +33,7 @@ use n_queens_problem::{
 pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     batch_panel::Batch,
-    board_panel::{BesideLayout, BoardDrag},
+    board_panel::{BoardDrag, BoardLayout},
     driver::{Drive, Phase, Request, Speed},
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
@@ -138,9 +138,9 @@ pub struct NQueensApp {
     hovered_square: Option<(usize, usize)>,
     /// Where the board was last painted, to map the pointer to a square.
     board_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// The size of the area the board and the stats stack beside it last shared, and
-    /// the stack's width, to make the board square and the stack as tall as it.
-    beside_layout: Rc<Cell<BesideLayout>>,
+    /// What the last frame measured around the board, to make it the largest square
+    /// that fits and the control bar and stats stack match it.
+    board_layout: Rc<Cell<BoardLayout>>,
     /// The part of the board in view when zoomed in; `None` shows the whole board.
     board_zoom: Option<Viewport>,
     board_drag: Option<BoardDrag>,
@@ -261,7 +261,7 @@ impl NQueensApp {
             selected_queen: None,
             hovered_square: None,
             board_bounds: Rc::default(),
-            beside_layout: Rc::default(),
+            board_layout: Rc::default(),
             board_zoom: None,
             board_drag: None,
             editing: None,
@@ -560,15 +560,16 @@ impl NQueensApp {
             })
     }
 
-    /// The stats and the toolbar in a column beside the board, the toolbar at its foot.
-    fn render_stats_stack(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
+    /// The bar over the board: the run controls at its left, Export and Theme at its
+    /// right, on a second line when the board is too narrow for one.
+    fn render_bar(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
         div()
             .flex()
-            .flex_col()
-            .justify_between()
-            .gap_4()
-            .child(self.render_stats(true, theme))
-            .child(self.render_toolbar(true, theme, cx))
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(self.render_run_row(theme, cx))
+            .child(div().ml_auto().child(self.render_toolbar(theme, cx)))
     }
 
     /// Run, Step, Stop, and Reset, and the speed limit.
@@ -735,16 +736,14 @@ impl Render for NQueensApp {
                     .items_center()
                     .justify_center()
                     .gap_4()
-                    .child(self.render_run_row(theme, cx))
                     .child(self.render_board(
-                        stacked.then(|| self.render_stats_stack(theme, cx)),
+                        self.render_bar(theme, cx),
+                        stacked.then(|| div().child(self.render_stats(true, theme))),
                         theme,
                         cx,
                     ))
                     .when(!stacked, |column| {
-                        column
-                            .child(self.render_stats(false, theme))
-                            .child(self.render_toolbar(false, theme, cx))
+                        column.child(self.render_stats(false, theme))
                     }),
             )
             .child(
@@ -760,7 +759,7 @@ impl Render for NQueensApp {
     }
 }
 
-/// Whether the stats and toolbar stand beside the board rather than under it: beside
+/// Whether the stats stand beside the board rather than under it: beside
 /// when that leaves the board at least as large, as in a window wider than it is
 /// tall. The heights and width here are the layout's, rounded.
 fn stats_beside(viewport: Size<Pixels>) -> bool {
@@ -768,10 +767,10 @@ fn stats_beside(viewport: Size<Pixels>) -> bool {
     const PADDING: f32 = 16.0;
     /// The gap before the side column.
     const GAP: f32 = 24.0;
-    /// The run controls above the board, and the gap under them.
+    /// The control bar above the board, and the gap under it.
     const ABOVE: f32 = 41.0;
-    /// The stats row and the toolbar, and the gaps over them, when under the board.
-    const UNDER: f32 = 108.0;
+    /// The stats row, and the gap over it, when under the board.
+    const UNDER: f32 = 67.0;
     /// The stack of stats beside the board, and the gap between them.
     const STACK: f32 = 166.0;
     let width = f32::from(viewport.width) - 2.0 * PADDING - GAP - CHART_PANEL_WIDTH;

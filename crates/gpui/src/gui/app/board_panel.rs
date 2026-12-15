@@ -24,6 +24,8 @@ const BORDER: f32 = 3.0;
 const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
 /// The gap between the stats stack and the board beside it.
 const STACK_GAP: f32 = 16.0;
+/// The gap between the control bar and the board under it.
+const BAR_GAP: f32 = 16.0;
 /// How far the pointer may move with the button down and still click a square.
 const DRAG_THRESHOLD: f32 = 4.0;
 /// The opacity of the panel color behind the prompt on an empty board.
@@ -201,11 +203,12 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// The board. With `beside`, the stats stack, the board is the largest square the
-    /// area leaves beside the stack, and the stack stands to its left as tall as it,
-    /// the two centered together; without, the board fills the area and centers in it.
+    /// The board under `bar`, the controls, as wide as the board. The board is the
+    /// largest square the area leaves under the bar and beside `beside`, the stats
+    /// stack, if any, which stands to its left as tall as it; all centered together.
     pub(super) fn render_board(
         &self,
+        bar: Div,
         beside: Option<Div>,
         theme: &'static Theme,
         cx: &Context<Self>,
@@ -301,64 +304,78 @@ impl NQueensApp {
                 .size_full(),
             )
             .children(placeholder);
-        // The board fills the space the controls leave, down to its minimum, staying
-        // square inside whatever area it gets.
-        match beside {
-            Some(stack) => {
-                // Until the row and stack are measured, the first frame after the stack
-                // appears, the stack takes the row's height and the board narrows to fit.
-                let side = self.beside_layout.get().side();
-                let stack =
-                    stack
-                        .relative()
-                        .child(measure(&self.beside_layout, |layout, bounds| {
-                            layout.stack_width = Some(bounds.size.width);
-                        }));
-                div()
-                    .relative()
+        // Until the area, bar, and stack are measured, as in the first frame, the bar
+        // and board fill the area and the board narrows to a square in it.
+        let side = self.board_layout.get().side(beside.is_some());
+        let bar = bar
+            .relative()
+            .child(measure(&self.board_layout, |layout, bounds| {
+                layout.bar_height = Some(bounds.size.height);
+            }));
+        let column = div()
+            .flex()
+            .flex_col()
+            .gap(px(BAR_GAP))
+            .map(|column| match side {
+                Some(side) => column
+                    .child(bar.w(side))
+                    .child(area.size(side).flex_shrink_0()),
+                None => column
                     .flex_1()
-                    .min_h(px(0.0))
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .gap(px(STACK_GAP))
-                    .child(measure(&self.beside_layout, |layout, bounds| {
-                        layout.row = Some(bounds.size);
-                    }))
-                    .map(|row| match side {
-                        Some(side) => row
-                            .child(stack.h(side))
-                            .child(area.size(side).flex_shrink_0()),
-                        None => row
-                            .child(stack.h_full())
-                            .child(area.h_full().aspect_square().min_w(px(0.0))),
-                    })
-            }
-            None => div()
-                .flex_1()
-                .min_h(px(0.0))
-                .w_full()
-                .flex()
-                .child(area.flex_1()),
-        }
+                    .h_full()
+                    .child(bar.w_full())
+                    .child(area.flex_1().w_full()),
+            });
+        let stack = beside.map(|stack| {
+            stack
+                .relative()
+                .map(|stack| match side {
+                    Some(side) => stack.h(side),
+                    None => stack.h_full(),
+                })
+                .child(measure(&self.board_layout, |layout, bounds| {
+                    layout.stack_width = Some(bounds.size.width);
+                }))
+        });
+        // The board's foot and the stack's line up; the bar stands over the board alone.
+        div()
+            .relative()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .flex()
+            .justify_center()
+            .items_end()
+            .gap(px(STACK_GAP))
+            .child(measure(&self.board_layout, |layout, bounds| {
+                layout.area = Some(bounds.size);
+            }))
+            .children(stack)
+            .child(column)
     }
 }
 
-/// What the last frame measured of the row the board shares with the stats stack.
+/// What the last frame measured of the area the board shares with its control bar and
+/// the stats stack, if any, to size the board as the largest square left.
 #[derive(Clone, Copy, Default, PartialEq)]
-pub(super) struct BesideLayout {
-    row: Option<Size<Pixels>>,
+pub(super) struct BoardLayout {
+    area: Option<Size<Pixels>>,
+    bar_height: Option<Pixels>,
     stack_width: Option<Pixels>,
 }
 
-impl BesideLayout {
-    /// The board's side: the row's height, or the width the stack leaves if less,
-    /// and never under the board's smallest. Whole pixels, as the board is drawn.
-    fn side(self) -> Option<Pixels> {
-        let (row, stack_width) = (self.row?, self.stack_width?);
-        let side = row.height.min(row.width - stack_width - px(STACK_GAP));
-        Some(side.max(px(MIN_FRAMED_PIXELS)).floor())
+impl BoardLayout {
+    /// The board's side: the height the bar leaves, or the width the stack leaves if
+    /// less, and never under the board's smallest. Whole pixels, as the board is drawn.
+    fn side(self, stack: bool) -> Option<Pixels> {
+        let area = self.area?;
+        let height = area.height - self.bar_height? - px(BAR_GAP);
+        let width = if stack {
+            area.width - self.stack_width? - px(STACK_GAP)
+        } else {
+            area.width
+        };
+        Some(height.min(width).max(px(MIN_FRAMED_PIXELS)).floor())
     }
 }
 
@@ -366,8 +383,8 @@ impl BesideLayout {
 /// once laid out, and draws the window again when they changed, so a layout that
 /// depends on them settles in the next frame.
 fn measure(
-    layout: &Rc<Cell<BesideLayout>>,
-    record: impl Fn(&mut BesideLayout, Bounds<Pixels>) + 'static,
+    layout: &Rc<Cell<BoardLayout>>,
+    record: impl Fn(&mut BoardLayout, Bounds<Pixels>) + 'static,
 ) -> impl IntoElement {
     let layout = Rc::clone(layout);
     canvas(
