@@ -380,6 +380,8 @@ pub(super) struct BoardLayout {
     stats: Option<Size<Pixels>>,
     /// The widest stat card's width, as every card in a row of stats takes.
     pub(super) card_width: Option<Pixels>,
+    /// The side panel's board size stepper's width, which its dropdowns take.
+    pub(super) stepper_width: Option<Pixels>,
 }
 
 impl BoardLayout {

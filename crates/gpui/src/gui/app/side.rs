@@ -5,8 +5,8 @@ use gpui::{Context, Div, Pixels, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
 use super::{
-    Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row, SideTab, field::Field,
-    outcome, solver_label,
+    Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row, SideTab,
+    board_panel::measure, field::Field, outcome, solver_label,
 };
 use crate::gui::{
     history::{self, Entry, Slot},
@@ -24,6 +24,15 @@ impl NQueensApp {
     /// A stat card's width, which the side panel's value fields take, once measured.
     fn card_width(&self) -> Option<Pixels> {
         self.board_layout.get().card_width
+    }
+
+    /// `toggle`, a dropdown's button, as wide as a stepper's `−`, value, and `+`, so
+    /// the side panel's dropdowns and steppers form one column, once it is measured.
+    fn span_steppers(&self, toggle: Stateful<Div>) -> Stateful<Div> {
+        match self.board_layout.get().stepper_width {
+            Some(width) => toggle.w(width),
+            None => toggle,
+        }
     }
 
     pub(super) fn render_side_panel(
@@ -150,7 +159,7 @@ impl NQueensApp {
                 SelectionStrategy::Tournament => "Tournament",
             };
             let open = self.is_open(Dropdown::Strategy);
-            let toggle = fit_labels(
+            let toggle = self.span_steppers(fit_labels(
                 compact_button(
                     theme,
                     "strategy",
@@ -162,7 +171,7 @@ impl NQueensApp {
                     idle,
                 ),
                 &["Roulette ▾", "Tournament ▾"],
-            );
+            ));
             // Each row says how it picks parents.
             let rows = SelectionStrategy::ALL.into_iter().map(|strategy| Row {
                 label: match strategy {
@@ -208,13 +217,18 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> Div {
         let idle = self.is_idle();
-        let current = matching.map_or("Custom", Preset::label);
+        // The name alone, so it fits the button; the size shows in its own row below.
+        let current = matching.map_or("Custom", Preset::name);
         let arrow = if self.is_open(Dropdown::Presets) {
             "▴"
         } else {
             "▾"
         };
-        let toggle = compact_button(theme, "preset-picker", format!("{current} {arrow}"), idle);
+        let toggle = self.span_steppers(
+            compact_button(theme, "preset-picker", format!("{current} {arrow}"), idle)
+                .flex()
+                .justify_center(),
+        );
         let rows = Preset::ALL.iter().map(|preset| Row {
             label: preset.label().into(),
             shortcut: None,
@@ -241,7 +255,7 @@ impl NQueensApp {
         let config = &self.config;
         let idle = self.is_idle();
         let solver_open = self.is_open(Dropdown::Solver);
-        let solver_toggle = fit_labels(
+        let solver_toggle = self.span_steppers(fit_labels(
             compact_button(
                 theme,
                 "solver",
@@ -253,7 +267,7 @@ impl NQueensApp {
                 idle,
             ),
             &["Genetic algorithm ▾", "Min-conflicts ▾"],
-        );
+        ));
         let solver_rows = Solver::ALL
             .into_iter()
             .zip(["G", "M"])
@@ -340,9 +354,14 @@ impl NQueensApp {
 
         setting_row(theme, "Board size").child(
             div()
+                .relative()
                 .flex()
                 .items_center()
                 .gap_1()
+                // Every stepper's width, which the dropdowns above and below take.
+                .child(measure(&self.board_layout, |layout, bounds| {
+                    layout.stepper_width = Some(bounds.size.width);
+                }))
                 .child(
                     icon_button(theme, "smaller", "−", can_shrink)
                         .tooltip(resize_tip(

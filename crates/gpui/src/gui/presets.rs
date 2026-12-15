@@ -1,6 +1,7 @@
 //! Named starting points that fill in the solver, board size, and every solver
 //! setting at once, keeping the seed.
 
+use super::widgets::board_size;
 use n_queens_problem::{
     Solver,
     ga::{DEFAULT_BOARD_SIZE, SelectionStrategy},
@@ -27,15 +28,20 @@ impl Preset {
         Self::HugeBoard,
     ];
 
-    pub const fn label(self) -> &'static str {
+    /// The preset's name, as its button shows it.
+    pub const fn name(self) -> &'static str {
         match self {
-            Self::Demo => "Quick demo · 8×8",
-            Self::Recommended => "Recommended · 18×18",
-            Self::Hybrid => "Local-search hybrid · 18×18",
-            Self::LargeBoard => "Large board · 100×100",
-            Self::MinConflicts => "Min-conflicts · 100×100",
-            Self::HugeBoard => "Min-conflicts · 5\u{202f}000×5\u{202f}000",
+            Self::Demo => "Quick demo",
+            Self::Recommended => "Recommended",
+            Self::Hybrid => "Local-search hybrid",
+            Self::LargeBoard => "Large board",
+            Self::MinConflicts | Self::HugeBoard => "Min-conflicts",
         }
+    }
+
+    /// The name and board size, as the list and the menu show it.
+    pub fn label(self) -> String {
+        format!("{} · {}", self.name(), board_size(self.config(0).size))
     }
 
     /// The preset's settings with `seed`.
