@@ -33,7 +33,7 @@ use n_queens_problem::{
 pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     batch_panel::Batch,
-    board_panel::{BoardDrag, BoardLayout, Stats},
+    board_panel::{BoardDrag, BoardLayout, STATS_GAP, Stats, measure},
     driver::{Drive, Phase, Request, Speed},
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
@@ -54,6 +54,9 @@ use super::{
     },
 };
 
+/// The cards in the stats: status, epoch or pass, best conflicts, restarts, solver
+/// time, and speed.
+const STAT_CARDS: u16 = 6;
 const MIN_BOARD_SIZE: u16 = 4;
 const MAX_BOARD_SIZE: u16 = 5_000;
 /// The side column's width: wide enough for a GA readout, such as
@@ -481,7 +484,8 @@ impl NQueensApp {
         }
     }
 
-    /// The stats as a row, or `stacked` as a column, each card as wide as the widest.
+    /// The stats as a column when `stacked`, else as a row of equal cards, in two
+    /// rows of three when the area is too narrow for one.
     fn render_stats(&self, stacked: bool, theme: &'static Theme) -> impl IntoElement {
         let (status, status_color) = self.status(theme);
         let iteration_label = match self.config.solver {
@@ -504,9 +508,15 @@ impl NQueensApp {
             .gap_2()
             .child(
                 div()
-                    .flex()
-                    .when(stacked, |cards| cards.flex_col())
-                    .gap_2()
+                    .map(|cards| {
+                        if stacked {
+                            cards.flex().flex_col()
+                        } else {
+                            let columns = self.board_layout.get().stats_columns(STAT_CARDS);
+                            cards.grid().grid_cols_min_content(columns)
+                        }
+                    })
+                    .gap(px(STATS_GAP))
                     .child(stat(theme, "Status", status, Some(status_color)))
                     .child(
                         stat(
@@ -521,7 +531,15 @@ impl NQueensApp {
                             }),
                             None,
                         )
-                        .child(reserve_width(format!("{limit} / {limit}"))),
+                        .relative()
+                        .child(reserve_width(format!("{limit} / {limit}")))
+                        // The widest card, whose width every card in a row takes.
+                        .child(measure(
+                            &self.board_layout,
+                            |layout, bounds| {
+                                layout.card_width = Some(bounds.size.width);
+                            },
+                        )),
                     )
                     .child(stat(
                         theme,
@@ -770,14 +788,23 @@ fn stats_beside(viewport: Size<Pixels>) -> bool {
     const GAP: f32 = 24.0;
     /// The control bar above the board, and the gap under it.
     const ABOVE: f32 = 41.0;
-    /// The stats row, and the gap over it, when under the board.
-    const UNDER: f32 = 67.0;
+    /// A stat card's width and height.
+    const CARD: (f32, f32) = (118.0, 51.0);
     /// The stack of stats beside the board, and the gap between them.
-    const STACK: f32 = 166.0;
+    const STACK: f32 = CARD.0 + 16.0;
     let width = f32::from(viewport.width) - 2.0 * PADDING - GAP - CHART_PANEL_WIDTH;
     let height = f32::from(viewport.height) - 2.0 * PADDING - ABOVE;
+    // A row of stats under the board, and the gap over it; two rows when one does not
+    // fit across, as `BoardLayout::stats_columns` decides.
+    let cards = f32::from(STAT_CARDS);
+    let rows = if width >= cards * CARD.0 + (cards - 1.0) * STATS_GAP {
+        1.0
+    } else {
+        2.0
+    };
+    let under_stats = 16.0 + rows * CARD.1 + (rows - 1.0) * STATS_GAP;
     let beside = (width - STACK).min(height);
-    let under = width.min(height - UNDER);
+    let under = width.min(height - under_stats);
     beside >= under
 }
 

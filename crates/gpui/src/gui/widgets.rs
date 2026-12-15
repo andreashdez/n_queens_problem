@@ -280,9 +280,13 @@ pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// A named value in the stats row, at least 108 px wide, its value in the buttons'
-/// smaller text. The value never wraps; add a [`reserve_width`] child, which takes the
-/// same text size, to widen it for the longest value it can show.
+/// The value every stat card is at least as wide as: an Epoch or Pass card's at a
+/// 50 000 limit, so the cards share one width in a row and a stack alike.
+const STAT_WIDEST: &str = "50\u{202f}000 / 50\u{202f}000";
+
+/// A named value in the stats, its value in the buttons' smaller text, at least as
+/// wide as [`STAT_WIDEST`]. The value never wraps; add a [`reserve_width`] child,
+/// which takes the same text size, to widen it for a longer value it can show.
 pub fn stat(
     theme: &Theme,
     name: &'static str,
@@ -290,7 +294,6 @@ pub fn stat(
     color: Option<Rgba>,
 ) -> Div {
     div()
-        .min_w(px(108.0))
         .flex()
         .flex_col()
         .items_center()
@@ -299,6 +302,7 @@ pub fn stat(
         .rounded_md()
         .bg(rgb(theme.panel))
         .text_sm()
+        .child(reserve_width(STAT_WIDEST))
         .child(
             div()
                 .text_xs()

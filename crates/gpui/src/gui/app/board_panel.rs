@@ -26,6 +26,8 @@ const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
 const STACK_GAP: f32 = 16.0;
 /// The gap between the control bar, the board, and a stats row under it.
 const GAP: f32 = 16.0;
+/// The gap between stat cards.
+pub(super) const STATS_GAP: f32 = 8.0;
 /// How far the pointer may move with the button down and still click a square.
 const DRAG_THRESHOLD: f32 = 4.0;
 /// The opacity of the panel color behind the prompt on an empty board.
@@ -376,9 +378,28 @@ pub(super) struct BoardLayout {
     area: Option<Size<Pixels>>,
     bar_height: Option<Pixels>,
     stats: Option<Size<Pixels>>,
+    /// The widest stat card's width, as every card in a row of stats takes.
+    pub(super) card_width: Option<Pixels>,
 }
 
 impl BoardLayout {
+    /// How many columns a grid of `cards` stat cards under the board takes: all in one
+    /// row when the area is wide enough, else half of them, in two rows. It depends on
+    /// the area's width alone, not on the board's size, so it cannot feed back on it.
+    pub(super) fn stats_columns(self, cards: u16) -> u16 {
+        let fits = |columns: u16| {
+            let gaps = f32::from(columns - 1) * STATS_GAP;
+            self.area
+                .zip(self.card_width)
+                .is_some_and(|(area, card)| card * f32::from(columns) + px(gaps) <= area.width)
+        };
+        if fits(cards) {
+            cards
+        } else {
+            cards.div_ceil(2)
+        }
+    }
+
     /// The board's side: the height the bar, and stats under the board, leave, or the
     /// width stats beside it leave if less, and never under the board's smallest.
     /// Whole pixels, as the board is drawn.
@@ -399,7 +420,7 @@ impl BoardLayout {
 /// An invisible layer over its parent that records the parent's bounds with `record`
 /// once laid out, and draws the window again when they changed, so a layout that
 /// depends on them settles in the next frame.
-fn measure(
+pub(super) fn measure(
     layout: &Rc<Cell<BoardLayout>>,
     record: impl Fn(&mut BoardLayout, Bounds<Pixels>) + 'static,
 ) -> impl IntoElement {
