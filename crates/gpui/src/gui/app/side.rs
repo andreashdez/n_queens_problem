@@ -19,6 +19,9 @@ use crate::gui::{
     },
 };
 
+/// The label of the button that picks a random seed.
+const NEW_SEED: &str = "New";
+
 impl NQueensApp {
     pub(super) fn render_side_panel(
         &self,
@@ -294,7 +297,7 @@ impl NQueensApp {
                     }),
                 )
                 .child(
-                    compact_button(theme, "new-seed", "New", idle)
+                    compact_button(theme, "new-seed", NEW_SEED, idle)
                         .tooltip(tip(
                             theme,
                             if idle {
@@ -356,7 +359,8 @@ impl NQueensApp {
                         .justify_center(),
                 )
                 .child(
-                    compact_button(theme, "larger", "+", can_grow)
+                    // As wide as New under it, so the size and seed fields line up.
+                    fit_labels(compact_button(theme, "larger", "+", can_grow), &[NEW_SEED])
                         .tooltip(resize_tip(
                             can_grow,
                             "Larger board (↑ or =)",
