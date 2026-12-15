@@ -1,7 +1,7 @@
 //! The side panel: presets, the solver, board size, seed, and solver settings; the
 //! run history; or batch runs.
 
-use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Pixels, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
 use super::{
@@ -21,6 +21,11 @@ use crate::gui::{
 };
 
 impl NQueensApp {
+    /// A stat card's width, which the side panel's value fields take, once measured.
+    fn card_width(&self) -> Option<Pixels> {
+        self.board_layout.get().card_width
+    }
+
     pub(super) fn render_side_panel(
         &self,
         theme: &'static Theme,
@@ -270,7 +275,7 @@ impl NQueensApp {
         );
         // At least as wide as a stat card, as is the board size, and wider for a seed
         // too long for it; until the cards are measured, the row's free width.
-        let card_width = self.board_layout.get().card_width;
+        let card_width = self.card_width();
         let seed_row = setting_row(theme, "Seed").child(
             div()
                 .flex()
@@ -353,7 +358,7 @@ impl NQueensApp {
                 )
                 .child(
                     self.render_field(Field::Size, board_size(size), theme.text, theme, cx)
-                        .w(self.board_layout.get().card_width.unwrap_or(px(104.0)))
+                        .w(self.card_width().unwrap_or(px(104.0)))
                         .justify_center(),
                 )
                 .child(
@@ -412,7 +417,8 @@ impl NQueensApp {
                         theme,
                         cx,
                     )
-                    .w(px(72.0))
+                    // As wide as a stat card, as are the board size and seed.
+                    .w(self.card_width().unwrap_or(px(72.0)))
                     .justify_center(),
                 )
                 .child(icon_button(theme, ("setting-up", id), "+", can_raise).when(
