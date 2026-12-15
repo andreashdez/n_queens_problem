@@ -24,8 +24,8 @@ const BORDER: f32 = 3.0;
 const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
 /// The gap between the stats stack and the board beside it.
 const STACK_GAP: f32 = 16.0;
-/// The gap between the control bar and the board under it.
-const BAR_GAP: f32 = 16.0;
+/// The gap between the control bar, the board, and a stats row under it.
+const GAP: f32 = 16.0;
 /// How far the pointer may move with the button down and still click a square.
 const DRAG_THRESHOLD: f32 = 4.0;
 /// The opacity of the panel color behind the prompt on an empty board.
@@ -203,13 +203,13 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// The board under `bar`, the controls, as wide as the board. The board is the
-    /// largest square the area leaves under the bar and beside `beside`, the stats
-    /// stack, if any, which stands to its left as tall as it; all centered together.
+    /// The board under `bar`, the controls, as wide as the board, with `stats` beside
+    /// or under it. The board is the largest square the area leaves; all stand at the
+    /// area's top, centered across it.
     pub(super) fn render_board(
         &self,
         bar: Div,
-        beside: Option<Div>,
+        stats: Stats,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
@@ -304,18 +304,27 @@ impl NQueensApp {
                 .size_full(),
             )
             .children(placeholder);
-        // Until the area, bar, and stack are measured, as in the first frame, the bar
+        // Until the area, bar, and stats are measured, as in the first frame, the bar
         // and board fill the area and the board narrows to a square in it.
-        let side = self.board_layout.get().side(beside.is_some());
+        let layout = self.board_layout.get();
+        let beside = matches!(stats, Stats::Beside(_));
+        let side = layout.side(beside);
         let bar = bar
             .relative()
             .child(measure(&self.board_layout, |layout, bounds| {
                 layout.bar_height = Some(bounds.size.height);
             }));
+        let (Stats::Beside(stats) | Stats::Below(stats)) = stats;
+        let stats = stats
+            .relative()
+            .child(measure(&self.board_layout, |layout, bounds| {
+                layout.stats = Some(bounds.size);
+            }));
         let column = div()
             .flex()
             .flex_col()
-            .gap(px(BAR_GAP))
+            .items_center()
+            .gap(px(GAP))
             .map(|column| match side {
                 Some(side) => column
                     .child(bar.w(side))
@@ -326,18 +335,17 @@ impl NQueensApp {
                     .child(bar.w_full())
                     .child(area.flex_1().w_full()),
             });
-        let stack = beside.map(|stack| {
-            stack
-                .relative()
-                .map(|stack| match side {
-                    Some(side) => stack.h(side),
-                    None => stack.h_full(),
-                })
-                .child(measure(&self.board_layout, |layout, bounds| {
-                    layout.stack_width = Some(bounds.size.width);
-                }))
-        });
-        // The board's foot and the stack's line up; the bar stands over the board alone.
+        // Everything stands at the top of the area; a stack beside the board starts
+        // level with the board, under the bar, and is as tall as the board.
+        let (stack, column) = if beside {
+            let stack = match (side, layout.bar_height) {
+                (Some(side), Some(bar)) => stats.mt(bar + px(GAP)).h(side),
+                _ => stats.h_full(),
+            };
+            (Some(stack), column)
+        } else {
+            (None, column.child(stats))
+        };
         div()
             .relative()
             .flex_1()
@@ -345,7 +353,7 @@ impl NQueensApp {
             .w_full()
             .flex()
             .justify_center()
-            .items_end()
+            .items_start()
             .gap(px(STACK_GAP))
             .child(measure(&self.board_layout, |layout, bounds| {
                 layout.area = Some(bounds.size);
@@ -355,25 +363,34 @@ impl NQueensApp {
     }
 }
 
+/// Where the stats go: in a stack beside the board, or in a row under it.
+pub(super) enum Stats {
+    Beside(Div),
+    Below(Div),
+}
+
 /// What the last frame measured of the area the board shares with its control bar and
-/// the stats stack, if any, to size the board as the largest square left.
+/// the stats, to size the board as the largest square left.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct BoardLayout {
     area: Option<Size<Pixels>>,
     bar_height: Option<Pixels>,
-    stack_width: Option<Pixels>,
+    stats: Option<Size<Pixels>>,
 }
 
 impl BoardLayout {
-    /// The board's side: the height the bar leaves, or the width the stack leaves if
-    /// less, and never under the board's smallest. Whole pixels, as the board is drawn.
-    fn side(self, stack: bool) -> Option<Pixels> {
-        let area = self.area?;
-        let height = area.height - self.bar_height? - px(BAR_GAP);
-        let width = if stack {
-            area.width - self.stack_width? - px(STACK_GAP)
+    /// The board's side: the height the bar, and stats under the board, leave, or the
+    /// width stats beside it leave if less, and never under the board's smallest.
+    /// Whole pixels, as the board is drawn.
+    fn side(self, beside: bool) -> Option<Pixels> {
+        let (area, bar, stats) = (self.area?, self.bar_height?, self.stats?);
+        let (width, height) = if beside {
+            (
+                area.width - stats.width - px(STACK_GAP),
+                area.height - bar - px(GAP),
+            )
         } else {
-            area.width
+            (area.width, area.height - bar - stats.height - px(2.0 * GAP))
         };
         Some(height.min(width).max(px(MIN_FRAMED_PIXELS)).floor())
     }

@@ -33,7 +33,7 @@ use n_queens_problem::{
 pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     batch_panel::Batch,
-    board_panel::{BoardDrag, BoardLayout},
+    board_panel::{BoardDrag, BoardLayout, Stats},
     driver::{Drive, Phase, Request, Speed},
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
@@ -738,13 +738,14 @@ impl Render for NQueensApp {
                     .gap_4()
                     .child(self.render_board(
                         self.render_bar(theme, cx),
-                        stacked.then(|| div().child(self.render_stats(true, theme))),
+                        if stacked {
+                            Stats::Beside(div().child(self.render_stats(true, theme)))
+                        } else {
+                            Stats::Below(div().child(self.render_stats(false, theme)))
+                        },
                         theme,
                         cx,
-                    ))
-                    .when(!stacked, |column| {
-                        column.child(self.render_stats(false, theme))
-                    }),
+                    )),
             )
             .child(
                 div()
