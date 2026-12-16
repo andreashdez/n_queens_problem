@@ -12,6 +12,7 @@
 
 mod connections;
 mod motion;
+pub(super) mod threats;
 
 pub use motion::{BoardFrame, BoardMotion};
 use std::{ops::Range, rc::Rc};
@@ -161,6 +162,13 @@ fn edge(index: usize, start: f32, side: f32) -> f32 {
     ((as_f32(index) - start) * side).round()
 }
 
+/// Optional layers for the main board. The minimap always uses the plain view.
+#[derive(Clone, Copy, Default)]
+pub struct Overlays {
+    pub all_conflicts: bool,
+    pub threats: bool,
+}
+
 /// What the board shows: the run's best board, with each queen's conflict count, and
 /// what the user is pointing at.
 pub struct BoardView {
@@ -172,7 +180,7 @@ pub struct BoardView {
     pub selected: Option<usize>,
     /// The inspector's list of attacking columns for the current selection.
     pub attackers: Vec<usize>,
-    pub show_all_conflicts: bool,
+    pub overlays: Overlays,
     /// The square under the pointer, as `(column, row)`.
     pub hovered: Option<(usize, usize)>,
     pub theme: &'static Theme,
@@ -235,6 +243,9 @@ impl BoardView {
         }
 
         let positions = self.positions();
+        if self.overlays.threats && !positions.is_empty() && threats::visible(view) {
+            threats::paint(positions, view, side, square, window);
+        }
         let piece = |column, row| self.piece_bounds(column, row, side, &rows, square);
         let selected = self.selected.and_then(|column| {
             let row = usize::from(*positions.get(column)?);
@@ -638,16 +649,20 @@ fn paint_rects(
 ) {
     let mut path = PathBuilder::fill();
     for rect in rects {
-        let (top_left, bottom_right) = (rect.origin, rect.bottom_right());
-        path.move_to(top_left);
-        path.line_to(point(bottom_right.x, top_left.y));
-        path.line_to(bottom_right);
-        path.line_to(point(top_left.x, bottom_right.y));
-        path.close();
+        add_rect(&mut path, rect);
     }
     if let Ok(path) = path.build() {
         window.paint_path(path, color);
     }
+}
+
+fn add_rect(path: &mut PathBuilder, rect: Bounds<Pixels>) {
+    let (top_left, bottom_right) = (rect.origin, rect.bottom_right());
+    path.move_to(top_left);
+    path.line_to(point(bottom_right.x, top_left.y));
+    path.line_to(bottom_right);
+    path.line_to(point(top_left.x, bottom_right.y));
+    path.close();
 }
 
 /// The other squares on the two diagonals through `(column, row)`.

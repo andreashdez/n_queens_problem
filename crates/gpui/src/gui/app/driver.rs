@@ -291,6 +291,8 @@ impl NQueensApp {
         self.history.clear();
         self.selected_queen = None;
         self.shown_entry = None;
+        self.show_result = false;
+        self.map_drag = None;
         self.chart_span = None;
         self.chart_drag = None;
         self.chart_tab = ChartTab::Run;
@@ -367,6 +369,7 @@ impl NQueensApp {
             let id = self.runs.record(self.config, progress, &self.history);
             self.write_history();
             self.shown_entry = Some(id);
+            self.show_result = true;
             if self.runs.pair().is_none() && self.chart_tab == ChartTab::Compare {
                 self.chart_tab = ChartTab::Run;
             }

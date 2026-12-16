@@ -11,7 +11,7 @@ pub(super) fn paint(
     window: &mut Window,
 ) {
     let color = rgb(board.theme.attacked_queen);
-    if board.show_all_conflicts {
+    if board.overlays.all_conflicts {
         let lines = background_pairs(board.positions(), board.selected)
             .map(|(a, b)| (center(a), center(b)));
         paint_lines(lines, bounds, px(1.0), color.alpha(0.58), window);

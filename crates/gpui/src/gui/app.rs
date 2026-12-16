@@ -11,6 +11,7 @@ mod batch_panel;
 mod board_panel;
 mod charts;
 mod comparison;
+mod completion;
 mod conflicts;
 mod custom_presets;
 mod driver;
@@ -18,6 +19,7 @@ mod dropdown;
 mod field;
 mod inspector;
 mod keys;
+mod minimap;
 mod panels;
 mod side;
 mod tabs;
@@ -48,7 +50,7 @@ use self::{
     timeline::Timeline,
 };
 use super::{
-    board::{BoardMotion, Viewport},
+    board::{BoardMotion, Overlays, Viewport},
     chart::{Samples, Shown, Span},
     history::{RunHistory, Slot},
     number_input::NumberInput,
@@ -146,7 +148,7 @@ pub struct NQueensApp {
 
     /// The column of the queen being inspected.
     selected_queen: Option<usize>,
-    show_all_conflicts: bool,
+    overlays: Overlays,
     board_motion: BoardMotion,
     /// The board square under the pointer, as `(column, row)`.
     hovered_square: Option<(usize, usize)>,
@@ -158,6 +160,7 @@ pub struct NQueensApp {
     /// The part of the board in view when zoomed in; `None` shows the whole board.
     board_zoom: Option<Viewport>,
     board_drag: Option<BoardDrag>,
+    map_drag: Option<minimap::MapDrag>,
 
     /// The field being typed into, if any.
     editing: Option<Field>,
@@ -171,6 +174,7 @@ pub struct NQueensApp {
     batch: Batch,
     /// The history entry the board shows, if it shows a finished run.
     shown_entry: Option<u32>,
+    show_result: bool,
     side_tab: SideTab,
     focus_mode: bool,
     panels: PanelSizes,
@@ -283,19 +287,21 @@ impl NQueensApp {
             history: Samples::default(),
             timeline: Timeline::default(),
             selected_queen: None,
-            show_all_conflicts: false,
+            overlays: Overlays::default(),
             board_motion: BoardMotion::default(),
             hovered_square: None,
             board_bounds: Rc::default(),
             board_layout: Rc::default(),
             board_zoom: None,
             board_drag: None,
+            map_drag: None,
             editing: None,
             field_input: cx.new(|cx| NumberInput::new(MAX_DIGITS, cx)),
             custom_presets: custom_presets::CustomPresets::from_saved(&saved.custom_presets),
             runs: RunHistory::default(),
             batch: Batch::default(),
             shown_entry: None,
+            show_result: false,
             side_tab: SideTab::Settings,
             focus_mode: false,
             panels: saved.panels,
@@ -396,6 +402,7 @@ impl NQueensApp {
         self.error = None;
         self.selected_queen = None;
         self.shown_entry = Some(id);
+        self.show_result = false;
         self.chart_span = None;
         self.chart_tab = ChartTab::Run;
         self.persist(cx);
@@ -416,8 +423,12 @@ impl NQueensApp {
 
     /// Picks a run as A or B, and shows the comparison once both are picked.
     fn pick_run(&mut self, slot: Slot, id: u32, cx: &mut Context<Self>) {
-        self.return_to_latest();
         self.runs.pick(slot, id);
+        self.show_comparison(cx);
+    }
+
+    fn show_comparison(&mut self, cx: &mut Context<Self>) {
+        self.return_to_latest();
         self.differences_scroll = ScrollHandle::new();
         self.chart_span = None;
         self.chart_tab = if self.runs.pair().is_some() {
@@ -722,6 +733,7 @@ impl NQueensApp {
         self.focus_handle.focus(window, cx);
         self.focus_mode = !self.focus_mode;
         self.resizing = None;
+        self.map_drag = None;
         self.hovered_square = None;
         self.chart_drag = None;
         self.chart_hover = None;
@@ -764,6 +776,7 @@ impl NQueensApp {
                         ),
                     ),
             )
+            .children(self.completion_strip(theme, cx))
     }
 
     /// Run, Step, Stop, and Reset, and the speed limit.
@@ -923,7 +936,10 @@ impl Render for NQueensApp {
         let board_width = f32::from(viewport.width)
             - BOTH_EDGES
             - sidebar.map_or(0.0, |panel| panel.width + SIDEBAR_GAP);
-        let stacked = stats_beside(board_width, f32::from(viewport.height), self.stat_count());
+        // The navigator belongs beside the board, never over a playable square.
+        let zoomed = !self.viewport().is_full();
+        let stacked =
+            zoomed || stats_beside(board_width, f32::from(viewport.height), self.stat_count());
         self.bind_actions(div(), cx)
             .font_features(tabular_figures())
             .key_context(KEY_CONTEXT)
@@ -954,7 +970,15 @@ impl Render for NQueensApp {
                     .child(self.render_board(
                         self.render_bar(theme, cx),
                         if stacked {
-                            Stats::Beside(div().child(self.render_stats(true, theme)))
+                            Stats::Beside(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(self.render_stats(true, theme))
+                                    .when(zoomed, |stack| stack.child(self.minimap(theme, cx))),
+                            )
                         } else {
                             Stats::Below(div().child(self.render_stats(false, theme)))
                         },
@@ -968,6 +992,9 @@ impl Render for NQueensApp {
             })
             .when_some(self.resizing, |root, divider| {
                 root.child(Self::resize_overlay(divider, cx))
+            })
+            .when_some(self.map_drag, |root, drag| {
+                root.child(Self::map_overlay(drag, cx))
             })
             .children(self.preset_dialog(theme, cx))
     }

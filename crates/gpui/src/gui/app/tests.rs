@@ -354,6 +354,20 @@ fn budget_bar_tracks_iterations_in_both_stats_layouts(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("budget-track").is_none());
 }
 
+/// Test windows have no platform frame loop. Before clicking in a toolbar
+/// that changed size, deliver the frames used to measure and position it.
+#[cfg(debug_assertions)]
+fn settle(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    for _ in 0..8 {
+        if cx.update(Window::simulate_next_frame) == 0 {
+            return;
+        }
+        cx.run_until_parked();
+    }
+    panic!("layout did not settle");
+}
+
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn focus_mode_preserves_board_inspection_and_playback(cx: &mut TestAppContext) {
@@ -361,18 +375,6 @@ fn focus_mode_preserves_board_inspection_and_playback(cx: &mut TestAppContext) {
         cx.bind_keys(key_bindings());
         cx.set_reduce_motion(true);
     });
-    // The test window has no platform frame loop. Deliver layout callbacks
-    // until the measured board, stats and toolbar agree on a size.
-    let settle = |cx: &mut VisualTestContext| {
-        cx.run_until_parked();
-        for _ in 0..8 {
-            if cx.update(Window::simulate_next_frame) == 0 {
-                return;
-            }
-            cx.run_until_parked();
-        }
-        panic!("layout did not settle");
-    };
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -1328,6 +1330,110 @@ fn replay_of_a_stopped_run_ends_at_its_last_step(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn minimap_navigates_without_changing_zoom_or_selection(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("minimap").is_none());
+    cx.simulate_keystrokes("tab cmd-=");
+    let map = cx.debug_bounds("minimap").unwrap();
+    let (selected, view) = app.read_with(cx, |app, _| {
+        let board = app.board_bounds.get().unwrap();
+        assert!(map.right() < board.left());
+        (app.selected_queen.unwrap(), app.viewport())
+    });
+    let far = map.bottom_right() - point(px(1.0), px(1.0));
+    let last = usize::from(view.size) - 1;
+    let target = if view.contains_square(last, last) {
+        map.origin + point(px(1.0), px(1.0))
+    } else {
+        far
+    };
+    cx.simulate_click(target, Modifiers::none());
+    let after_click = app.read_with(cx, |app, _| app.viewport());
+    assert_ne!(after_click, view);
+    let end = if target == far { map.origin } else { far };
+    cx.simulate_mouse_down(target, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    app.read_with(cx, |app, _| {
+        let next = app.viewport();
+        assert_ne!(next, after_click);
+        let corner = if target == far { 0 } else { last };
+        assert_eq!(next, view.centered_on(corner, corner));
+        assert_eq!(app.selected_queen, Some(selected));
+        assert!(app.map_drag.is_none());
+    });
+    cx.simulate_keystrokes("cmd-0");
+    assert!(cx.debug_bounds("minimap").is_none());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn result_actions_retry_compare_and_dismiss_without_losing_history(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let mut saved = Saved::default();
+        saved.run.max_epochs = 1;
+        saved.run.size = TEST_SIZE;
+        saved.speed = Speed::Max.name().to_owned();
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+    let click = |name, cx: &mut VisualTestContext| {
+        settle(cx);
+        let button = cx.debug_bounds(name).expect(name);
+        cx.simulate_click(button.center(), Modifiers::none());
+        settle(cx);
+    };
+    app.update(cx, NQueensApp::run);
+    cx.run_until_parked();
+    let first = app.read_with(cx, |app, _| {
+        assert_eq!(app.status(&Theme::LIGHT).0, "Limit reached");
+        app.shown_entry.unwrap()
+    });
+    click("retry-limit", cx);
+    let second = app.read_with(cx, |app, _| {
+        assert_eq!(app.config.ga.max_epochs, 10);
+        let original = app.runs.get(first).unwrap();
+        assert_eq!(original.config.ga.max_epochs, 1);
+        assert_eq!(app.config.seed, original.config.seed);
+        app.shown_entry.unwrap()
+    });
+    app.update(cx, |app, cx| {
+        app.pick_run(Slot::A, first, cx);
+        app.shown_runs = [false; 2];
+    });
+    click("focus-mode", cx);
+    click("compare-result", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.side_tab, SideTab::History);
+        assert_eq!(app.chart_tab, ChartTab::Compare);
+        assert_eq!(
+            app.runs.pair().unwrap().map(|entry| entry.id),
+            [first, second]
+        );
+        assert_eq!(app.shown_runs, [true; 2]);
+        assert!(!app.focus_mode);
+    });
+    assert!(cx.debug_bounds("run-result").is_none());
+    app.update(cx, NQueensApp::run);
+    cx.run_until_parked();
+    click("dismiss-result", cx);
+    assert!(cx.debug_bounds("run-result").is_none());
+    app.read_with(cx, |app, _| {
+        assert!(app.can_replay());
+        assert_eq!(app.runs.len(), 3);
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn inspect_and_zoom_using_the_board_controls(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys(key_bindings()));
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -1375,7 +1481,9 @@ fn inspect_and_zoom_using_the_board_controls(cx: &mut TestAppContext) {
         );
     });
     click("all-conflicts", cx);
-    assert!(app.read_with(cx, |app, _| app.show_all_conflicts));
+    assert!(app.read_with(cx, |app, _| app.overlays.all_conflicts));
+    click("show-threats", cx);
+    assert!(app.read_with(cx, |app, _| app.overlays.threats));
     click("zoom-out", cx);
     assert!(app.read_with(cx, |app, _| app.viewport().is_full()));
     cx.simulate_keystrokes("cmd-= cmd-=");
@@ -1454,6 +1562,7 @@ fn the_board_palette_can_change_while_inspecting_a_run(cx: &mut TestAppContext) 
             app.viewport(),
         )
     });
+    settle(cx);
     let toggle = cx.debug_bounds("board-theme").unwrap();
     cx.simulate_click(toggle.center(), Modifiers::none());
     cx.simulate_keystrokes("down enter");

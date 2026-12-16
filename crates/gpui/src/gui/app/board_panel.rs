@@ -60,6 +60,9 @@ impl NQueensApp {
     }
 
     pub(super) fn set_viewport(&mut self, viewport: Viewport) {
+        if viewport.is_full() {
+            self.map_drag = None;
+        }
         self.board_zoom = (!viewport.is_full()).then_some(viewport);
         self.hovered_square = None;
     }
@@ -262,7 +265,7 @@ impl NQueensApp {
             progress: self.displayed().cloned(),
             selected: self.selected_queen,
             attackers,
-            show_all_conflicts: self.show_all_conflicts,
+            overlays: self.overlays,
             hovered,
             theme,
             colors: self.board_theme.colors(),
@@ -470,6 +473,7 @@ pub(super) enum Stats {
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct BoardLayout {
     area: Option<Size<Pixels>>,
+    pub(super) map: Bounds<Pixels>,
     bar_height: Option<Pixels>,
     stats: Option<Size<Pixels>>,
     /// The widest stat card's width, as every card in a row of stats takes.

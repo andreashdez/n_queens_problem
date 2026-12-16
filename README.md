@@ -25,6 +25,8 @@ Usable on macOS, the only platform CI builds the app on. In the **Settings** tab
 
 **Best conflicts** shows the drop from the starting board next to the count. **Flat** counts epochs or passes since the last improvement. In a saved run with gaps between samples, **≥** or **≤** marks a bound rather than an exact count.
 
+When a run ends, a summary above the board shows the outcome, final epoch or pass and solver time. **Replay** watches the same search again. **Run new seed** starts a fresh search with the same settings. If the run reached its limit and a higher setting is available, **Retry** instead raises the limit to the number shown and reruns the same seed. **Compare** opens History with this result as B and an earlier run as A, preferring the same board size and solver. **×** dismisses the summary without clearing the board.
+
 ### Window layout
 
 - Click **Focus** or press **F** to hide the sidebar and keep the board, playback controls, inspector, status, best conflicts and epoch or pass. Click **Exit focus** or press **F** again to restore the layout. Switching views keeps the run, zoom, selection and pinned sample.
@@ -53,11 +55,15 @@ Click a queen to see its position, how many queens attack it, and their coordina
 
 Lines connect a selected queen to its attackers. Click an attacker's coordinates to select it and bring it into view. On boards up to 64×64, turn on **All lines** to see every attacking pair, even without a selection.
 
+**Threats** shades each square by the number of queens attacking it along its row, column and diagonals. A queen never counts itself. The color key runs from 0 to 5 or more. Hover for an exact count, even on a large board. Zoom in to 96 squares across or fewer to see the colors.
+
 During **Step** and **10/s** playback, queens glide between rows and flash green briefly when they become safe. Faster speeds and dense boards update the pieces instantly. The frame pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
 
 Use **Next conflict** or **Tab** to inspect the next attacked queen, and **Shift-Tab** to go back. When zoomed in, the view moves to the inspected queen.
 
 Use **+** and **−** below the board to zoom around the selected queen or the center. Scrolling over the board zooms around the pointer. The closest view shows eight squares across, so smaller boards already fit at maximum detail. Drag to pan and use **Fit** or double-click to return to the whole board.
+
+When zoomed in, a minimap beside the board shows the entire position. The blue outline marks the current view. Click elsewhere on the map to jump there, or drag the outline to pan without changing the zoom or selected queen.
 
 ### Replay a run
 
