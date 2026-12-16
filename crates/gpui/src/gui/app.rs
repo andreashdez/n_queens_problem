@@ -144,6 +144,7 @@ pub struct NQueensApp {
 
     /// The column of the queen being inspected.
     selected_queen: Option<usize>,
+    show_all_conflicts: bool,
     board_motion: BoardMotion,
     /// The board square under the pointer, as `(column, row)`.
     hovered_square: Option<(usize, usize)>,
@@ -276,6 +277,7 @@ impl NQueensApp {
             history: Samples::default(),
             timeline: Timeline::default(),
             selected_queen: None,
+            show_all_conflicts: false,
             board_motion: BoardMotion::default(),
             hovered_square: None,
             board_bounds: Rc::default(),

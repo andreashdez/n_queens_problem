@@ -42,6 +42,8 @@ The legend below the board distinguishes safe queens from attacked ones. Hover o
 
 Click a queen to see its position, how many queens attack it, and their coordinates. Scroll horizontally through a long list of attackers. A blue tint and inset outline mark the selected queen. Soft blue highlights trace its diagonals and red outlines mark its attackers. The selection follows the column as the solver runs. A zoomed view follows the selected queen if it moves off-screen, unless you pan away. Click the queen again or click an empty square to clear the selection. Esc also clears it when the run is over.
 
+Lines connect a selected queen to its attackers. Click an attacker's coordinates to select it and bring it into view. On boards up to 64×64, turn on **All lines** to see every attacking pair, even without a selection.
+
 During **Step** and **10/s** playback, queens glide between rows and flash green briefly when they become safe. Faster speeds and dense boards update the pieces instantly. The frame pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
 
 Use **Next conflict** or **Tab** to inspect the next attacked queen, and **Shift-Tab** to go back. When zoomed in, the view moves to the inspected queen.

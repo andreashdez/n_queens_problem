@@ -198,13 +198,7 @@ impl NQueensApp {
         else {
             return;
         };
-        let row = usize::from(progress.board.get_positions()[column]);
-        self.selected_queen = Some(column);
-        let viewport = self.viewport();
-        if !viewport.is_full() {
-            self.set_viewport(viewport.centered_on(column, row));
-        }
-        cx.notify();
+        self.inspect_column(column, cx);
     }
 
     /// Single steps and slow playback leave time for a slide. Dense boards
@@ -227,6 +221,7 @@ impl NQueensApp {
     fn board_canvas(
         &mut self,
         hovered: Option<(usize, usize)>,
+        attackers: Vec<usize>,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> gpui::Stateful<Div> {
@@ -266,6 +261,8 @@ impl NQueensApp {
             viewport: self.viewport(),
             progress: self.displayed().cloned(),
             selected: self.selected_queen,
+            attackers,
+            show_all_conflicts: self.show_all_conflicts,
             hovered,
             theme,
             colors: self.board_theme.colors(),
@@ -334,7 +331,9 @@ impl NQueensApp {
         let hovered = self
             .hovered_square
             .filter(|(column, row)| *column < squares && *row < squares);
-        let area = self.board_canvas(hovered, theme, cx);
+        let attackers = self.selected_queen.map_or_else(Vec::new, |column| {
+            board::attackers(self.positions(), column)
+        });
         // Until the area, bar, and stats are measured, as in the first frame, the bar
         // and board fill the area and the board narrows to a square in it.
         let layout = self.board_layout.get();
@@ -351,7 +350,8 @@ impl NQueensApp {
             .child(measure(&self.board_layout, |layout, bounds| {
                 layout.stats = Some(bounds.size);
             }));
-        let inspector = self.render_inspector(hovered, theme, cx);
+        let inspector = self.render_inspector(hovered, &attackers, side, theme, cx);
+        let area = self.board_canvas(hovered, attackers, theme, cx);
         let board_column = div().flex().flex_col();
         let column = div()
             .flex()

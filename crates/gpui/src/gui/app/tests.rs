@@ -1214,6 +1214,20 @@ fn inspect_and_zoom_using_the_board_controls(cx: &mut TestAppContext) {
         );
         assert_eq!(app.board_bounds.get(), Some(board));
     });
+    let attacker = app.read_with(cx, |app, _| {
+        crate::gui::board::attackers(app.positions(), app.selected_queen.unwrap())[0]
+    });
+    click("first-attacker", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.selected_queen, Some(attacker));
+        let view = app.viewport();
+        assert_eq!(
+            view,
+            view.centered_on(attacker, usize::from(app.positions()[attacker]))
+        );
+    });
+    click("all-conflicts", cx);
+    assert!(app.read_with(cx, |app, _| app.show_all_conflicts));
     click("zoom-out", cx);
     assert!(app.read_with(cx, |app, _| app.viewport().is_full()));
     cx.simulate_keystrokes("cmd-= cmd-=");

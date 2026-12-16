@@ -10,6 +10,7 @@
 //! queens as single pixels under a heatmap of where the attacked queens are. A
 //! [`Viewport`] zooms in on part of the board, and only the squares in view are painted.
 
+mod connections;
 mod motion;
 
 pub use motion::{BoardFrame, BoardMotion};
@@ -57,6 +58,8 @@ const MIN_RING: f32 = 8.0;
 /// A conflict-count badge's diameter relative to its square.
 const BADGE_SCALE: f32 = 0.29;
 const IVORY: u32 = 0xfa_e8_cb;
+/// Above this size only the inspected queen's connections are drawn.
+pub const MAX_CONNECTION_SIZE: u16 = 64;
 /// The fewest squares across a zoomed-in board.
 const MIN_SPAN: f32 = 8.0;
 
@@ -167,6 +170,9 @@ pub struct BoardView {
     pub progress: Option<Rc<Progress>>,
     /// The column of the queen being inspected.
     pub selected: Option<usize>,
+    /// The inspector's list of attacking columns for the current selection.
+    pub attackers: Vec<usize>,
+    pub show_all_conflicts: bool,
     /// The square under the pointer, as `(column, row)`.
     pub hovered: Option<(usize, usize)>,
     pub theme: &'static Theme,
@@ -228,14 +234,14 @@ impl BoardView {
             paint_rects(dark, rgb(self.colors.dark), window);
         }
 
+        let positions = self.positions();
+        let piece = |column, row| self.piece_bounds(column, row, side, &rows, square);
         let selected = self.selected.and_then(|column| {
-            let row = usize::from(*self.positions().get(column)?);
+            let row = usize::from(*positions.get(column)?);
             (row < squares).then_some((column, row))
         });
-        let focus = selected.map(|(column, row)| {
-            let bounds = self.piece_bounds(column, row, side, &rows, square);
-            (column, row, focus_bounds(bounds, side))
-        });
+        let focus =
+            selected.map(|(column, row)| (column, row, focus_bounds(piece(column, row), side)));
         if let Some((column, row, focus)) = focus {
             let tinted = diagonals(squares, column, row)
                 .filter(in_view)
@@ -247,6 +253,12 @@ impl BoardView {
                 );
             }
         }
+        connections::paint(
+            self,
+            bounds,
+            |column| piece(column, usize::from(positions[column])).center(),
+            window,
+        );
         if let Some((column, row)) = self.hovered.filter(|(column, row)| {
             *column < squares && *row < squares && selected != Some((*column, *row))
         }) {
@@ -255,16 +267,14 @@ impl BoardView {
         }
 
         let conflicts = self.conflicts();
-        let queens: Vec<_> = self
-            .positions()
+        let queens: Vec<_> = positions
             .iter()
             .enumerate()
             .map(|(column, row)| (column, usize::from(*row)))
             .filter(in_view)
             .map(|(column, row)| {
                 let conflicts = conflicts.get(column).copied().unwrap_or(0);
-                let bounds = self.piece_bounds(column, row, side, &rows, square);
-                (column, bounds, conflicts)
+                (column, piece(column, row), conflicts)
             })
             .collect();
         let badge = (side >= MIN_BADGE_SQUARE).then(|| px((side * BADGE_SCALE).clamp(11.0, 32.0)));
@@ -278,21 +288,32 @@ impl BoardView {
             self.paint_heatmap(bounds, &queens, window);
         }
 
-        if let Some((column, _, focus)) = focus {
-            let ring_width = px((side * 0.06).clamp(1.0, 3.0));
-            for attacker in attackers(self.positions(), column) {
-                if let Some((_, bounds, _)) = queens.iter().find(|(x, ..)| *x == attacker) {
-                    let bounds = focus_bounds(*bounds, side);
-                    window.paint_quad(
-                        ring(bounds, ring_width, theme.attacked_queen).corner_radii(corner(side)),
-                    );
-                }
-            }
-            window.paint_quad(ring(focus, ring_width, theme.selection).corner_radii(corner(side)));
+        if let Some((_, _, focus)) = focus {
+            self.paint_rings(&queens, focus, side, window);
         }
         if let Some(diameter) = badge {
             paint_badges(&queens, diameter, theme, window, cx);
         }
+    }
+
+    fn paint_rings(
+        &self,
+        queens: &[(usize, Bounds<Pixels>, u32)],
+        focus: Bounds<Pixels>,
+        side: f32,
+        window: &mut Window,
+    ) {
+        let width = px((side * 0.06).clamp(1.0, 3.0));
+        for attacker in &self.attackers {
+            // Visible queens retain column order even as they slide between rows.
+            if let Ok(index) = queens.binary_search_by_key(attacker, |queen| queen.0) {
+                let bounds = focus_bounds(queens[index].1, side);
+                window.paint_quad(
+                    ring(bounds, width, self.theme.attacked_queen).corner_radii(corner(side)),
+                );
+            }
+        }
+        window.paint_quad(ring(focus, width, self.theme.selection).corner_radii(corner(side)));
     }
 
     /// The badge and attacker outline move with the piece. A zoomed view never
@@ -671,18 +692,17 @@ pub fn square_at(
     ))
 }
 
+fn share_diagonal(positions: &[u16], a: usize, b: usize) -> bool {
+    a.abs_diff(b) == usize::from(positions[a].abs_diff(positions[b]))
+}
+
 /// The columns of the queens sharing a diagonal with the queen in `column`.
 pub fn attackers(positions: &[u16], column: usize) -> Vec<usize> {
-    let Some(&row) = positions.get(column) else {
+    if column >= positions.len() {
         return Vec::new();
-    };
-    positions
-        .iter()
-        .enumerate()
-        .filter(|(other, other_row)| {
-            *other != column && usize::from(row.abs_diff(**other_row)) == other.abs_diff(column)
-        })
-        .map(|(other, _)| other)
+    }
+    (0..positions.len())
+        .filter(|&other| other != column && share_diagonal(positions, column, other))
         .collect()
 }
 

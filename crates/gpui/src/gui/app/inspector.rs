@@ -2,14 +2,14 @@
 
 use std::rc::Rc;
 
-use gpui::{Context, Div, Stateful, div, point, prelude::*, px, rgb};
+use gpui::{Context, Div, Pixels, Stateful, div, point, prelude::*, px, rgb};
 use n_queens_problem::run::Progress;
 
 use super::NQueensApp;
 use crate::gui::{
     board::{self, Viewport},
     theme::Theme,
-    widgets::{board_size, compact_button, tip},
+    widgets::{board_size, compact, compact_button, option_button, tip},
 };
 
 /// The controls and readout always take the same space so selecting a queen
@@ -25,6 +25,19 @@ impl NQueensApp {
     fn selected_square(&self) -> Option<(usize, usize)> {
         let column = self.selected_queen?;
         Some((column, usize::from(*self.positions().get(column)?)))
+    }
+
+    /// Both Tab and an attacker link follow the column to its current row.
+    pub(super) fn inspect_column(&mut self, column: usize, cx: &mut Context<Self>) {
+        let Some(&row) = self.positions().get(column) else {
+            return;
+        };
+        self.selected_queen = Some(column);
+        let view = self.viewport();
+        if !view.is_full() {
+            self.set_viewport(view.centered_on(column, usize::from(row)));
+        }
+        cx.notify();
     }
 
     /// Follow a visible queen if a step moves it out of view. Leave the view
@@ -91,41 +104,18 @@ impl NQueensApp {
             })
     }
 
-    pub(super) fn render_inspector(
-        &self,
-        hovered: Option<(usize, usize)>,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn board_controls(&self, narrow: bool, theme: &'static Theme, cx: &Context<Self>) -> Div {
         let view = self.viewport();
         let zoom = f32::from(view.size) / view.span;
-        let location = hovered.map_or_else(
-            || board_size(view.size),
-            |(col, row)| format!("Col {} · Row {}", col + 1, row + 1),
-        );
         let conflicts = self.has_conflicts();
-        let legend = |color, name: &'static str| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .size(px(10.0))
-                        .rounded_full()
-                        .bg(rgb(color))
-                        .border_1()
-                        .border_color(rgb(self.board_theme.colors().light)),
-                )
-                .child(name)
-        };
-        let controls = div()
+        let next = if narrow { "Next" } else { "Next conflict" };
+        div()
             .flex()
             .items_center()
             .gap_1()
             .ml_auto()
             .child(
-                compact_button(theme, "next-conflict", "Next conflict", conflicts)
+                compact_button(theme, "next-conflict", next, conflicts)
                     .debug_selector(|| "next-conflict".to_owned())
                     .tooltip(tip(
                         theme,
@@ -153,7 +143,65 @@ impl NQueensApp {
                             this.show_whole_board(cx);
                         }))
                     }),
-            );
+            )
+    }
+
+    fn connections_toggle(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
+        let enabled = self.config.size <= board::MAX_CONNECTION_SIZE;
+        let button = compact(option_button(
+            theme,
+            "all-conflicts",
+            "All lines",
+            enabled && self.show_all_conflicts,
+            enabled,
+        ))
+        .debug_selector(|| "all-conflicts".to_owned())
+        .text_xs()
+        .flex_shrink_0();
+        if enabled {
+            button
+                .tooltip(tip(
+                    theme,
+                    "Show or hide lines between all attacking queens",
+                ))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_all_conflicts = !this.show_all_conflicts;
+                    cx.notify();
+                }))
+        } else {
+            let max = board_size(board::MAX_CONNECTION_SIZE);
+            button.tooltip(tip(
+                theme,
+                format!("All lines are available up to {max}. Select a queen to see its lines."),
+            ))
+        }
+    }
+
+    pub(super) fn render_inspector(
+        &self,
+        hovered: Option<(usize, usize)>,
+        attackers: &[usize],
+        side: Option<Pixels>,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        // At minimum width the hover readout takes the legend's place.
+        let narrow = side.is_none_or(|width| width < px(560.0));
+        let legend = |color, name: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .size(px(10.0))
+                        .rounded_full()
+                        .bg(rgb(color))
+                        .border_1()
+                        .border_color(rgb(self.board_theme.colors().light)),
+                )
+                .child(name)
+        };
         div()
             .h(px(INSPECTOR_HEIGHT))
             .flex_shrink_0()
@@ -163,22 +211,50 @@ impl NQueensApp {
             .justify_between()
             .text_xs()
             .text_color(rgb(theme.muted_text))
+            .whitespace_nowrap()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(legend(theme.queen, "Safe"))
-                    .child(legend(theme.attacked_queen, "Attacked"))
-                    .child(div().text_color(rgb(theme.text)).child(location))
-                    .child(controls),
+                    .when(!narrow || hovered.is_none(), |row| {
+                        row.child(legend(theme.queen, "Safe"))
+                            .child(legend(theme.attacked_queen, "Attacked"))
+                    })
+                    .when(!narrow || hovered.is_some(), |row| {
+                        let location = hovered.map_or_else(
+                            || board_size(self.config.size),
+                            |(col, row)| format!("Col {} · Row {}", col + 1, row + 1),
+                        );
+                        row.child(div().text_color(rgb(theme.text)).child(location))
+                    })
+                    .child(self.board_controls(narrow, theme, cx)),
             )
-            .child(self.inspection_line(theme))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(self.connections_toggle(theme, cx))
+                    .child(self.inspection_line(attackers, narrow, theme, cx)),
+            )
     }
 
-    fn inspection_line(&self, theme: &'static Theme) -> Div {
+    fn inspection_line(
+        &self,
+        attackers: &[usize],
+        narrow: bool,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
         let Some((column, row)) = self.selected_square() else {
-            let hint = if self.progress.is_none() {
+            let hint = if narrow {
+                if self.progress.is_none() {
+                    "Step to start · Click a queen to inspect"
+                } else {
+                    "Click a queen to inspect · Tab cycles conflicts"
+                }
+            } else if self.progress.is_none() {
                 "Step shows the starting board · Click a queen to inspect it"
             } else if self.can_zoom_in() || !self.viewport().is_full() {
                 "Click a queen to inspect · Tab cycles conflicts · Scroll to zoom · Drag to pan"
@@ -188,24 +264,30 @@ impl NQueensApp {
             return div().child(hint);
         };
         let positions = self.positions();
-        let attackers = board::attackers(positions, column);
         let count = attackers.len();
         let status = match count {
             0 => "Safe".to_owned(),
             1 => "1 attacker".to_owned(),
             _ => format!("{count} attackers"),
         };
+        let queen = if narrow {
+            format!("C{} · R{} · {status}", column + 1, row + 1)
+        } else {
+            format!("Queen · Col {} · Row {}  ·  {status}", column + 1, row + 1)
+        };
         // Keep the inspected queen visible even when the list scrolls.
         div()
             .flex()
             .items_center()
             .gap_2()
-            .whitespace_nowrap()
-            .child(div().text_color(rgb(theme.text)).child(format!(
-                "Queen · Col {} · Row {}  ·  {status}",
-                column + 1,
-                row + 1
-            )))
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(rgb(theme.text))
+                    .child(queen),
+            )
             .child(
                 div()
                     .id(("attackers", column))
@@ -213,21 +295,36 @@ impl NQueensApp {
                     .flex_1()
                     .min_w_0()
                     .overflow_x_scroll()
-                    .gap_2()
-                    .children(attackers.into_iter().map(|other| {
+                    .gap_1()
+                    .children(attackers.iter().enumerate().map(|(index, &other)| {
                         let row = usize::from(positions[other]);
                         div()
+                            .id(("attacker", other))
+                            .when(index == 0, |link| {
+                                link.debug_selector(|| "first-attacker".to_owned())
+                            })
                             .flex_shrink_0()
+                            .rounded_sm()
+                            .px_1()
+                            .cursor_pointer()
                             .text_color(rgb(theme.error))
+                            .bg(rgb(theme.button))
+                            .hover(move |style| style.bg(rgb(theme.button_hover)))
+                            .tooltip(tip(theme, "Inspect this attacker"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.inspect_column(other, cx);
+                            }))
                             .child(format!("(C{}, R{})", other + 1, row + 1))
                     })),
             )
-            .child(if self.timeline.inspecting() {
-                "Esc to latest"
-            } else if self.is_idle() {
-                "Esc to clear"
-            } else {
-                "Click queen to clear"
+            .when(!narrow, |line| {
+                line.child(if self.timeline.inspecting() {
+                    "Esc to latest"
+                } else if self.is_idle() {
+                    "Esc to clear"
+                } else {
+                    "Click queen to clear"
+                })
             })
     }
 }
