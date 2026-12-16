@@ -43,6 +43,8 @@ Use **−** and **+** or click a value to type within its range. Enter rates as 
 
 While a run plays or is paused, you can inspect any section. Stop or reset the run to change its settings.
 
+Use **Save as…** in **General** to name the current solver, board size and algorithm settings. Custom presets appear alongside the built-ins and keep the active seed when applied. You can rename a custom preset or delete it after confirmation. The app saves custom presets between launches.
+
 ### Inspect the board
 
 The legend below the board distinguishes safe queens from attacked ones. Hover over a square to see its column and row, counted from 1 at the top left. Attacked queens are red and show their attacker count in a cream-rimmed badge when the squares are large enough.

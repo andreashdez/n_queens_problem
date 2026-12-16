@@ -12,6 +12,7 @@ mod board_panel;
 mod charts;
 mod comparison;
 mod conflicts;
+mod custom_presets;
 mod driver;
 mod dropdown;
 mod field;
@@ -162,6 +163,7 @@ pub struct NQueensApp {
     editing: Option<Field>,
     /// The text typed into the field being edited.
     field_input: Entity<NumberInput>,
+    custom_presets: custom_presets::CustomPresets,
 
     /// Finished runs of this session.
     runs: RunHistory,
@@ -290,6 +292,7 @@ impl NQueensApp {
             board_drag: None,
             editing: None,
             field_input: cx.new(|cx| NumberInput::new(MAX_DIGITS, cx)),
+            custom_presets: custom_presets::CustomPresets::from_saved(&saved.custom_presets),
             runs: RunHistory::default(),
             batch: Batch::default(),
             shown_entry: None,
@@ -336,6 +339,7 @@ impl NQueensApp {
             window_width: self.window_size.map(|size| size.width.into()),
             window_height: self.window_size.map(|size| size.height.into()),
             panels: self.panels,
+            custom_presets: self.custom_presets.saved(),
         }
     }
 
@@ -965,6 +969,7 @@ impl Render for NQueensApp {
             .when_some(self.resizing, |root, divider| {
                 root.child(Self::resize_overlay(divider, cx))
             })
+            .children(self.preset_dialog(theme, cx))
     }
 }
 

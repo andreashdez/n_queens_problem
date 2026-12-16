@@ -100,17 +100,18 @@ pub(super) const DROPDOWN_CONTEXT: &str = "Dropdown";
 pub fn key_bindings() -> Vec<KeyBinding> {
     // Keys without a modifier would be typed into a field or move through a dropdown
     // instead.
-    let context = Some("NQueens && !NumberField && !Dropdown");
+    let context = Some("NQueens && !NumberField && !Dropdown && !PresetDialog");
     let dropdown = Some(DROPDOWN_CONTEXT);
     let tabs = Some(SEGMENTED_CONTEXT);
     let shortcuts = [
+        KeyBinding::new("escape", number_input::Cancel, Some("PresetDialog")),
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("space", ToggleRun, context),
         // A focused tab strip takes → to move right, keeping the other shortcuts.
         KeyBinding::new(
             "right",
             StepOnce,
-            Some("NQueens && !NumberField && !Dropdown && !Segmented"),
+            Some("NQueens && !NumberField && !Dropdown && !PresetDialog && !Segmented"),
         ),
         KeyBinding::new("escape", StopRun, context),
         KeyBinding::new("r", ResetBoard, context),
@@ -261,6 +262,9 @@ pub(super) const fn check_appearance(_: ThemeChoice, _: BoardTheme) {}
 impl NQueensApp {
     /// Handles the actions that apply now.
     pub(super) fn bind_actions(&self, root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        if self.custom_presets.dialog_open() {
+            return root;
+        }
         let idle = self.is_idle();
         root.on_action(cx.listener(|this, _: &ToggleRun, _, cx| this.toggle_run(cx)))
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.escape(cx)))
@@ -361,5 +365,5 @@ fn on_preset<A: gpui::Action>(
     preset: Preset,
     cx: &Context<NQueensApp>,
 ) -> gpui::Div {
-    root.on_action(cx.listener(move |this, _: &A, _, cx| this.apply_preset(preset, cx)))
+    root.on_action(cx.listener(move |this, _: &A, _, cx| this.choose_builtin(preset, cx)))
 }

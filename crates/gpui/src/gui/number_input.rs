@@ -1,13 +1,13 @@
-//! A single-line field for whole numbers on gpui's platform text input: the system
-//! delivers typed and pasted text and input-method compositions to
-//! [`EntityInputHandler`], and the field keeps only the ASCII digits.
+//! A single-line field on gpui's platform text input. Numeric settings accept only
+//! ASCII digits; preset names use the same editing and composition support with
+//! Unicode text. The platform uses UTF-16 offsets; the buffer and painter use bytes.
 //!
 //! [`NumberInput`] holds the text and the selection; [`NumberField`] draws it and
 //! routes the editing keys and the pointer to it. Enter and Esc dispatch [`Confirm`]
 //! and [`Cancel`], and ↑ and ↓ dispatch [`Increment`] and [`Decrement`], for the
 //! field's owner to handle: only it knows the value's steps.
 
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, Element, ElementId,
@@ -87,12 +87,28 @@ pub fn key_bindings() -> [KeyBinding; 18] {
     ]
 }
 
-/// The text of a number field and its selection, as byte offsets. The text holds only
-/// ASCII digits, so byte offsets, UTF-16 offsets, and character boundaries coincide.
+/// Convert a platform offset to a byte boundary, rounding down inside a surrogate pair.
+fn byte_offset(text: &str, mut utf16: usize) -> usize {
+    for (index, ch) in text.char_indices() {
+        let Some(remaining) = utf16.checked_sub(ch.len_utf16()) else {
+            return index;
+        };
+        utf16 = remaining;
+    }
+    text.len()
+}
+
+fn byte_range(text: &str, range: &Range<usize>) -> Range<usize> {
+    let end = byte_offset(text, range.end);
+    byte_offset(&text[..end], range.start)..end
+}
+
+/// The text and its selection, as byte offsets at character boundaries.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Digits {
+struct TextBuffer {
     text: String,
     max_len: usize,
+    numbers_only: bool,
     selection: Range<usize>,
     /// Whether the caret is at the selection's start, as after selecting leftwards.
     reversed: bool,
@@ -100,24 +116,45 @@ struct Digits {
     marked: Option<Range<usize>>,
 }
 
-impl Digits {
+impl TextBuffer {
     const fn new(max_len: usize) -> Self {
         Self {
             text: String::new(),
             max_len,
+            numbers_only: true,
             selection: 0..0,
             reversed: false,
             marked: None,
         }
     }
 
-    /// Replaces the text and selects all of it, so the next digit typed replaces it.
+    /// Replaces the text and selects all of it, so the next keystroke replaces it.
     fn set(&mut self, text: &str) {
         self.text.clear();
-        self.text
-            .extend(text.chars().filter(char::is_ascii_digit).take(self.max_len));
+        self.text.extend(
+            text.chars()
+                .filter(|ch| !self.numbers_only || ch.is_ascii_digit())
+                .take(self.max_len),
+        );
         self.marked = None;
         self.select_all();
+    }
+
+    fn utf16_offset(&self, byte: usize) -> usize {
+        self.text[..byte].encode_utf16().count()
+    }
+
+    fn utf16_range(&self, bytes: &Range<usize>) -> Range<usize> {
+        self.utf16_offset(bytes.start)..self.utf16_offset(bytes.end)
+    }
+
+    fn previous(&self) -> usize {
+        self.text
+            .floor_char_boundary(self.cursor().saturating_sub(1))
+    }
+
+    fn next(&self) -> usize {
+        self.text.ceil_char_boundary(self.cursor() + 1)
     }
 
     const fn select_all(&mut self) {
@@ -133,21 +170,20 @@ impl Digits {
         }
     }
 
-    /// `range` within the text.
+    /// The platform supplies UTF-16 ranges, possibly beyond the end of the buffer.
     fn clamp(&self, range: &Range<usize>) -> Range<usize> {
-        let end = range.end.min(self.text.len());
-        range.start.min(end)..end
+        byte_range(&self.text, range)
     }
 
     fn move_to(&mut self, offset: usize) {
-        let offset = offset.min(self.text.len());
+        let offset = self.text.floor_char_boundary(offset);
         self.selection = offset..offset;
         self.reversed = false;
     }
 
     /// Moves the caret to `offset`, keeping the other end of the selection.
     fn select_to(&mut self, offset: usize) {
-        let offset = offset.min(self.text.len());
+        let offset = self.text.floor_char_boundary(offset);
         if self.reversed {
             self.selection.start = offset;
         } else {
@@ -159,42 +195,53 @@ impl Digits {
         }
     }
 
-    /// Collapses a selection to its left end, or else moves the caret one digit left.
+    /// Collapses a selection to its left end, or else moves one character left.
     fn left(&mut self) {
         if self.selection.is_empty() {
-            self.move_to(self.cursor().saturating_sub(1));
+            self.move_to(self.previous());
         } else {
             self.move_to(self.selection.start);
         }
     }
 
-    /// Collapses a selection to its right end, or else moves the caret one digit right.
+    /// Collapses a selection to its right end, or else moves one character right.
     fn right(&mut self) {
         if self.selection.is_empty() {
-            self.move_to(self.cursor() + 1);
+            self.move_to(self.next());
         } else {
             self.move_to(self.selection.end);
         }
     }
 
-    /// Replaces `range`, else the composition, else the selection, with the digits in
-    /// `typed`, as many as fit. Returns where they went, or `None` when `typed` is text
-    /// without digits, such as a pasted word, which leaves the field as it was.
+    /// Replaces the platform range, composition or selection. A paste into a name
+    /// must fit as a whole; never silently save a truncated or multi-line name.
     fn splice(&mut self, range: Option<Range<usize>>, typed: &str) -> Option<Range<usize>> {
-        let digits = typed.chars().filter(char::is_ascii_digit);
-        if !typed.is_empty() && digits.clone().next().is_none() {
-            return None;
-        }
-        let range = self.clamp(
-            &range
-                .or_else(|| self.marked.clone())
-                .unwrap_or_else(|| self.selection.clone()),
-        );
-        let room = self.max_len - (self.text.len() - range.len());
-        let digits: String = digits.take(room).collect();
-        self.text.replace_range(range.clone(), &digits);
+        let range = range
+            .map(|range| self.clamp(&range))
+            .or_else(|| self.marked.clone())
+            .unwrap_or_else(|| self.selection.clone());
+        let replacement = if self.numbers_only {
+            let room = self.max_len - (self.text.len() - range.len());
+            if typed.bytes().all(|byte| byte.is_ascii_digit()) {
+                Cow::Borrowed(&typed[..room.min(typed.len())])
+            } else {
+                let digits = typed.chars().filter(char::is_ascii_digit);
+                digits.clone().next()?;
+                Cow::Owned(digits.take(room).collect::<String>())
+            }
+        } else {
+            let kept =
+                self.text[..range.start].chars().count() + self.text[range.end..].chars().count();
+            if typed.chars().nth(self.max_len - kept).is_some()
+                || typed.chars().any(char::is_control)
+            {
+                return None;
+            }
+            Cow::Borrowed(typed)
+        };
+        self.text.replace_range(range.clone(), &replacement);
         self.marked = None;
-        Some(range.start..range.start + digits.len())
+        Some(range.start..range.start + replacement.len())
     }
 
     /// Types `typed` over `range`, else the composition, else the selection, leaving the
@@ -207,8 +254,8 @@ impl Digits {
         true
     }
 
-    /// Like [`Self::replace`], but marks the digits as being composed and selects
-    /// `selected` within them.
+    /// Like [`Self::replace`], but marks the text as being composed and selects
+    /// `selected` within it.
     fn replace_and_mark(
         &mut self,
         range: Option<Range<usize>>,
@@ -220,15 +267,15 @@ impl Digits {
         };
         let len = inserted.len();
         self.selection = selected.map_or(inserted.end..inserted.end, |selected| {
-            let end = inserted.start + selected.end.min(len);
-            (inserted.start + selected.start.min(len)).min(end)..end
+            let selection = byte_range(&self.text[inserted.clone()], &selected);
+            inserted.start + selection.start..inserted.start + selection.end
         });
         self.reversed = false;
         self.marked = (len > 0).then_some(inserted);
         true
     }
 
-    /// Deletes the selection, else the digit before the caret. Returns whether there
+    /// Deletes the selection, else the character before the caret. Returns whether there
     /// was anything to delete.
     fn delete_backward(&mut self) -> bool {
         if self.selection.is_empty() {
@@ -236,12 +283,12 @@ impl Digits {
             if cursor == 0 {
                 return false;
             }
-            self.select_to(cursor - 1);
+            self.select_to(self.previous());
         }
         self.replace(None, "")
     }
 
-    /// Deletes the selection, else the digit after the caret. Returns whether there
+    /// Deletes the selection, else the character after the caret. Returns whether there
     /// was anything to delete.
     fn delete_forward(&mut self) -> bool {
         if self.selection.is_empty() {
@@ -249,7 +296,7 @@ impl Digits {
             if cursor == self.text.len() {
                 return false;
             }
-            self.select_to(cursor + 1);
+            self.select_to(self.next());
         }
         self.replace(None, "")
     }
@@ -259,10 +306,10 @@ impl Digits {
     }
 }
 
-/// An editable whole number of at most `max_len` digits.
+/// A single-line input, numeric by default.
 pub struct NumberInput {
     focus_handle: FocusHandle,
-    digits: Digits,
+    buffer: TextBuffer,
     /// Set by the owner when the value was rejected, until the next edit.
     flagged: bool,
     /// Whether a drag from inside the field is selecting.
@@ -276,7 +323,7 @@ impl NumberInput {
     pub fn new(max_len: usize, cx: &Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
-            digits: Digits::new(max_len),
+            buffer: TextBuffer::new(max_len),
             flagged: false,
             selecting: false,
             last_layout: None,
@@ -284,8 +331,15 @@ impl NumberInput {
         }
     }
 
+    /// A preset name, accepting up to `max_len` characters on one line.
+    pub fn name(max_len: usize, cx: &Context<Self>) -> Self {
+        let mut input = Self::new(max_len, cx);
+        input.buffer.numbers_only = false;
+        input
+    }
+
     pub fn text(&self) -> &str {
-        &self.digits.text
+        &self.buffer.text
     }
 
     pub const fn is_flagged(&self) -> bool {
@@ -300,7 +354,7 @@ impl NumberInput {
 
     /// Starts editing `text`, all of it selected.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.digits.set(text);
+        self.buffer.set(text);
         self.flagged = false;
         cx.notify();
     }
@@ -317,7 +371,7 @@ impl NumberInput {
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
-        if self.digits.delete_backward() {
+        if self.buffer.delete_backward() {
             self.text_changed(window, cx);
         } else {
             window.play_system_bell();
@@ -325,7 +379,7 @@ impl NumberInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        if self.digits.delete_forward() {
+        if self.buffer.delete_forward() {
             self.text_changed(window, cx);
         } else {
             window.play_system_bell();
@@ -333,64 +387,61 @@ impl NumberInput {
     }
 
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits.left();
+        self.buffer.left();
         self.selection_changed(window, cx);
     }
 
     fn right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits.right();
+        self.buffer.right();
         self.selection_changed(window, cx);
     }
 
     fn select_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits
-            .select_to(self.digits.cursor().saturating_sub(1));
+        self.buffer.select_to(self.buffer.previous());
         self.selection_changed(window, cx);
     }
 
     fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits.select_to(self.digits.cursor() + 1);
+        self.buffer.select_to(self.buffer.next());
         self.selection_changed(window, cx);
     }
 
     fn select_all(&mut self, _: &SelectAll, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits.select_all();
+        self.buffer.select_all();
         self.selection_changed(window, cx);
     }
 
     fn home(&mut self, _: &Home, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits.move_to(0);
+        self.buffer.move_to(0);
         self.selection_changed(window, cx);
     }
 
     fn end(&mut self, _: &End, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits.move_to(self.digits.text.len());
+        self.buffer.move_to(self.buffer.text.len());
         self.selection_changed(window, cx);
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.digits.selection.is_empty() {
+        if !self.buffer.selection.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
-                self.digits.selected_text().to_owned(),
+                self.buffer.selected_text().to_owned(),
             ));
         }
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.digits.selection.is_empty() {
+        if !self.buffer.selection.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
-                self.digits.selected_text().to_owned(),
+                self.buffer.selected_text().to_owned(),
             ));
-            self.digits.replace(None, "");
+            self.buffer.replace(None, "");
             self.text_changed(window, cx);
         }
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-            && self.digits.replace(None, &text)
-        {
-            self.text_changed(window, cx);
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
@@ -401,13 +452,13 @@ impl NumberInput {
         // Keep the window from taking focus, which would end the edit.
         cx.stop_propagation();
         if event.click_count > 1 {
-            self.digits.select_all();
+            self.buffer.select_all();
         } else {
             let offset = self.offset_at(event.position);
             if event.modifiers.shift {
-                self.digits.select_to(offset);
+                self.buffer.select_to(offset);
             } else {
-                self.digits.move_to(offset);
+                self.buffer.move_to(offset);
             }
             self.selecting = true;
         }
@@ -419,7 +470,7 @@ impl NumberInput {
         if event.pressed_button != Some(MouseButton::Left) {
             self.selecting = false;
         } else if self.selecting {
-            self.digits.select_to(self.offset_at(event.position));
+            self.buffer.select_to(self.offset_at(event.position));
             self.selection_changed(window, cx);
         }
     }
@@ -428,7 +479,7 @@ impl NumberInput {
     /// line, so presses above or below it count too.
     fn offset_at(&self, position: Point<Pixels>) -> usize {
         let (Some(bounds), Some(line)) = (self.last_bounds, self.last_layout.as_ref()) else {
-            return self.digits.text.len();
+            return self.buffer.text.len();
         };
         line.closest_index_for_x(position.x - bounds.left())
     }
@@ -436,7 +487,7 @@ impl NumberInput {
     /// The current text as last painted, if it has been painted since it changed.
     fn painted_line(&self) -> Option<(&ShapedLine, Bounds<Pixels>)> {
         let line = self.last_layout.as_ref()?;
-        (line.text.as_ref() == self.digits.text).then_some((line, self.last_bounds?))
+        (line.text.as_ref() == self.buffer.text).then_some((line, self.last_bounds?))
     }
 }
 
@@ -454,9 +505,9 @@ impl EntityInputHandler for NumberInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        let range = self.digits.clamp(&range);
-        let text = self.digits.text[range.clone()].to_owned();
-        *adjusted_range = Some(range);
+        let range = self.buffer.clamp(&range);
+        let text = self.buffer.text[range.clone()].to_owned();
+        *adjusted_range = Some(self.buffer.utf16_range(&range));
         Some(text)
     }
 
@@ -467,8 +518,8 @@ impl EntityInputHandler for NumberInput {
         _: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
         Some(UTF16Selection {
-            range: self.digits.selection.clone(),
-            reversed: self.digits.reversed,
+            range: self.buffer.utf16_range(&self.buffer.selection),
+            reversed: self.buffer.reversed,
         })
     }
 
@@ -478,21 +529,24 @@ impl EntityInputHandler for NumberInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.digits.selection = self.digits.clamp(&range);
-        self.digits.reversed = false;
+        self.buffer.selection = self.buffer.clamp(&range);
+        self.buffer.reversed = false;
         self.selection_changed(window, cx);
     }
 
     fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
-        Some(self.digits.text.len())
+        Some(self.buffer.text.encode_utf16().count())
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        self.digits.marked.clone()
+        self.buffer
+            .marked
+            .as_ref()
+            .map(|range| self.buffer.utf16_range(range))
     }
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.digits.marked = None;
+        self.buffer.marked = None;
         self.text_changed(window, cx);
     }
 
@@ -503,8 +557,10 @@ impl EntityInputHandler for NumberInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.digits.replace(range, text) {
+        if self.buffer.replace(range, text) {
             self.text_changed(window, cx);
+        } else if !self.buffer.numbers_only {
+            self.flag(cx);
         }
     }
 
@@ -516,8 +572,10 @@ impl EntityInputHandler for NumberInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.digits.replace_and_mark(range, text, selected) {
+        if self.buffer.replace_and_mark(range, text, selected) {
             self.text_changed(window, cx);
+        } else if !self.buffer.numbers_only {
+            self.flag(cx);
         }
     }
 
@@ -529,7 +587,7 @@ impl EntityInputHandler for NumberInput {
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let (line, _) = self.painted_line()?;
-        let range = self.digits.clamp(&range);
+        let range = self.buffer.clamp(&range);
         Some(Bounds::from_corners(
             point(
                 element_bounds.left() + line.x_for_index(range.start),
@@ -562,7 +620,7 @@ impl EntityInputHandler for NumberInput {
     ) -> Option<usize> {
         let (line, bounds) = self.painted_line()?;
         let local = bounds.localize(&point)?;
-        Some(line.closest_index_for_x(local.x))
+        Some(self.buffer.utf16_offset(line.closest_index_for_x(local.x)))
     }
 
     fn text_input_configuration(
@@ -596,6 +654,9 @@ impl RenderOnce for NumberField {
         let input = &self.input;
         div()
             .track_focus(&input.focus_handle(cx))
+            .when(!input.read(cx).buffer.numbers_only, |field| {
+                field.w_full().overflow_hidden()
+            })
             .key_context(KEY_CONTEXT)
             .cursor(CursorStyle::IBeam)
             .on_action(window.listener_for(input, NumberInput::backspace))
@@ -647,7 +708,7 @@ impl Element for NumberText {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let digits = &self.input.read(cx).digits;
+        let digits = &self.input.read(cx).buffer;
         let style = window.text_style();
         let base = TextRun {
             len: 0,
@@ -700,7 +761,11 @@ impl Element for NumberText {
                 .shape_line(digits.text.clone().into(), font_size, &runs, None);
 
         let mut layout = Style::default();
-        layout.size.width = (line.width + px(CARET_WIDTH)).into();
+        layout.size.width = if digits.numbers_only {
+            (line.width + px(CARET_WIDTH)).into()
+        } else {
+            gpui::relative(1.0).into()
+        };
         layout.size.height = window.line_height().into();
         (window.request_layout(layout, [], cx), Some(line))
     }
@@ -731,8 +796,16 @@ impl Element for NumberText {
         };
         let input = self.input.read(cx);
         let focus_handle = input.focus_handle.clone();
-        let selection = input.digits.selection.clone();
-        let cursor = input.digits.cursor();
+        let selection = input.buffer.selection.clone();
+        let cursor = input.buffer.cursor();
+        // Scroll a long name just far enough to keep the caret in view.
+        let mut bounds = bounds;
+        if !input.buffer.numbers_only {
+            let hidden =
+                (line.x_for_index(cursor) + px(CARET_WIDTH) - bounds.size.width).max(px(0.0));
+            bounds.origin.x -= hidden;
+            bounds.size.width += hidden;
+        }
         window.handle_input(
             &focus_handle,
             ElementInputHandler::new(bounds, self.input.clone()),
@@ -758,7 +831,7 @@ impl Element for NumberText {
             window,
             cx,
         ) {
-            log::warn!("could not paint a number field: {error}");
+            log::warn!("could not paint an input field: {error}");
         }
         if selection.is_empty() && focus_handle.is_focused(window) {
             window.paint_quad(fill(
@@ -794,8 +867,8 @@ impl Element for NumberText {
 mod tests {
     use super::*;
 
-    fn digits(text: &str) -> Digits {
-        let mut digits = Digits::new(20);
+    fn digits(text: &str) -> TextBuffer {
+        let mut digits = TextBuffer::new(20);
         digits.set(text);
         digits
     }
@@ -885,6 +958,40 @@ mod tests {
             (field.marked.clone(), field.selection.clone()),
             (None, 2..2)
         );
+    }
+
+    #[test]
+    fn names_edit_whole_characters_and_translate_composition_ranges() {
+        let mut field = TextBuffer {
+            numbers_only: false,
+            ..TextBuffer::new(8)
+        };
+        field.set("aé𝄞b");
+        field.right();
+        field.left();
+        assert_eq!(field.utf16_offset(field.cursor()), 4);
+        assert!(field.delete_backward());
+        assert_eq!(field.text, "aéb");
+        assert!(field.replace_and_mark(Some(1..2), "𝄞é", Some(2..3)));
+        assert_eq!(field.selected_text(), "é");
+        assert_eq!(field.utf16_range(field.marked.as_ref().unwrap()), 1..4);
+        assert!(field.replace(None, "森"));
+        assert!(field.delete_forward());
+        assert_eq!(field.text, "a森");
+    }
+
+    #[test]
+    fn rejected_name_pastes_preserve_the_selection() {
+        let mut field = TextBuffer {
+            numbers_only: false,
+            ..TextBuffer::new(4)
+        };
+        field.set("old");
+        assert!(!field.replace(None, "abcde"));
+        assert!(!field.replace(None, "a\nb"));
+        assert_eq!(field.selected_text(), "old");
+        assert!(field.replace(None, "été!"));
+        assert_eq!(field.text, "été!");
     }
 
     #[test]

@@ -41,9 +41,9 @@ pub(super) enum Dropdown {
 }
 
 impl Dropdown {
-    const fn len(self) -> usize {
+    const fn len(self, app: &NQueensApp) -> usize {
         match self {
-            Self::Presets => Preset::ALL.len(),
+            Self::Presets => Preset::ALL.len() + app.custom_presets.len(),
             Self::Solver => Solver::ALL.len(),
             Self::Strategy => SelectionStrategy::ALL.len(),
             Self::Speed => Speed::ALL.len(),
@@ -56,8 +56,7 @@ impl Dropdown {
     /// The row of the choice in effect, if one is.
     fn current(self, app: &NQueensApp) -> Option<usize> {
         match self {
-            Self::Presets => Preset::matching(&app.config)
-                .and_then(|matching| Preset::ALL.iter().position(|preset| *preset == matching)),
+            Self::Presets => app.matching_preset_row(),
             Self::Solver => Solver::ALL
                 .iter()
                 .position(|solver| *solver == app.config.solver),
@@ -129,8 +128,11 @@ impl NQueensApp {
         }
         let highlight = which
             .current(self)
-            .or_else(|| (0..which.len()).find(|row| which.row_enabled(self, *row)))
+            .or_else(|| (0..which.len(self)).find(|row| which.row_enabled(self, *row)))
             .unwrap_or(0);
+        if which == Dropdown::Presets {
+            self.custom_presets.scroll.scroll_to_item(highlight);
+        }
         self.dropdown = Some(OpenDropdown { which, highlight });
         self.dropdown_focus.focus(window, cx);
         cx.notify();
@@ -159,10 +161,13 @@ impl NQueensApp {
         let mut row = open.highlight;
         while let Some(next) = row
             .checked_add_signed(step)
-            .filter(|next| *next < open.which.len())
+            .filter(|next| *next < open.which.len(self))
         {
             row = next;
             if open.which.row_enabled(self, row) {
+                if open.which == Dropdown::Presets {
+                    self.custom_presets.scroll.scroll_to_item(row);
+                }
                 self.dropdown = Some(OpenDropdown {
                     highlight: row,
                     ..open
@@ -179,7 +184,7 @@ impl NQueensApp {
         }
         self.close_dropdown(window, cx);
         match which {
-            Dropdown::Presets => self.apply_preset(Preset::ALL[row], cx),
+            Dropdown::Presets => self.choose_preset_row(row, cx),
             Dropdown::Speed => self.select_speed(Speed::ALL[row], cx),
             Dropdown::Theme => self.select_theme(ThemeChoice::ALL[row], cx),
             Dropdown::BoardTheme => self.select_board_theme(BoardTheme::ALL[row], cx),
@@ -262,6 +267,7 @@ impl NQueensApp {
             let row_div = div()
                 .id(("dropdown-row", index))
                 .flex()
+                .flex_shrink_0()
                 .items_center()
                 .gap_4()
                 .px_2()
@@ -287,7 +293,19 @@ impl NQueensApp {
                                 .items_center()
                                 .child(super::toolbar::board_swatch(BoardTheme::ALL[index]).mr_2())
                         })
-                        .child(row.label),
+                        .map(|label| {
+                            if which == Dropdown::Presets && !self.custom_presets.is_empty() {
+                                label
+                                    .min_w(px(0.0))
+                                    .child(div().truncate().child(row.label))
+                            } else {
+                                label.child(row.label)
+                            }
+                        }),
+                )
+                .when(
+                    which == Dropdown::Presets && index >= Preset::ALL.len(),
+                    |row| row.child(Self::preset_actions(index - Preset::ALL.len(), theme, cx)),
                 )
                 .children(row.shortcut.map(|key| {
                     div()
@@ -314,8 +332,26 @@ impl NQueensApp {
                 )
         });
 
+        self.dropdown_surface(which, theme, cx).children(rows)
+    }
+
+    fn dropdown_surface(
+        &self,
+        which: Dropdown,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         div()
             .id("dropdown-list")
+            .when(
+                which == Dropdown::Presets && !self.custom_presets.is_empty(),
+                |list| {
+                    list.w(px(620.0))
+                        .max_h(px(420.0))
+                        .track_scroll(&self.custom_presets.scroll)
+                        .overflow_y_scroll()
+                },
+            )
             .track_focus(&self.dropdown_focus)
             .key_context(DROPDOWN_CONTEXT)
             .on_action(cx.listener(|this, _: &HighlightPrevious, _, cx| {
@@ -344,6 +380,5 @@ impl NQueensApp {
             .shadow_lg()
             .text_sm()
             .text_color(rgb(theme.text))
-            .children(rows)
     }
 }

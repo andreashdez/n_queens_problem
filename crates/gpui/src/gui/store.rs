@@ -41,6 +41,14 @@ pub struct Saved {
     pub window_width: Option<f32>,
     pub window_height: Option<f32>,
     pub panels: PanelSizes,
+    pub custom_presets: Vec<SavedPreset>,
+}
+
+/// A named snapshot of the solver settings. Applying it keeps the live seed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedPreset {
+    pub name: String,
+    pub config: SavedConfig,
 }
 
 /// Preferred sizes in logical pixels, before fitting the current window.
@@ -62,6 +70,7 @@ impl Default for Saved {
             window_width: None,
             window_height: None,
             panels: PanelSizes::default(),
+            custom_presets: Vec::new(),
         }
     }
 }
@@ -300,6 +309,10 @@ mod tests {
         saved.window_height = Some(900.0);
         saved.panels.sidebar_width = Some(480.0);
         saved.panels.settings_height = Some(320.0);
+        saved.custom_presets.push(SavedPreset {
+            name: "Fast search".to_owned(),
+            config: SavedConfig::from(&Preset::Demo.config(77)),
+        });
         temp.store.save(&saved).unwrap();
 
         let loaded = temp.store.load();

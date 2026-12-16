@@ -10,7 +10,6 @@ use super::{
 };
 use crate::gui::{
     history::{self, Entry, Slot},
-    presets::Preset,
     settings::{Direction, Section, Setting},
     theme::Theme,
     widgets::{
@@ -153,7 +152,7 @@ impl NQueensApp {
             }
             if section == Section::General {
                 panel = panel
-                    .child(self.render_preset_picker(Preset::matching(config), theme, cx))
+                    .child(self.render_preset_picker(theme, cx))
                     .children(self.render_run_settings(theme, cx));
                 continue;
             }
@@ -284,46 +283,6 @@ impl NQueensApp {
             cx,
         );
         setting_row(theme, "Selection").child(picker)
-    }
-
-    /// The preset the settings match, or Custom, on a button that drops down every
-    /// preset; picking one fills in its settings, keeping the seed.
-    fn render_preset_picker(
-        &self,
-        matching: Option<Preset>,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> Div {
-        let idle = self.is_idle();
-        // The name alone, so it fits the button; the size shows in its own row below.
-        let current = matching.map_or("Custom", Preset::name);
-        let arrow = if self.is_open(Dropdown::Presets) {
-            "▴"
-        } else {
-            "▾"
-        };
-        let toggle = self.span_steppers(
-            compact_button(theme, "preset-picker", format!("{current} {arrow}"), idle)
-                .flex()
-                .justify_center(),
-        );
-        let rows = Preset::ALL.iter().map(|preset| Row {
-            label: format!("{} · {}", preset.label(), preset.description()).into(),
-            shortcut: None,
-        });
-        let picker = self.dropdown(
-            Dropdown::Presets,
-            toggle,
-            if idle {
-                "Pick a preset: it sets the solver, size, and every setting, and keeps the seed"
-            } else {
-                LOCKED_TIP
-            },
-            rows,
-            theme,
-            cx,
-        );
-        setting_row(theme, "Preset").child(picker)
     }
 
     /// The solver, the board size, and the seed.
