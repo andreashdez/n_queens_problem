@@ -25,6 +25,6 @@ gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
 criterion = "0.8"
 proptest = "1.11"
-# The View menu's checkmark beside the theme in use; gpui's menus have no checked state.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSMenu", "NSMenuItem", "NSResponder"] }
+# Native View menu checkmarks and the system Reduce Motion preference.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSCell", "NSMenu", "NSMenuItem", "NSResponder", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }

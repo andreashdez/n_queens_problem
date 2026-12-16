@@ -26,6 +26,38 @@ pub enum Direction {
     Up,
 }
 
+/// Groups in the Settings tab, in display order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Section {
+    General,
+    Algorithm,
+    Advanced,
+    LocalSearch,
+}
+
+impl Section {
+    pub const fn for_solver(solver: Solver) -> &'static [Self] {
+        match solver {
+            Solver::Ga => &[
+                Self::General,
+                Self::Algorithm,
+                Self::Advanced,
+                Self::LocalSearch,
+            ],
+            Solver::MinConflicts => &[Self::General, Self::Algorithm],
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Algorithm => "Algorithm",
+            Self::Advanced => "Advanced",
+            Self::LocalSearch => "Local search",
+        }
+    }
+}
+
 /// A numeric setting with `−` and `+` buttons. The GA's selection strategy is a
 /// two-way choice instead, so the panel shows it separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +98,19 @@ impl Setting {
         all.iter()
             .copied()
             .filter(move |setting| *setting != Self::TournamentSize || tournament)
+    }
+
+    pub const fn section(self) -> Section {
+        match self {
+            Self::Population | Self::MaxEpochs | Self::TournamentSize | Self::MaxPasses => {
+                Section::Algorithm
+            }
+            Self::MutationRate
+            | Self::EliteRatio
+            | Self::OffspringRatio
+            | Self::MinDiversityRatio => Section::Advanced,
+            Self::LocalSearchRate | Self::LocalSearchAttempts => Section::LocalSearch,
+        }
     }
 
     pub const fn label(self) -> &'static str {

@@ -49,6 +49,7 @@ impl NQueensApp {
 
     pub(super) fn show_chart_tab(&mut self, tab: ChartTab, cx: &mut Context<Self>) {
         if self.chart_tab != tab {
+            self.return_to_latest();
             self.chart_tab = tab;
             self.chart_span = None;
             cx.notify();

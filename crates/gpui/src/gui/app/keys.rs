@@ -8,7 +8,10 @@ use n_queens_problem::Solver;
 
 use super::{NQueensApp, driver::Speed};
 use crate::gui::{
-    number_input, presets::Preset, settings::Direction, theme::ThemeChoice,
+    number_input,
+    presets::Preset,
+    settings::Direction,
+    theme::{BoardTheme, ThemeChoice},
     widgets::SEGMENTED_CONTEXT,
 };
 
@@ -29,6 +32,7 @@ pub(super) mod actions {
             /// Stop a run, or else clear the board's selection.
             StopRun,
             ResetBoard,
+            ReplayRun,
             SmallerBoard,
             LargerBoard,
             NewSeed,
@@ -40,12 +44,17 @@ pub(super) mod actions {
             SpeedMax,
             NextAttackedQueen,
             PreviousAttackedQueen,
+            ZoomIn,
+            ZoomOut,
             ShowWholeBoard,
             ExportCsv,
             CopyCliCommand,
             ThemeSystem,
             ThemeDark,
             ThemeLight,
+            BoardWalnut,
+            BoardSage,
+            BoardSlate,
             RunBatch,
             CancelBatch,
             PresetDemo,
@@ -72,12 +81,13 @@ pub(super) mod actions {
 
 pub use actions::Quit;
 use actions::{
-    CancelBatch, CloseDropdown, CopyCliCommand, ExportCsv, HighlightNext, HighlightPrevious,
-    LargerBoard, NewSeed, NextAttackedQueen, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard,
-    PresetHybrid, PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen,
-    PreviousTab, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard,
-    SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight,
-    ThemeSystem, ToggleRun,
+    BoardSage, BoardSlate, BoardWalnut, CancelBatch, CloseDropdown, CopyCliCommand, ExportCsv,
+    HighlightNext, HighlightPrevious, LargerBoard, NewSeed, NextAttackedQueen, NextTab,
+    PickHighlighted, PresetDemo, PresetHugeBoard, PresetHybrid, PresetLargeBoard,
+    PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousTab, ReplayRun,
+    ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast,
+    SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem,
+    ToggleRun, ZoomIn, ZoomOut,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
@@ -103,6 +113,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         ),
         KeyBinding::new("escape", StopRun, context),
         KeyBinding::new("r", ResetBoard, context),
+        KeyBinding::new("shift-r", ReplayRun, context),
         KeyBinding::new("down", SmallerBoard, context),
         KeyBinding::new("-", SmallerBoard, context),
         KeyBinding::new("up", LargerBoard, context),
@@ -114,6 +125,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("2", SpeedMedium, context),
         KeyBinding::new("3", SpeedFast, context),
         KeyBinding::new("4", SpeedMax, context),
+        KeyBinding::new("cmd-=", ZoomIn, context),
+        KeyBinding::new("cmd--", ZoomOut, context),
+        KeyBinding::new("cmd-0", ShowWholeBoard, context),
         KeyBinding::new("tab", NextAttackedQueen, context),
         KeyBinding::new("shift-tab", PreviousAttackedQueen, context),
         KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
@@ -141,6 +155,7 @@ pub fn menus() -> Vec<Menu> {
         Menu::new("Run").items([
             MenuItem::action("Run, Pause, or Resume", ToggleRun),
             MenuItem::action("Step", StepOnce),
+            MenuItem::action("Replay", ReplayRun),
             MenuItem::action("Stop", StopRun),
             MenuItem::action("Reset Board", ResetBoard),
             MenuItem::separator(),
@@ -169,11 +184,17 @@ pub fn menus() -> Vec<Menu> {
         Menu::new(VIEW_MENU).items([
             MenuItem::action("Next Attacked Queen", NextAttackedQueen),
             MenuItem::action("Previous Attacked Queen", PreviousAttackedQueen),
+            MenuItem::action("Zoom In", ZoomIn),
+            MenuItem::action("Zoom Out", ZoomOut),
             MenuItem::action("Show Whole Board", ShowWholeBoard),
             MenuItem::separator(),
             MenuItem::action(theme_item(ThemeChoice::System), ThemeSystem),
             MenuItem::action(theme_item(ThemeChoice::Dark), ThemeDark),
             MenuItem::action(theme_item(ThemeChoice::Light), ThemeLight),
+            MenuItem::separator(),
+            MenuItem::action(board_item(BoardTheme::Walnut), BoardWalnut),
+            MenuItem::action(board_item(BoardTheme::Sage), BoardSage),
+            MenuItem::action(board_item(BoardTheme::Slate), BoardSlate),
         ]),
     ]
 }
@@ -189,12 +210,20 @@ const fn theme_item(choice: ThemeChoice) -> &'static str {
     }
 }
 
-/// Puts a checkmark beside `choice` in the View menu and clears the other themes'.
+const fn board_item(choice: BoardTheme) -> &'static str {
+    match choice {
+        BoardTheme::Walnut => "Walnut Board",
+        BoardTheme::Sage => "Sage Board",
+        BoardTheme::Slate => "Slate Board",
+    }
+}
+
+/// Checks the active window and board themes in the View menu.
 /// gpui's menus have no checked state, so this sets it on the native menu items,
 /// which gpui builds once and leaves alone. Off the main thread, as in tests, there
 /// is no menu to mark.
 #[cfg(target_os = "macos")]
-pub(super) fn check_theme(choice: ThemeChoice) {
+pub(super) fn check_appearance(choice: ThemeChoice, board: BoardTheme) {
     use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn};
     use objc2_foundation::{MainThreadMarker, NSString};
 
@@ -208,9 +237,11 @@ pub(super) fn check_theme(choice: ThemeChoice) {
     else {
         return;
     };
-    for theme in ThemeChoice::ALL {
-        if let Some(item) = view.itemWithTitle(&NSString::from_str(theme_item(theme))) {
-            item.setState(if theme == choice {
+    let themes = ThemeChoice::ALL.map(|theme| (theme_item(theme), theme == choice));
+    let boards = BoardTheme::ALL.map(|theme| (board_item(theme), theme == board));
+    for (name, checked) in themes.into_iter().chain(boards) {
+        if let Some(item) = view.itemWithTitle(&NSString::from_str(name)) {
+            item.setState(if checked {
                 NSControlStateValueOn
             } else {
                 NSControlStateValueOff
@@ -221,20 +252,19 @@ pub(super) fn check_theme(choice: ThemeChoice) {
 
 /// Other platforms show no menu bar.
 #[cfg(not(target_os = "macos"))]
-pub(super) const fn check_theme(_: ThemeChoice) {}
+pub(super) const fn check_appearance(_: ThemeChoice, _: BoardTheme) {}
 
 impl NQueensApp {
     /// Handles the actions that apply now.
     pub(super) fn bind_actions(&self, root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
         let idle = self.is_idle();
-        let has_conflicts = self
-            .progress
-            .as_ref()
-            .is_some_and(|progress| progress.board.get_conflicts_sum() > 0);
         root.on_action(cx.listener(|this, _: &ToggleRun, _, cx| this.toggle_run(cx)))
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.escape(cx)))
             .when(self.can_step(), |root| {
                 root.on_action(cx.listener(|this, _: &StepOnce, _, cx| this.step(cx)))
+            })
+            .when(self.can_replay(), |root| {
+                root.on_action(cx.listener(|this, _: &ReplayRun, _, cx| this.replay(cx)))
             })
             .when(self.can_reset(), |root| {
                 root.on_action(cx.listener(|this, _: &ResetBoard, _, cx| this.reset(cx)))
@@ -266,7 +296,7 @@ impl NQueensApp {
             }))
             .on_action(cx.listener(|this, _: &SpeedFast, _, cx| this.select_speed(Speed::Fast, cx)))
             .on_action(cx.listener(|this, _: &SpeedMax, _, cx| this.select_speed(Speed::Max, cx)))
-            .when(has_conflicts, |root| {
+            .when(self.has_conflicts(), |root| {
                 root.on_action(cx.listener(|this, _: &NextAttackedQueen, _, cx| {
                     this.select_attacked_queen(true, cx);
                 }))
@@ -276,10 +306,14 @@ impl NQueensApp {
                     },
                 ))
             })
+            .when(self.can_zoom_in(), |root| {
+                root.on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_board(true, cx)))
+            })
             .when(!self.viewport().is_full(), |root| {
-                root.on_action(cx.listener(|this, _: &ShowWholeBoard, _, cx| {
-                    this.show_whole_board(cx);
-                }))
+                root.on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_board(false, cx)))
+                    .on_action(cx.listener(|this, _: &ShowWholeBoard, _, cx| {
+                        this.show_whole_board(cx);
+                    }))
             })
             .when(self.can_export(), |root| {
                 root.on_action(cx.listener(|this, _: &ExportCsv, window, cx| {
@@ -301,6 +335,15 @@ impl NQueensApp {
             }))
             .on_action(cx.listener(|this, _: &ThemeLight, _, cx| {
                 this.select_theme(ThemeChoice::Light, cx);
+            }))
+            .on_action(cx.listener(|this, _: &BoardWalnut, _, cx| {
+                this.select_board_theme(BoardTheme::Walnut, cx);
+            }))
+            .on_action(cx.listener(|this, _: &BoardSage, _, cx| {
+                this.select_board_theme(BoardTheme::Sage, cx);
+            }))
+            .on_action(cx.listener(|this, _: &BoardSlate, _, cx| {
+                this.select_board_theme(BoardTheme::Slate, cx);
             }))
     }
 }

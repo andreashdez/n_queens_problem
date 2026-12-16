@@ -5,12 +5,13 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    Bounds, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollEvent, Size, canvas, div, point, prelude::*, px, rgb, rgba, size,
+    Bounds, BoxShadow, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, ScrollEvent, Size, Window, canvas, div, fill, point, prelude::*, px, rgb, rgba,
+    size,
 };
-use n_queens_problem::ga::StopReason;
+use n_queens_problem::{ga::StopReason, run::Progress};
 
-use super::{NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL};
+use super::{NQueensApp, SCROLL_LINE, Speed, ZOOM_PER_PIXEL, inspector::INSPECTOR_HEIGHT};
 use crate::gui::{
     board::{self, BoardView, Viewport},
     theme::Theme,
@@ -21,6 +22,7 @@ use crate::gui::{
 const MIN_BOARD_PIXELS: f32 = 360.0;
 /// The frame drawn around the board, wide enough to read as solved in its color.
 const BORDER: f32 = 3.0;
+const FRAME_RADIUS: f32 = 8.0;
 const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
 /// The gap between the stats stack and the board beside it.
 const STACK_GAP: f32 = 16.0;
@@ -45,8 +47,7 @@ pub(super) struct BoardDrag {
 impl NQueensApp {
     /// The queen rows shown on the board, by column.
     pub(super) fn positions(&self) -> &[u16] {
-        self.progress
-            .as_ref()
+        self.displayed()
             .map_or(&[], |progress| progress.board.get_positions())
     }
 
@@ -58,8 +59,9 @@ impl NQueensApp {
             .unwrap_or_else(|| Viewport::full(self.config.size))
     }
 
-    fn set_viewport(&mut self, viewport: Viewport) {
+    pub(super) fn set_viewport(&mut self, viewport: Viewport) {
         self.board_zoom = (!viewport.is_full()).then_some(viewport);
+        self.hovered_square = None;
     }
 
     fn square_at(&self, position: Point<Pixels>) -> Option<(usize, usize)> {
@@ -119,7 +121,7 @@ impl NQueensApp {
     }
 
     pub(super) fn show_whole_board(&mut self, cx: &mut Context<Self>) {
-        self.board_zoom = None;
+        self.set_viewport(Viewport::full(self.config.size));
         cx.notify();
     }
 
@@ -170,7 +172,7 @@ impl NQueensApp {
     /// Inspects the next attacked queen to the right of the selection, or to the left
     /// unless `forward`, wrapping around. A zoomed-in view moves to show it.
     pub(super) fn select_attacked_queen(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some(progress) = &self.progress else {
+        let Some(progress) = self.displayed() else {
             return;
         };
         let conflicts = progress.board.get_conflicts();
@@ -205,61 +207,71 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// The board under `bar`, the controls, as wide as the board, with `stats` beside
-    /// or under it. The board is the largest square the area leaves; all stand at the
-    /// area's top, centered across it.
-    pub(super) fn render_board(
-        &self,
-        bar: Div,
-        stats: Stats,
+    /// Single steps and slow playback leave time for a slide. Dense boards
+    /// and fast playback only animate the frame on a successful solve.
+    pub(super) fn animate_report(&mut self, progress: &Progress, cx: &Context<Self>) {
+        if !cx.reduce_motion() {
+            let animate_pieces = (!self.is_playing() || self.playback_speed() == Speed::Slow)
+                && self
+                    .square_side()
+                    .is_some_and(|side| side >= board::MIN_QUEEN_SQUARE);
+            self.board_motion.advance(
+                self.progress.as_ref(),
+                progress,
+                animate_pieces,
+                cx.background_executor().now(),
+            );
+        }
+    }
+
+    fn board_canvas(
+        &mut self,
+        hovered: Option<(usize, usize)>,
         theme: &'static Theme,
         cx: &Context<Self>,
-    ) -> impl IntoElement {
-        // A square hovered before a size change may lie off the board until the pointer moves.
-        let size = usize::from(self.config.size);
-        let hovered = self
-            .hovered_square
-            .filter(|(column, row)| *column < size && *row < size);
-        let placeholder =
-            (self.progress.is_none() && self.is_idle() && self.error.is_none()).then(|| {
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_md()
-                            .bg(rgba((theme.panel << 8) | PLACEHOLDER_ALPHA))
-                            .text_color(rgb(theme.text))
-                            .child("Press Space or ▶ Run to place the queens"),
-                    )
-            });
+    ) -> gpui::Stateful<Div> {
+        let message = if self.timeline.unavailable {
+            Some("This board could not be reconstructed · Esc to return")
+        } else if self.timeline.loading() {
+            Some("Reconstructing board…")
+        } else if self.progress.is_none() && self.is_idle() && self.error.is_none() {
+            Some("Press Space or ▶ Run to place the queens")
+        } else {
+            None
+        };
+        let placeholder = message.map(|message| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgba((theme.panel << 8) | PLACEHOLDER_ALPHA))
+                        .text_color(rgb(theme.text))
+                        .child(message),
+                )
+        });
+        if cx.reduce_motion() {
+            self.board_motion = board::BoardMotion::default();
+        }
         let board = BoardView {
+            animation: self.board_motion.frame(cx.background_executor().now()),
             viewport: self.viewport(),
-            progress: self.progress.clone(),
+            progress: self.displayed().cloned(),
             selected: self.selected_queen,
             hovered,
             theme,
+            colors: self.board_theme.colors(),
         };
         let board_bounds = Rc::clone(&self.board_bounds);
-        // A solved board's frame turns the solved color, so the outcome shows on the board.
-        let solved = self
-            .progress
-            .as_deref()
-            .is_some_and(|progress| progress.stop_reason == Some(StopReason::Solved));
-        let frame_color = if solved {
-            theme.solved
-        } else {
-            theme.board_border
-        };
-
-        let area = div()
+        div()
             .id("board")
             .relative()
             .min_h(px(MIN_FRAMED_PIXELS))
@@ -299,13 +311,30 @@ impl NQueensApp {
                         (frame, squares)
                     },
                     move |_, (frame, squares), window, cx| {
-                        window.paint_quad(board::ring(frame, px(BORDER), frame_color));
-                        board.paint(squares, window, cx);
+                        paint_board(&board, frame, squares, window, cx);
                     },
                 )
                 .size_full(),
             )
-            .children(placeholder);
+            .children(placeholder)
+    }
+
+    /// The board under `bar`, the controls, as wide as the board, with `stats` beside
+    /// or under it. The board is the largest square the area leaves; all stand at the
+    /// area's top, centered across it.
+    pub(super) fn render_board(
+        &mut self,
+        bar: Div,
+        stats: Stats,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        // A square hovered before a size change may lie off the board until the pointer moves.
+        let squares = usize::from(self.config.size);
+        let hovered = self
+            .hovered_square
+            .filter(|(column, row)| *column < squares && *row < squares);
+        let area = self.board_canvas(hovered, theme, cx);
         // Until the area, bar, and stats are measured, as in the first frame, the bar
         // and board fill the area and the board narrows to a square in it.
         let layout = self.board_layout.get();
@@ -322,20 +351,27 @@ impl NQueensApp {
             .child(measure(&self.board_layout, |layout, bounds| {
                 layout.stats = Some(bounds.size);
             }));
+        let inspector = self.render_inspector(hovered, theme, cx);
+        let board_column = div().flex().flex_col();
         let column = div()
             .flex()
             .flex_col()
             .items_center()
             .gap(px(GAP))
             .map(|column| match side {
-                Some(side) => column
-                    .child(bar.w(side))
-                    .child(area.size(side).flex_shrink_0()),
-                None => column
-                    .flex_1()
-                    .h_full()
-                    .child(bar.w_full())
-                    .child(area.flex_1().w_full()),
+                Some(side) => column.child(bar.w(side)).child(
+                    board_column
+                        .w(side)
+                        .child(area.size(side).flex_shrink_0())
+                        .child(inspector),
+                ),
+                None => column.flex_1().h_full().child(bar.w_full()).child(
+                    board_column
+                        .flex_1()
+                        .w_full()
+                        .child(area.flex_1().w_full())
+                        .child(inspector),
+                ),
             });
         // Everything stands at the top of the area; a stack beside the board starts
         // level with the board, under the bar, and is as tall as the board.
@@ -363,6 +399,64 @@ impl NQueensApp {
             .children(stack)
             .child(column)
     }
+}
+
+fn paint_board(
+    board: &BoardView,
+    frame: Bounds<Pixels>,
+    squares: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let solved = board
+        .progress
+        .as_deref()
+        .is_some_and(|p| p.stop_reason == Some(StopReason::Solved));
+    let frame_color = if solved {
+        board.theme.solved
+    } else {
+        board.colors.frame
+    };
+    if board.animation.active() {
+        window.request_animation_frame();
+    }
+    paint_frame(
+        frame,
+        frame_color,
+        solved,
+        board.animation.pulse.unwrap_or_default(),
+        window,
+    );
+    board.paint(squares, window, cx);
+    // Draw over the clipped board so the inner corners stay round
+    // even when a zoomed square or selection reaches an edge.
+    window.paint_quad(board::ring(frame, px(BORDER), frame_color).corner_radii(px(FRAME_RADIUS)));
+    window.paint_inset_shadows(
+        squares,
+        px(FRAME_RADIUS - BORDER).into(),
+        &[BoxShadow::new(px(0.0), px(1.0), rgba(0x0000_0033).into())
+            .blur_radius(px(3.0))
+            .inset()],
+    );
+}
+
+/// Keep the same frame and hit area in all states. A solved board gains a
+/// soft green glow in addition to the colored rim.
+fn paint_frame(frame: Bounds<Pixels>, color: u32, solved: bool, pulse: f32, window: &mut Window) {
+    let radius = px(FRAME_RADIUS);
+    let shadow = BoxShadow::new(px(0.0), px(3.0), rgba(0x0000_0040).into()).blur_radius(px(7.0));
+    window.paint_drop_shadows(frame, radius.into(), &[shadow]);
+    if solved {
+        let glow = BoxShadow::new(
+            px(0.0),
+            px(0.0),
+            rgb(color).alpha(pulse.mul_add(0.34, 0.4)).into(),
+        )
+        .blur_radius(px(pulse.mul_add(5.0, 9.0)))
+        .spread_radius(px(pulse.mul_add(2.0, 1.0)));
+        window.paint_drop_shadows(frame, radius.into(), &[glow]);
+    }
+    window.paint_quad(fill(frame, rgb(color)).corner_radii(radius));
 }
 
 /// Where the stats go: in a stack beside the board, or in a row under it.
@@ -415,7 +509,12 @@ impl BoardLayout {
         } else {
             (area.width, area.height - bar - stats.height - px(2.0 * GAP))
         };
-        Some(height.min(width).max(px(MIN_FRAMED_PIXELS)).floor())
+        Some(
+            (height - px(INSPECTOR_HEIGHT))
+                .min(width)
+                .max(px(MIN_FRAMED_PIXELS))
+                .floor(),
+        )
     }
 }
 

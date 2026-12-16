@@ -16,7 +16,7 @@ use n_queens_problem::{
     run::{Progress, Run, RunConfig, Sample},
 };
 
-use super::{ChartTab, NQueensApp};
+use super::{BoardMotion, ChartTab, NQueensApp, Samples, Timeline};
 
 /// Solver time per slice; about one frame, so progress redraws at roughly display rate.
 const SLICE_BUDGET: Duration = Duration::from_millis(16);
@@ -36,9 +36,9 @@ impl Speed {
 
     pub(super) const fn label(self) -> &'static str {
         match self {
-            Self::Slow => "10",
-            Self::Medium => "100",
-            Self::Fast => "1k",
+            Self::Slow => "10/s",
+            Self::Medium => "100/s",
+            Self::Fast => "1k/s",
             Self::Max => "Max",
         }
     }
@@ -92,6 +92,15 @@ pub(super) enum Request {
     Stop,
 }
 
+/// Keep the original result intact while a seeded search reconstructs its boards.
+/// A reopened history entry may only have a downsampled chart.
+pub(super) struct Replay {
+    original: Rc<Progress>,
+    samples: Samples,
+    entry: Option<u32>,
+    pub(super) speed: Speed,
+}
+
 enum Source {
     New(RunConfig),
     Resume(Box<Run>),
@@ -134,6 +143,50 @@ impl NQueensApp {
         !matches!(self.phase, Phase::Driving { .. })
     }
 
+    pub(super) fn can_replay(&self) -> bool {
+        self.is_idle() && self.progress.as_deref().is_some_and(Progress::is_finished)
+    }
+
+    pub(super) fn playback_speed(&self) -> Speed {
+        self.replay
+            .as_ref()
+            .map_or(self.speed, |replay| replay.speed)
+    }
+
+    pub(super) fn replay(&mut self, cx: &mut Context<Self>) {
+        if !self.can_replay() {
+            return;
+        }
+        let Some(original) = self.progress.take() else {
+            return;
+        };
+        self.replay = Some(Replay {
+            original,
+            samples: std::mem::take(&mut self.history),
+            entry: self.shown_entry,
+            // A full-speed run can finish before the next frame.
+            speed: if self.speed == Speed::Max {
+                Speed::Slow
+            } else {
+                self.speed
+            },
+        });
+        self.run(cx);
+    }
+
+    fn end_replay(&mut self) {
+        if let Some(replay) = self.replay.take() {
+            self.phase = Phase::Idle;
+            self.request = None;
+            self.return_to_latest();
+            self.timeline.remember(Rc::clone(&replay.original));
+            self.update_board(replay.original);
+            self.history = replay.samples;
+            self.shown_entry = replay.entry.filter(|id| self.runs.get(*id).is_some());
+            self.chart_span = None;
+        }
+    }
+
     /// Starts a new run, or resumes a paused one.
     pub(super) fn run(&mut self, cx: &mut Context<Self>) {
         if let Some(source) = self.take_source() {
@@ -169,6 +222,13 @@ impl NQueensApp {
 
     /// Cancels the run but keeps its board.
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
+        self.return_to_latest();
+        if self.replay.is_some() {
+            self.board_motion = BoardMotion::default();
+            self.end_replay();
+            cx.notify();
+            return;
+        }
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Idle => {}
             Phase::Paused(mut run) => self.cancel_paused(&mut run),
@@ -186,9 +246,12 @@ impl NQueensApp {
         self.record_run();
     }
 
-    /// Escape: stops a run, or else clears the board's selection.
+    /// Escape leaves timeline inspection before stopping a run or clearing selection.
     pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.is_idle() {
+        if self.timeline.inspecting() {
+            self.return_to_latest();
+            cx.notify();
+        } else if self.is_idle() {
             if self.selected_queen.take().is_some() {
                 cx.notify();
             }
@@ -199,6 +262,7 @@ impl NQueensApp {
 
     /// Ends any run at once, recording it in the history as stopped, and clears the board.
     pub(super) fn reset(&mut self, cx: &mut Context<Self>) {
+        self.end_replay();
         match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Idle => {}
             Phase::Paused(mut run) => self.cancel_paused(&mut run),
@@ -221,6 +285,9 @@ impl NQueensApp {
 
     /// Forgets what the board and charts show about the last run.
     fn clear_shown_run(&mut self) {
+        self.board_motion = BoardMotion::default();
+        self.timeline = Timeline::default();
+        self.chart_hover = None;
         self.history.clear();
         self.selected_queen = None;
         self.shown_entry = None;
@@ -230,13 +297,16 @@ impl NQueensApp {
     }
 
     fn drive(&mut self, source: Source, mode: Drive, cx: &mut Context<Self>) {
+        self.return_to_latest();
         if matches!(source, Source::New(_)) {
             self.progress = None;
             self.error = None;
             self.clear_shown_run();
         }
         self.request = None;
-        let task = cx.spawn(async move |this, cx| drive_run(this, cx, source, mode).await);
+        let replay_end = self.replay.as_ref().map(|replay| replay.original.iteration);
+        let task =
+            cx.spawn(async move |this, cx| drive_run(this, cx, source, mode, replay_end).await);
         // Replacing the phase drops any earlier driver, which cancels it.
         self.phase = Phase::Driving { mode, _task: task };
         cx.notify();
@@ -244,12 +314,21 @@ impl NQueensApp {
 
     fn show_progress(&mut self, progress: Progress, samples: Vec<Sample>, cx: &mut Context<Self>) {
         self.history.extend(samples);
-        let finished = progress.is_finished();
-        self.progress = Some(Rc::new(progress));
-        if finished {
-            self.phase = Phase::Idle;
-            self.request = None;
-            self.record_run();
+        if !self.timeline.inspecting() {
+            self.animate_report(&progress, cx);
+        }
+        if self.replay.is_some() && self.at_end(&progress) {
+            self.end_replay();
+        } else {
+            let finished = progress.is_finished();
+            let progress = Rc::new(progress);
+            self.timeline.remember(Rc::clone(&progress));
+            self.update_board(progress);
+            if finished {
+                self.phase = Phase::Idle;
+                self.request = None;
+                self.record_run();
+            }
         }
         cx.notify();
     }
@@ -260,17 +339,20 @@ impl NQueensApp {
             run.cancel();
         }
         self.request = None;
-        self.history.extend(run.samples_since(self.history.len()));
+        let samples = run.samples_since(self.history.len());
         let progress = run.progress();
-        let finished = progress.is_finished();
-        self.progress = Some(Rc::new(progress));
-        if finished {
-            self.phase = Phase::Idle;
-            self.record_run();
-        } else {
+        if !self.at_end(&progress) {
             self.phase = Phase::Paused(run);
         }
-        cx.notify();
+        self.show_progress(progress, samples, cx);
+    }
+
+    fn at_end(&self, progress: &Progress) -> bool {
+        progress.is_finished()
+            || self
+                .replay
+                .as_ref()
+                .is_some_and(|replay| progress.iteration >= replay.original.iteration)
     }
 
     /// Adds the finished run on the board to the history, which then shows it as
@@ -292,8 +374,10 @@ impl NQueensApp {
     }
 
     fn fail(&mut self, message: String, cx: &mut Context<Self>) {
+        self.board_motion = BoardMotion::default();
         self.phase = Phase::Idle;
         self.request = None;
+        self.end_replay();
         self.error = Some(message.into());
         cx.notify();
     }
@@ -304,7 +388,13 @@ impl NQueensApp {
     clippy::future_not_send,
     reason = "The driver runs on gpui's foreground executor; only the solver slices move to worker threads."
 )]
-async fn drive_run(this: WeakEntity<NQueensApp>, cx: &mut AsyncApp, source: Source, mode: Drive) {
+async fn drive_run(
+    this: WeakEntity<NQueensApp>,
+    cx: &mut AsyncApp,
+    source: Source,
+    mode: Drive,
+    replay_end: Option<u32>,
+) {
     let background = cx.background_executor().clone();
     let (mut run, is_new) = match source {
         Source::Resume(run) => (run, false),
@@ -341,41 +431,65 @@ async fn drive_run(this: WeakEntity<NQueensApp>, cx: &mut AsyncApp, source: Sour
     // The app already holds a resumed run's history, so send only what comes next.
     let mut sent = if is_new { 0 } else { run.sample_count() };
     let mut pacer = Pacer::new(Instant::now());
+    // Start a replay on the initial board and give it one playback interval.
+    if is_new && replay_end.is_some() {
+        pacer.credit = 0.0;
+    }
     loop {
-        let Ok((request, speed)) = this.update(cx, |app, _| (app.request, app.speed)) else {
+        let Ok((request, speed)) = this.update(cx, |app, _| (app.request, app.playback_speed()))
+        else {
             return;
         };
         if request.is_some() {
             this.update(cx, |app, cx| app.park(run, cx)).ok();
             return;
         }
-        let max_steps = match speed.steps_per_second() {
-            None => u32::MAX,
-            Some(rate) => match pacer.allowance(rate, Instant::now()) {
-                0 => {
-                    background.timer(PACE_TICK).await;
-                    continue;
-                }
-                allowed => allowed,
-            },
+        let max_steps = if replay_end.is_some() && sent == 0 {
+            0
+        } else {
+            match speed.steps_per_second() {
+                None => u32::MAX,
+                Some(rate) => match pacer.allowance(rate, Instant::now()) {
+                    0 => {
+                        background.timer(PACE_TICK).await;
+                        continue;
+                    }
+                    allowed => allowed,
+                },
+            }
         };
+        // A stopped run can end before the solver's own limit. Each sample
+        // corresponds to one iteration, including the starting board at zero.
+        let max_steps = replay_end.map_or(max_steps, |end| {
+            let iteration = u32::try_from(sent.saturating_sub(1)).unwrap_or(u32::MAX);
+            max_steps.min(end.saturating_sub(iteration))
+        });
 
-        let (returned, progress, samples) = background
+        let (returned, progress, samples, boards) = background
             .spawn(async move {
-                run.step_up_to(max_steps, SLICE_BUDGET);
+                let mut boards = Vec::new();
+                if sent == 0 && max_steps > 0 {
+                    boards.push(run.progress());
+                }
+                run.step_with_improvements(max_steps, SLICE_BUDGET, |run| {
+                    boards.push(run.progress());
+                });
                 let samples = run.samples_since(sent);
                 let progress = run.progress();
-                (run, progress, samples)
+                (run, progress, samples, boards)
             })
             .await;
         run = returned;
         sent += samples.len();
 
-        let finished = progress.is_finished();
-        let window_open = this
-            .update(cx, |app, cx| app.show_progress(progress, samples, cx))
-            .is_ok();
-        if finished || !window_open {
+        let playing = this.update(cx, |app, cx| {
+            for board in boards {
+                app.timeline.remember(Rc::new(board));
+            }
+            app.show_progress(progress, samples, cx);
+            app.is_playing()
+        });
+        if !matches!(playing, Ok(true)) {
             return;
         }
     }

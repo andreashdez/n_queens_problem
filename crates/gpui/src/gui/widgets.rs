@@ -7,9 +7,9 @@ use std::{
 };
 
 use gpui::{
-    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, FontFeatures, Rgba, ScrollHandle,
-    SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
-    transparent_black,
+    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, FontFeatures, FontWeight, Rgba,
+    ScrollHandle, SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb,
+    size, transparent_black,
 };
 
 use super::theme::Theme;
@@ -268,7 +268,8 @@ pub fn scroll_indicator(handle: ScrollHandle, theme: &'static Theme) -> impl Int
             }
             let shown: f32 = bounds.size.height.into();
             let scrolled = (-f32::from(handle.offset().y)).clamp(0.0, hidden);
-            let thumb = (shown * shown / (shown + hidden)).max(MIN_THUMB).min(shown);
+            let visible_fraction = shown / (shown + hidden);
+            let thumb = (shown * visible_fraction).max(MIN_THUMB).min(shown);
             let top = (shown - thumb) * scrolled / hidden;
             window.paint_quad(
                 fill(
@@ -300,23 +301,44 @@ pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
 /// 50 000 limit, so the cards share one width in a row and a stack alike.
 const STAT_WIDEST: &str = "50\u{202f}000 / 50\u{202f}000";
 
-/// A named value in the stats, its value in the buttons' smaller text, at least as
-/// wide as [`STAT_WIDEST`]. The value never wraps; add a [`reserve_width`] child,
-/// which takes the same text size, to widen it for a longer value it can show.
+#[derive(Clone, Copy)]
+pub enum StatStyle {
+    Primary(Rgba),
+    Secondary,
+    Tertiary,
+}
+
+/// Keep a common footprint for the stack and grid. The value never wraps.
+/// Add a `reserve_width` child for a longer value the stat can show.
 pub fn stat(
     theme: &Theme,
     name: &'static str,
     value: impl Into<SharedString>,
-    color: Option<Rgba>,
+    style: StatStyle,
 ) -> Div {
+    let value = div()
+        .whitespace_nowrap()
+        .line_height(px(24.0))
+        .map(|line| match style {
+            StatStyle::Primary(color) => line
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color),
+            StatStyle::Secondary => line.text_color(rgb(theme.text)),
+            StatStyle::Tertiary => line.text_color(rgb(theme.muted_text)),
+        })
+        .child(value.into());
     div()
+        .debug_selector(|| name.to_owned())
         .flex()
         .flex_col()
         .items_center()
         .px_2()
         .py_1()
         .rounded_md()
-        .bg(rgb(theme.panel))
+        .when(!matches!(style, StatStyle::Tertiary), |card| {
+            card.bg(rgb(theme.panel))
+        })
         .text_sm()
         .child(reserve_width(STAT_WIDEST))
         .child(
@@ -325,12 +347,7 @@ pub fn stat(
                 .text_color(rgb(theme.muted_text))
                 .child(name),
         )
-        .child(
-            div()
-                .whitespace_nowrap()
-                .text_color(color.unwrap_or_else(|| rgb(theme.text)))
-                .child(value.into()),
-        )
+        .child(value)
 }
 
 /// Formats a number with narrow no-break spaces between thousands, such as `5 000` or
@@ -351,8 +368,8 @@ pub fn group_digits(value: impl Display) -> String {
 
 /// A board's size as its sides, such as `5 000×5 000`, each grouped like a count.
 pub fn board_size(size: u16) -> String {
-    let side = group_digits(size);
-    format!("{side}×{side}")
+    let dimension = group_digits(size);
+    format!("{dimension}×{dimension}")
 }
 
 pub fn format_elapsed(elapsed: Duration) -> String {

@@ -35,6 +35,7 @@ pub struct Saved {
     pub run: SavedConfig,
     pub speed: String,
     pub theme: String,
+    pub board_theme: String,
     pub log_scale: bool,
     /// The window's size in logical pixels, if it was ever recorded.
     pub window_width: Option<f32>,
@@ -45,8 +46,9 @@ impl Default for Saved {
     fn default() -> Self {
         Self {
             run: SavedConfig::default(),
-            speed: "max".to_owned(),
+            speed: "slow".to_owned(),
             theme: "system".to_owned(),
+            board_theme: "walnut".to_owned(),
             log_scale: true,
             window_width: None,
             window_height: None,
@@ -300,6 +302,7 @@ mod tests {
         fs::write(temp.store.path(), r#"{ "size": 12, "theme": "dark" }"#).unwrap();
         let loaded = temp.store.load();
         assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.board_theme, "walnut");
         assert!(loaded.log_scale);
         let config = loaded.run.config(SIZES);
         assert_eq!(config.size, 12);

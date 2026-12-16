@@ -1,6 +1,5 @@
 #!/usr/bin/env swift
-// Draws the app icon, a black queen on a 2x2 chessboard rounded square in the
-// app's board colors, and writes it as assets/AppIcon.icns.
+// Draws the Bold queen on a rounded 2×2 Walnut board for the macOS app icon.
 //
 // Run from any directory with the Command Line Tools installed:
 //
@@ -9,8 +8,8 @@
 // Every size is drawn from the vector design rather than downscaled, so small
 // sizes stay sharp. The intermediate .iconset lives in a temporary directory.
 
+import AppKit
 import CoreGraphics
-import CoreText
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -30,9 +29,8 @@ func color(_ hex: UInt32, alpha: CGFloat = 1) -> CGColor {
 }
 
 // Board colors from the app.
-let light = color(0xf0d9b5)
-let dark = color(0xb58863)
-let queen = color(0x1a1a1a)
+let light = color(0xebd8bb)
+let dark = color(0xa67b5b)
 
 // The design is laid out on a 1024-point canvas, following the macOS icon grid:
 // an 824-point rounded square centered with a 100-point margin.
@@ -41,14 +39,20 @@ let margin: CGFloat = 100
 let tile = CGRect(x: margin, y: margin, width: canvas - 2 * margin, height: canvas - 2 * margin)
 let cornerRadius: CGFloat = 185
 
-let queenFont = CTFontCreateWithName("Apple Symbols" as CFString, 620, nil)
-var queenGlyph: CGGlyph = 0
-var queenChar: UniChar = 0x265B  // BLACK CHESS QUEEN
-guard CTFontGetGlyphsForCharacters(queenFont, &queenChar, &queenGlyph, 1), queenGlyph != 0,
-    let queenPath = CTFontCreatePathForGlyph(queenFont, queenGlyph, nil)
-else {
-    fail("the Apple Symbols font has no glyph for U+265B")
-}
+let scriptURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+let repoRoot = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
+let assets = repoRoot.appendingPathComponent("assets")
+
+// Draw the outline behind the complete silhouette, so overlapping crown tips
+// have no seams. Give AppKit a full-resolution source even for the largest icon.
+let source = try String(contentsOf: assets.appendingPathComponent("queen.svg"), encoding: .utf8)
+let artwork = """
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <g fill="#fae8cb" stroke="#fae8cb" stroke-width="3.4">\(source)</g>
+  <g fill="#211c1a">\(source)</g>
+</svg>
+"""
+guard let queen = NSImage(data: Data(artwork.utf8)) else { fail("cannot load queen.svg") }
 
 func render(pixels: Int) -> CGImage {
     guard
@@ -80,21 +84,11 @@ func render(pixels: Int) -> CGImage {
     context.fill(CGRect(x: tile.midX, y: tile.midY, width: half, height: half))
     context.restoreGState()
 
-    // Queen centered on the board, with a light halo so it reads on both colors.
-    let bounds = queenPath.boundingBoxOfPath
-    var placement = CGAffineTransform(
-        translationX: tile.midX - bounds.midX, y: tile.midY - bounds.midY)
-    guard let placed = queenPath.copy(using: &placement) else { fail("cannot place the queen") }
-    context.saveGState()
-    context.addPath(placed)
-    context.setLineJoin(.round)
-    context.setLineWidth(28)
-    context.setStrokeColor(light)
-    context.strokePath()
-    context.restoreGState()
-    context.addPath(placed)
-    context.setFillColor(queen)
-    context.fillPath()
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    context.setShadow(offset: CGSize(width: 0, height: -10), blur: 10, color: color(0, alpha: 0.22))
+    queen.draw(in: tile, from: .zero, operation: .sourceOver, fraction: 1)
+    NSGraphicsContext.restoreGraphicsState()
 
     guard let image = context.makeImage() else { fail("cannot render \(pixels)x\(pixels)") }
     return image
@@ -109,9 +103,6 @@ func writePNG(_ image: CGImage, to url: URL) {
     guard CGImageDestinationFinalize(destination) else { fail("cannot write \(url.path)") }
 }
 
-let scriptURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
-let repoRoot = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
-let assets = repoRoot.appendingPathComponent("assets")
 let output = assets.appendingPathComponent("AppIcon.icns")
 
 let fileManager = FileManager.default

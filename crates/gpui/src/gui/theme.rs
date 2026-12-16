@@ -25,17 +25,12 @@ pub struct Theme {
     pub warning: u32,
     pub error: u32,
 
-    pub light_square: u32,
-    pub dark_square: u32,
-    pub board_border: u32,
     pub queen: u32,
     pub attacked_queen: u32,
     /// The ring around the inspected queen.
     pub selection: u32,
     /// The tint over the inspected queen's diagonals, as `0xRRGGBBAA`.
     pub diagonal: u32,
-    /// The outline of the square under the pointer.
-    pub hover_ring: u32,
 
     /// Best conflicts. With `series_average`, validated as a pair against `panel` with
     /// the dataviz palette checker for color-vision deficiency, normal-vision
@@ -69,14 +64,10 @@ impl Theme {
         warning: 0xe0_b0_4f,
         error: 0xff_6b_6b,
 
-        light_square: 0xf0_d9_b5,
-        dark_square: 0xb5_88_63,
-        board_border: 0x3d_2b_1f,
-        queen: 0x1a_1a_1a,
-        attacked_queen: 0xc0_1c_28,
+        queen: 0x21_1c_1a,
+        attacked_queen: 0x00ac_2032,
         selection: 0x1d_4e_d8,
         diagonal: 0x3b_82_f6_66,
-        hover_ring: 0x5a_3e_2b,
 
         // CVD ΔE 26.8, normal-vision ΔE 31.8 against the panel.
         series_best: 0x39_87_e5,
@@ -106,14 +97,10 @@ impl Theme {
         warning: 0x9a_67_00,
         error: 0xc0_1c_28,
 
-        light_square: 0xf0_d9_b5,
-        dark_square: 0xb5_88_63,
-        board_border: 0x8a_6a_4f,
-        queen: 0x1a_1a_1a,
-        attacked_queen: 0xc0_1c_28,
+        queen: 0x21_1c_1a,
+        attacked_queen: 0x00ac_2032,
         selection: 0x1d_4e_d8,
         diagonal: 0x3b_82_f6_66,
-        hover_ring: 0x5a_3e_2b,
 
         // CVD ΔE 24.7, normal-vision ΔE 33.6 against the panel.
         series_best: 0x2a_78_d6,
@@ -171,6 +158,61 @@ impl ThemeChoice {
             Self::System => Theme::for_appearance(appearance),
             Self::Dark => &Theme::DARK,
             Self::Light => &Theme::LIGHT,
+        }
+    }
+}
+
+/// A board keeps its own colors when the window switches appearance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BoardTheme {
+    #[default]
+    Walnut,
+    Sage,
+    Slate,
+}
+
+#[derive(Clone, Copy)]
+pub struct BoardColors {
+    pub light: u32,
+    pub dark: u32,
+    pub frame: u32,
+}
+
+impl BoardTheme {
+    pub const ALL: [Self; 3] = [Self::Walnut, Self::Sage, Self::Slate];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Walnut => "Walnut",
+            Self::Sage => "Sage",
+            Self::Slate => "Slate",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|theme| theme.label().eq_ignore_ascii_case(name))
+            .unwrap_or_default()
+    }
+
+    pub const fn colors(self) -> BoardColors {
+        match self {
+            Self::Walnut => BoardColors {
+                light: 0xeb_d8_bb,
+                dark: 0xa6_7b_5b,
+                frame: 0x57_39_27,
+            },
+            Self::Sage => BoardColors {
+                light: 0xee_ee_d2,
+                dark: 0x76_96_56,
+                frame: 0x35_4b_2a,
+            },
+            Self::Slate => BoardColors {
+                light: 0xdc_e3_eb,
+                dark: 0x71_86_9b,
+                frame: 0x32_43_56,
+            },
         }
     }
 }

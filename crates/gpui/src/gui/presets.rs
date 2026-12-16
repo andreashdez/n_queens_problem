@@ -44,6 +44,18 @@ impl Preset {
         format!("{} · {}", self.name(), board_size(self.config(0).size))
     }
 
+    /// A short guide for choosing a starting point in the preset picker.
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Demo => "Try a small puzzle",
+            Self::Recommended => "Explore the default algorithm",
+            Self::Hybrid => "Help a stalled search finish",
+            Self::LargeBoard => "Scale up the genetic algorithm",
+            Self::MinConflicts => "Compare repair with genetic search",
+            Self::HugeBoard => "Try the largest board",
+        }
+    }
+
     /// The preset's settings with `seed`.
     pub fn config(self, seed: u64) -> RunConfig {
         let mut config = RunConfig::new(Solver::Ga, DEFAULT_BOARD_SIZE, seed);

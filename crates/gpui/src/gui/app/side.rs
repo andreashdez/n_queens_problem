@@ -1,17 +1,17 @@
 //! The side panel: presets, the solver, board size, seed, and solver settings; the
 //! run history; or batch runs.
 
-use gpui::{Context, Div, Pixels, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Pixels, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
 use super::{
     Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row, SideTab,
-    board_panel::measure, field::Field, outcome, solver_label,
+    board_panel::measure, field::Field, outcome, solver_label, strategy_label,
 };
 use crate::gui::{
     history::{self, Entry, Slot},
     presets::Preset,
-    settings::{Direction, Setting},
+    settings::{Direction, Section, Setting},
     theme::Theme,
     widgets::{
         NEW_SEED_ICON, accent_button, beside_segmented, board_size, button, compact,
@@ -144,68 +144,150 @@ impl NQueensApp {
 
     fn render_settings<E: ParentElement>(
         &self,
-        panel: E,
+        mut panel: E,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> E {
         let config = &self.config;
-        let idle = self.is_idle();
-        let matching = Preset::matching(config);
-        let rows = Setting::visible(config).map(|setting| self.render_setting(setting, theme, cx));
-
-        let strategy_row = (config.solver == Solver::Ga).then(|| {
-            let strategy_label = |strategy| match strategy {
-                SelectionStrategy::Roulette => "Roulette",
-                SelectionStrategy::Tournament => "Tournament",
-            };
-            let open = self.is_open(Dropdown::Strategy);
-            let toggle = self.span_steppers(fit_labels(
-                compact_button(
-                    theme,
-                    "strategy",
-                    format!(
-                        "{} {}",
-                        strategy_label(config.ga.selection_strategy),
-                        if open { "▴" } else { "▾" }
-                    ),
-                    idle,
-                ),
-                &["Roulette ▾", "Tournament ▾"],
-            ));
-            // Each row says how it picks parents.
-            let rows = SelectionStrategy::ALL.into_iter().map(|strategy| Row {
-                label: match strategy {
-                    SelectionStrategy::Roulette => "Roulette: a chance in proportion to fitness",
-                    SelectionStrategy::Tournament => {
-                        "Tournament: the fewest conflicts of a random few"
-                    }
-                }
-                .into(),
-                shortcut: None,
-            });
-            let picker = self.dropdown(
-                Dropdown::Strategy,
-                toggle,
-                if idle {
-                    "How each parent is picked; Tournament size sets how many boards a tournament compares"
-                } else {
-                    LOCKED_TIP
-                },
-                rows,
-                theme,
-                cx,
+        for &section in Section::for_solver(config.solver) {
+            let expanded = self.expanded_sections.contains(&section);
+            panel = panel.child(self.section_header(section, expanded, theme, cx));
+            if !expanded {
+                continue;
+            }
+            if section == Section::General {
+                panel = panel
+                    .child(self.render_preset_picker(Preset::matching(config), theme, cx))
+                    .children(self.render_run_settings(theme, cx));
+                continue;
+            }
+            if section == Section::Algorithm && config.solver == Solver::Ga {
+                panel = panel.child(self.render_strategy(theme, cx));
+            }
+            panel = panel.children(
+                Setting::visible(config)
+                    .filter(|setting| setting.section() == section)
+                    .map(|setting| self.render_setting(setting, theme, cx)),
             );
-            setting_row(theme, "Selection").child(picker)
-        });
+        }
         panel
-            .child(self.render_preset_picker(matching, theme, cx))
-            .children(self.render_run_settings(theme, cx))
-            .child(div().pt_2().child(label(
+    }
+
+    /// Keep a collapsed group's most useful information in view.
+    fn section_summary(&self, section: Section) -> String {
+        let config = &self.config;
+        match section {
+            Section::General => format!(
+                "{} · {}",
+                solver_label(config.solver),
+                board_size(config.size)
+            ),
+            Section::Algorithm => match config.solver {
+                Solver::Ga => format!("{} epochs max", group_digits(config.ga.max_epochs)),
+                Solver::MinConflicts => format!("{} passes max", group_digits(config.max_passes)),
+            },
+            Section::Advanced => {
+                let changed = Setting::visible(config)
+                    .filter(|setting| setting.section() == section && setting.is_changed(config))
+                    .count();
+                if changed == 0 {
+                    "Defaults".to_owned()
+                } else {
+                    format!("{changed} changed")
+                }
+            }
+            Section::LocalSearch if config.ga.local_search_rate == 0.0 => "Off".to_owned(),
+            Section::LocalSearch => Setting::LocalSearchRate.value(config),
+        }
+    }
+
+    fn section_header(
+        &self,
+        section: Section,
+        expanded: bool,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .id(("settings-section", section as usize))
+            .debug_selector(|| section.label().to_owned())
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_1()
+            .py(px(2.0))
+            .when(section != Section::General, |row| {
+                row.mt_1().border_t_1().border_color(rgb(theme.button))
+            })
+            .cursor_pointer()
+            .hover(move |style| style.bg(rgb(theme.button)))
+            .text_sm()
+            .child(
+                div()
+                    .w(px(12.0))
+                    .text_color(rgb(theme.muted_text))
+                    .child(if expanded { "▾" } else { "▸" }),
+            )
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(section.label()),
+            )
+            .when(!expanded, |row| {
+                row.child(
+                    label(theme, self.section_summary(section))
+                        .ml_auto()
+                        .text_xs(),
+                )
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.expanded_sections.remove(&section) {
+                    this.expanded_sections.insert(section);
+                }
+                cx.notify();
+            }))
+    }
+
+    fn render_strategy(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
+        let config = &self.config;
+        let idle = self.is_idle();
+        let open = self.is_open(Dropdown::Strategy);
+        let toggle = self.span_steppers(fit_labels(
+            compact_button(
                 theme,
-                format!("{} settings", solver_label(config.solver)),
-            )))
-            .children(strategy_row)
-            .children(rows)
+                "strategy",
+                format!(
+                    "{} {}",
+                    strategy_label(config.ga.selection_strategy),
+                    if open { "▴" } else { "▾" }
+                ),
+                idle,
+            ),
+            &["Roulette ▾", "Tournament ▾"],
+        ));
+        // Each row says how it picks parents.
+        let rows = SelectionStrategy::ALL.into_iter().map(|strategy| Row {
+            label: match strategy {
+                SelectionStrategy::Roulette => "Roulette: a chance in proportion to fitness",
+                SelectionStrategy::Tournament => "Tournament: the fewest conflicts of a random few",
+            }
+            .into(),
+            shortcut: None,
+        });
+        let picker = self.dropdown(
+            Dropdown::Strategy,
+            toggle,
+            if idle {
+                "How to pick parents. Tournament size sets how many boards compete."
+            } else {
+                LOCKED_TIP
+            },
+            rows,
+            theme,
+            cx,
+        );
+        setting_row(theme, "Selection").child(picker)
     }
 
     /// The preset the settings match, or Custom, on a button that drops down every
@@ -230,7 +312,7 @@ impl NQueensApp {
                 .justify_center(),
         );
         let rows = Preset::ALL.iter().map(|preset| Row {
-            label: preset.label().into(),
+            label: format!("{} · {}", preset.label(), preset.description()).into(),
             shortcut: None,
         });
         let picker = self.dropdown(
@@ -245,9 +327,7 @@ impl NQueensApp {
             theme,
             cx,
         );
-        div()
-            .pt_1()
-            .child(setting_row(theme, "Preset").child(picker))
+        setting_row(theme, "Preset").child(picker)
     }
 
     /// The solver, the board size, and the seed.
@@ -404,10 +484,11 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> gpui::Div {
         let config = &self.config;
-        let idle = self.is_idle();
+        let field = Field::Setting(setting);
+        let enabled = field.disabled_reason(self).is_none();
         let id = setting as usize;
-        let can_lower = idle && setting.can_step(config, Direction::Down);
-        let can_raise = idle && setting.can_step(config, Direction::Up);
+        let can_lower = enabled && setting.can_step(config, Direction::Down);
+        let can_raise = enabled && setting.can_step(config, Direction::Up);
         let value_color = if setting.is_changed(config) {
             theme.changed_text
         } else {
@@ -429,16 +510,11 @@ impl NQueensApp {
                     ),
                 )
                 .child(
-                    self.render_field(
-                        Field::Setting(setting),
-                        setting.value(config),
-                        value_color,
-                        theme,
-                        cx,
-                    )
-                    // As wide as a stat card, as are the board size and seed.
-                    .w(self.card_width().unwrap_or(px(72.0)))
-                    .justify_center(),
+                    self.render_field(field, setting.value(config), value_color, theme, cx)
+                        .debug_selector(|| setting.label().to_owned())
+                        // As wide as a stat card, as are the board size and seed.
+                        .w(self.card_width().unwrap_or(px(72.0)))
+                        .justify_center(),
                 )
                 .child(icon_button(theme, ("setting-up", id), "+", can_raise).when(
                     can_raise,

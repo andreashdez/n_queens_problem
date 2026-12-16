@@ -1,13 +1,12 @@
-//! The export menu, to save the run as CSV or copy its CLI command, and the theme
-//! picker, which the View menu offers too; at the right of the bar over the board.
+//! Export controls and the board and window theme pickers above the board.
 //! A CSV that cannot be saved is reported in an alert.
 
-use gpui::{ClipboardItem, Context, PromptLevel, Window, div, prelude::*};
+use gpui::{ClipboardItem, Context, Div, PromptLevel, Window, div, prelude::*, px, rgb};
 
 use super::{Dropdown, NQueensApp, Row, driver::Phase, keys};
 use crate::gui::{
     export,
-    theme::{Theme, ThemeChoice},
+    theme::{BoardTheme, Theme, ThemeChoice},
     widgets::{compact_button, fit_labels},
 };
 
@@ -20,6 +19,28 @@ pub(super) enum ExportItem {
 
 impl ExportItem {
     pub(super) const ALL: [Self; 2] = [Self::Csv, Self::CliCommand];
+}
+
+/// A preview of the actual square colors in the toolbar and the palette list.
+pub(super) fn board_swatch(choice: BoardTheme) -> Div {
+    let colors = choice.colors();
+    let square = |color| div().size(px(7.0)).bg(rgb(color));
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .child(
+            div()
+                .flex()
+                .child(square(colors.light))
+                .child(square(colors.dark)),
+        )
+        .child(
+            div()
+                .flex()
+                .child(square(colors.dark))
+                .child(square(colors.light)),
+        )
 }
 
 impl NQueensApp {
@@ -71,18 +92,51 @@ impl NQueensApp {
     }
 
     /// Copies the command that runs the current settings with the command-line crate.
-    pub(super) fn copy_cli_command(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy_cli_command(&self, cx: &gpui::App) {
         cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(&self.config)));
     }
 
     pub(super) fn select_theme(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
         self.theme_choice = choice;
-        keys::check_theme(choice);
+        keys::check_appearance(choice, self.board_theme);
         self.persist(cx);
         cx.notify();
     }
 
-    /// Export and Theme, side by side.
+    pub(super) fn select_board_theme(&mut self, choice: BoardTheme, cx: &mut Context<Self>) {
+        self.board_theme = choice;
+        keys::check_appearance(self.theme_choice, choice);
+        self.persist(cx);
+        cx.notify();
+    }
+
+    fn board_picker(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
+        let arrow = if self.is_open(Dropdown::BoardTheme) {
+            "▴"
+        } else {
+            "▾"
+        };
+        let toggle = compact_button(theme, "board-theme", "", true)
+            .debug_selector(|| "board-theme".to_owned())
+            .flex()
+            .items_center()
+            .child(board_swatch(self.board_theme))
+            .child(div().ml_1().child(arrow));
+        let rows = BoardTheme::ALL.map(|choice| Row {
+            label: choice.label().into(),
+            shortcut: None,
+        });
+        self.dropdown(
+            Dropdown::BoardTheme,
+            toggle,
+            format!("Board colors · {}", self.board_theme.label()),
+            rows,
+            theme,
+            cx,
+        )
+    }
+
+    /// Export, board palette, and window appearance.
     pub(super) fn render_toolbar(
         &self,
         theme: &'static Theme,
@@ -157,8 +211,9 @@ impl NQueensApp {
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(6.0))
             .child(export_menu)
+            .child(self.board_picker(theme, cx))
             .child(theme_picker)
     }
 }

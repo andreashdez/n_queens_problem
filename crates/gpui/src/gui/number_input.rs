@@ -101,7 +101,7 @@ struct Digits {
 }
 
 impl Digits {
-    fn new(max_len: usize) -> Self {
+    const fn new(max_len: usize) -> Self {
         Self {
             text: String::new(),
             max_len,
@@ -120,12 +120,12 @@ impl Digits {
         self.select_all();
     }
 
-    fn select_all(&mut self) {
+    const fn select_all(&mut self) {
         self.selection = 0..self.text.len();
         self.reversed = false;
     }
 
-    fn cursor(&self) -> usize {
+    const fn cursor(&self) -> usize {
         if self.reversed {
             self.selection.start
         } else {
@@ -273,7 +273,7 @@ pub struct NumberInput {
 }
 
 impl NumberInput {
-    pub fn new(max_len: usize, cx: &mut Context<Self>) -> Self {
+    pub fn new(max_len: usize, cx: &Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             digits: Digits::new(max_len),
@@ -288,7 +288,7 @@ impl NumberInput {
         &self.digits.text
     }
 
-    pub fn is_flagged(&self) -> bool {
+    pub const fn is_flagged(&self) -> bool {
         self.flagged
     }
 
@@ -415,7 +415,7 @@ impl NumberInput {
     }
 
     /// Extends the selection to the pointer while a press that began in the field lasts.
-    fn drag(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn drag(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<Self>) {
         if event.pressed_button != Some(MouseButton::Left) {
             self.selecting = false;
         } else if self.selecting {
@@ -586,7 +586,7 @@ pub struct NumberField {
 }
 
 impl NumberField {
-    pub fn new(input: Entity<NumberInput>, theme: &'static Theme) -> Self {
+    pub const fn new(input: Entity<NumberInput>, theme: &'static Theme) -> Self {
         Self { input, theme }
     }
 }
@@ -722,7 +722,7 @@ impl Element for NumberText {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         line: &mut Self::RequestLayoutState,
-        _: &mut Self::PrepaintState,
+        (): &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {

@@ -9,7 +9,7 @@ use n_queens_problem::run::RunConfig;
 
 use super::{LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, step_board_size};
 use crate::gui::{
-    number_input::{Cancel, Confirm, Decrement, Increment, NumberField},
+    number_input::{Cancel, Confirm, Decrement, Increment, NumberField, NumberInput},
     settings::{Direction, Setting},
     theme::Theme,
     widgets::{group_digits, tip},
@@ -32,6 +32,18 @@ impl Field {
             Self::Seed => "seed".into(),
             Self::Size => "size".into(),
             Self::Setting(setting) => ("setting", setting as usize).into(),
+        }
+    }
+
+    pub(super) fn disabled_reason(self, app: &NQueensApp) -> Option<&'static str> {
+        if !app.is_idle() {
+            Some(LOCKED_TIP)
+        } else if self == Self::Setting(Setting::LocalSearchAttempts)
+            && app.config.ga.local_search_rate == 0.0
+        {
+            Some("Set a local search rate above 0 % to change the number of tries")
+        } else {
+            None
         }
     }
 
@@ -87,7 +99,7 @@ impl Field {
 impl NQueensApp {
     /// Starts typing into `field`, its value selected, unless a run holds the settings.
     pub(super) fn start_edit(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_idle() {
+        if field.disabled_reason(self).is_some() {
             return;
         }
         if self.editing != Some(field) {
@@ -102,7 +114,7 @@ impl NQueensApp {
 
     /// Steps the typed value with ↑ or ↓, keeping the edit open and the new value
     /// selected; Enter still applies it.
-    fn step_edit(&mut self, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
+    fn step_edit(&self, direction: Direction, window: &Window, cx: &mut Context<Self>) {
         let Some(field) = self.editing else {
             return;
         };
@@ -128,7 +140,7 @@ impl NQueensApp {
                 self.focus_handle.focus(window, cx);
                 self.update_config(|current| *current = config, cx);
             }
-            None => self.field_input.update(cx, |input, cx| input.flag(cx)),
+            None => self.field_input.update(cx, NumberInput::flag),
         }
         cx.notify();
     }
@@ -182,10 +194,10 @@ impl NQueensApp {
             .rounded_md()
             .border_1()
             .border_color(rgb(border));
-        if !self.is_idle() {
+        if let Some(reason) = field.disabled_reason(self) {
             return element
                 .text_color(rgb(theme.disabled_text))
-                .tooltip(tip(theme, LOCKED_TIP))
+                .tooltip(tip(theme, reason))
                 .child(shown);
         }
         let mut hint = match field {

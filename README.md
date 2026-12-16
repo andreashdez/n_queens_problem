@@ -14,34 +14,64 @@ Both apps use the same library, so a seed gives the same run in each.
 
 ## Status
 
-Usable on macOS, the only platform CI builds the app on. In the **Settings** tab, pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run above the board. The solver runs in the background, and the board and stats (status, epoch or pass, best conflicts so far, restarts, solver time, and epochs or passes per second of solver time) update while it searches.
+Usable on macOS, the only platform CI builds the app on. In the **Settings** tab, pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run above the board. The board and stats update while the solver searches. **Status** and **Best conflicts** turn green when the board is solved. The bar under **Epoch** or **Pass** shows how much of the step limit the solver has used. It can finish anywhere along that bar.
 
 **−** and **+** change the board size by 1 up to 100, by 10 up to 1,000, and by 100 above that; click the size to type any size from 4 to 5,000. The board grows to fill the window. On boards too large for the window to show every square, the checker pattern is left out and each queen is a small square mark, with attacked queens drawn on top. Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
 - **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **↻** beside it for a random one.
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
-- **Epochs/s** (or **Passes/s** for min-conflicts) limits a run to 10, 100, or 1,000 steps a second, or lets it run at full speed.
+- **Playback** starts at 10 steps per second on first launch. You can raise the limit to 100 or 1,000, or choose **Max** for full speed. The app remembers your choice. The **Epochs/s** or **Passes/s** stat measures actual solver throughput, excluding playback delays and time spent paused.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board; a run it ends is kept in the history as stopped.
-- The **Settings** tab starts with presets: **Quick demo · 8×8**, **Recommended · 18×18** (the library defaults, and the starting point), a local-search hybrid, **Large board · 100×100**, **Min-conflicts · 100×100**, and **Min-conflicts · 5000×5000**. A preset sets the solver, size, and every setting, and keeps the seed. Below them come the solver, board size, and seed, then the chosen solver's settings: the genetic algorithm's population, epoch limit, selection, and rates, or min-conflicts' pass limit. Change them with **−** and **+** or by clicking a value and typing one within the buttons' range (rates in whole percent). A value out of range turns the field red; its tooltip says what it takes. Changed values show in blue, and **Defaults** restores them.
-- While a run plays or is paused, the solver, size, seed, presets, and settings are locked, so a stray click or key cannot throw the run away. Stop or reset the run to change them.
+
+### Settings
+
+Click a section heading to expand or collapse it. **General** and **Algorithm** start open.
+
+- **General** lets you choose a preset, solver, board size, and seed. Presets range from **Quick demo · 8×8** to **Min-conflicts · 5000×5000**. Each sets the solver, size, and solver settings while keeping the seed. **Recommended · 18×18** uses the library defaults.
+- **Algorithm** shows selection, tournament size when applicable, population, and the epoch limit for the genetic algorithm. For min-conflicts it shows the pass limit.
+- **Advanced** groups the genetic algorithm's mutation rate, elite and offspring ratios, and minimum diversity.
+- **Local search** controls how often the genetic algorithm tries to improve a board and how many tries it gets. A rate of 0 % disables the tries field and keeps its value for later.
+
+Use **−** and **+** or click a value to type within its range. Enter rates as whole percentages. An invalid field turns red and its tooltip shows the allowed range. Changed values appear in blue. **Defaults** restores the solver settings, keeping the solver, size, and seed.
+
+While a run plays or is paused, you can inspect any section. Stop or reset the run to change its settings.
 
 ### Inspect the board
 
-Attacked queens are red, with their number of attackers in a badge when the squares are large enough. Hover over a square to outline it. Click a queen to inspect it: it gets a blue ring, its diagonals are tinted, and its attackers get red rings. Click it again, click an empty square, or press Esc to clear the selection. The selection follows the column while a run continues. **Tab** and **Shift-Tab** inspect the next or previous attacked queen, which finds conflicts on boards too fine to click.
+The legend below the board distinguishes safe queens from attacked ones. Hover over a square to see its column and row, counted from 1 at the top left. Attacked queens are red and show their attacker count in a cream-rimmed badge when the squares are large enough.
 
-Scroll over the board to zoom in around the pointer, down to 8 squares across, drag to pan, and double-click to show the whole board again. While zoomed in, Tab moves the view to the queen it inspects.
+Click a queen to see its position, how many queens attack it, and their coordinates. Scroll horizontally through a long list of attackers. A blue tint and inset outline mark the selected queen. Soft blue highlights trace its diagonals and red outlines mark its attackers. The selection follows the column as the solver runs. A zoomed view follows the selected queen if it moves off-screen, unless you pan away. Click the queen again or click an empty square to clear the selection. Esc also clears it when the run is over.
+
+During **Step** and **10/s** playback, queens glide between rows and flash green briefly when they become safe. Faster speeds and dense boards update the pieces instantly. The frame pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
+
+Use **Next conflict** or **Tab** to inspect the next attacked queen, and **Shift-Tab** to go back. When zoomed in, the view moves to the inspected queen.
+
+Use **+** and **−** below the board to zoom around the selected queen or the center. Scrolling over the board zooms around the pointer. The closest view shows eight squares across, so smaller boards already fit at maximum detail. Drag to pan and use **Fit** or double-click to return to the whole board.
+
+### Replay a run
+
+Once a run finishes or stops, **Replay** replaces Stop. Press it or **Shift-R** to watch the search again from the starting board. This also works after opening a run from History. Replay reconstructs the boards using the same solver, settings, and seed, up to the original final epoch or pass. Runs saved with older solver versions may follow a different path.
+
+Pause, resume, step, and change playback speed as usual. If playback is set to **Max**, replay starts at 10 steps per second and leaves your saved speed alone unless you change it. Finishing replay or pressing **Stop** brings back the original result, chart, and timing. **Reset** clears the board. Replay adds no history entry. Use **Run** or **Rerun** for a fresh measurement.
 
 ### Charts
 
-The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Hover over a chart to read any epoch's values.
+The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Both plots share a timeline.
+
+- **Hover** over either plot to preview the best board at that epoch or pass. Move away to return to the latest board or your pinned sample.
+- **Click or drag** to pin a board. A blue vertical line marks the pin on both plots. Use the **←** and **→** buttons beside the legend to move one recorded sample at a time. Click **Latest** or press **Esc** to return to the current board.
+- **Scroll** to zoom. When zoomed, drag to pan or **Shift-drag** to scrub. Double-click to clear the pin and show the whole run.
+
+The solver keeps running during inspection. The inspector, conflict count and iteration follow the preview. Dashes replace timing and restart statistics that were not recorded for that sample. Export still uses the whole run. **Compare A/B** shows values for both runs without changing the board.
+
+The app caches changes to the best board within an 8 MiB budget. Runs reopened from History snap to the nearest saved sample. Missing boards are reconstructed in the background using the original settings and seed. Older solver versions can produce different boards.
 
 - **Log scale** (on by default) keeps small best counts readable next to the population average.
-- Scroll over a chart to zoom around the pointer, drag to pan, and double-click to show the whole run again. Both charts share the zoom.
 - Click a legend entry to hide or show its series.
 
 ### Run history
 
-The **History** tab keeps the last 10 finished or stopped runs with their settings, outcome, best board, and up to 1,024 chart samples, and they are still there after a restart. Click a run to put it back on the board with its settings, or **Rerun** it. Pick one run as **A** and another as **B** to plot their best conflicts together under **Compare A/B**. The comparison notes whether the seeds match, and warns when board sizes or solvers differ. **Clear** forgets the saved runs.
+The **History** tab keeps the last 10 finished or stopped runs with their settings, outcome, best board, and up to 1,024 chart samples, and they are still there after a restart. Click a run to put it back on the board with its settings, or **Rerun** it. Pick one run as **A** and another as **B** to plot their best conflicts together under **Compare A/B**. The comparison notes whether the seeds match and warns when board sizes or solvers differ. The table below the chart shows the solver settings that differ, with one column for each run. A dash marks a setting that does not apply to that run. Scroll the table to see additional rows. **Clear** forgets the saved runs.
 
 Changing the solver, size, seed, preset, or a setting clears the board until you run again.
 
@@ -58,25 +88,30 @@ If the CSV cannot be saved, an alert says why.
 
 ### Theme and saved settings
 
+Use the checkerboard button between **Export** and **Theme** or the **View** menu to choose **Walnut** (the default), **Sage**, or **Slate**. You can switch board colors during a run without changing the search, zoom, or selected queen. The rounded frame glows green when the board is solved.
+
 **Theme** follows the system's light or dark appearance, or keeps the window **Dark** or **Light**. The title bar always follows the system.
 
-The app remembers the run settings, speed, theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. The run history is saved beside it in `history.json`. Missing or invalid values in either file fall back to the defaults; delete a file to start over. If a file is not valid JSON, the app starts without it and keeps the old file with a `.json.bad` extension.
+The app remembers the run settings, speed, board colors, window theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. The run history is saved beside it in `history.json`. Missing or invalid values in either file fall back to the defaults; delete a file to start over. If a file is not valid JSON, the app starts without it and keeps the old file with a `.json.bad` extension.
 
 ### Menus, tooltips, and keyboard shortcuts
 
-The **File**, **Edit**, **Run**, and **View** menus hold every action with its shortcut; an action that does not apply right now, such as changing the board size during a run, is greyed out and its shortcut does nothing. Hover over a button or value for a tooltip saying what it does, its shortcut, or why it is disabled. The line under the stats lists the most used shortcuts.
+The **File**, **Edit**, **Run**, and **View** menus hold every action with its shortcut; an action that does not apply right now, such as changing the board size during a run, is greyed out and its shortcut does nothing. Hover over a button or value for a tooltip saying what it does, its shortcut, or why it is disabled. The line under the board shows inspection tips until you select a queen.
 
 | Key | Action |
 |---|---|
 | Space | Run, pause, or resume |
 | → | Step one epoch or pass |
-| Esc | Stop, or clear the board's selection |
+| Esc | Leave timeline inspection, stop playback, or clear the board selection |
 | R | Reset the board |
+| ⇧R | Replay the displayed result |
 | ↑ / ↓ (or = / −) | Larger or smaller board, in the same steps as − and + |
 | N | New seed |
 | G / M | Genetic algorithm / min-conflicts |
 | 1–4 | Speed limit: 10, 100, 1,000 steps a second, or full speed |
 | Tab / ⇧Tab | Inspect the next / previous attacked queen |
+| ⌘= / ⌘− | Zoom the board in or out |
+| ⌘0 | Fit the whole board |
 | ⌘E | Export CSV |
 | ⇧⌘C | Copy CLI command |
 | ⌘Q | Quit |
@@ -102,7 +137,7 @@ scripts/bundle-macos.sh
 open target/release/bundle/N-Queens.app
 ```
 
-The script builds the release binary, wraps it with an `Info.plist` and `assets/AppIcon.icns` in `target/release/bundle/N-Queens.app`, and signs the bundle ad hoc. Drag the app into `/Applications` to keep it. `swift scripts/make-icon.swift` redraws the icon if you change its design.
+The script builds the release binary, wraps it with an `Info.plist` and `assets/AppIcon.icns` in `target/release/bundle/N-Queens.app`, and signs the bundle ad hoc. Drag the app into `/Applications` to keep it. The board and app icon share the Bold queen in `assets/queen.svg`. After editing the SVG, run `swift scripts/make-icon.swift` to regenerate the icon before bundling.
 
 ## Library
 

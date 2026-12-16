@@ -152,8 +152,8 @@ impl Scale {
             Self::Log { max } => {
                 let mut lines = vec![(0.0, Some(0.0))];
                 let mut labelled = 0.0;
-                let mut power = 1.0;
-                while power < max {
+                let powers = std::iter::successors(Some(1.0_f32), |power| Some(power * 10.0));
+                for power in powers.take_while(|&power| power < max) {
                     let fraction = self.fraction(power);
                     let fits =
                         fraction - labelled >= MIN_LABEL_GAP && 1.0 - fraction >= MIN_LABEL_GAP;
@@ -161,7 +161,6 @@ impl Scale {
                         labelled = fraction;
                     }
                     lines.push((fraction, fits.then_some(power)));
-                    power *= 10.0;
                 }
                 lines.push((1.0, Some(max)));
                 lines
@@ -192,6 +191,7 @@ pub struct Plot {
     /// Iterations marked with a vertical line, such as restarts.
     pub markers: Vec<u32>,
     pub crosshair: Option<Crosshair>,
+    pub pinned: Option<u32>,
     pub theme: &'static Theme,
 }
 
@@ -258,6 +258,7 @@ pub fn conflicts_plot(
         .collect(),
     });
     Plot {
+        pinned: None,
         span,
         scale: Scale::conflicts(highest, log),
         lines: average.into_iter().chain(best).collect(),
@@ -280,6 +281,7 @@ pub fn diversity_plot(
     theme: &'static Theme,
 ) -> Plot {
     Plot {
+        pinned: None,
         span,
         scale: Scale::SHARE,
         lines: vec![Line {
@@ -347,6 +349,7 @@ pub fn compare_plot(
             .collect(),
     });
     Plot {
+        pinned: None,
         span,
         scale: Scale::conflicts(highest, log),
         lines,
@@ -469,11 +472,16 @@ pub fn nice_ceiling(value: f32) -> f32 {
 
 /// The sample nearest a position across a chart showing `span`, from 0.0 to 1.0.
 pub fn sample_at(samples: &[Sample], span: Span, fraction: f32) -> Option<Sample> {
-    let last = samples.last()?;
+    // At fractional zoom boundaries, snap to a visible marker. Saved runs
+    // can have gaps wider than the zoomed span.
+    let first = samples.partition_point(|sample| f64::from(sample.iteration) < span.start);
+    let end = samples.partition_point(|sample| f64::from(sample.iteration) <= span.end);
+    let visible = samples.get(first..end)?;
+    let last = visible.last()?;
     let target = span
         .at(fraction.clamp(0.0, 1.0))
         .min(f64::from(last.iteration));
-    sample_near(samples, target)
+    sample_near(visible, target)
 }
 
 /// The sample nearest `iteration`, or `None` past the run's last iteration.
@@ -483,8 +491,14 @@ pub fn sample_near(samples: &[Sample], iteration: f64) -> Option<Sample> {
     if target > f64::from(last.iteration) {
         return None;
     }
-    let index = samples.partition_point(|sample| f64::from(sample.iteration) < target);
-    samples.get(index.min(samples.len() - 1)).copied()
+    let index = samples.partition_point(|sample| f64::from(sample.iteration) < iteration);
+    let next = samples.get(index).unwrap_or(last);
+    if let Some(previous) = index.checked_sub(1).and_then(|i| samples.get(i))
+        && iteration - f64::from(previous.iteration) < f64::from(next.iteration) - iteration
+    {
+        return Some(*previous);
+    }
+    Some(*next)
 }
 
 pub fn paint(bounds: Bounds<Pixels>, plot: &Plot, window: &mut Window) {
@@ -505,10 +519,25 @@ pub fn paint(bounds: Bounds<Pixels>, plot: &Plot, window: &mut Window) {
             paint_line(points, line.color, theme.panel, window);
         }
     });
+    if let Some(pin) = plot.pinned {
+        let fraction = x(pin);
+        if (0.0..=1.0).contains(&fraction) {
+            let left = (to_pixel(bounds, (fraction, 0.0)).x - px(1.0)).clamp(
+                bounds.left(),
+                bounds.right().max(bounds.left() + px(2.0)) - px(2.0),
+            );
+            window.paint_quad(fill(
+                Bounds::new(point(left, bounds.top()), size(px(2.0), bounds.size.height)),
+                rgb(theme.running),
+            ));
+        }
+    }
     if let Some(crosshair) = &plot.crosshair {
         let x = x(crosshair.iteration);
         if (0.0..=1.0).contains(&x) {
-            paint_vertical(bounds, x, theme.chart_crosshair, window);
+            if plot.pinned != Some(crosshair.iteration) {
+                paint_vertical(bounds, x, theme.chart_crosshair, window);
+            }
             for (value, color) in &crosshair.dots {
                 paint_dot(
                     to_pixel(bounds, (x, y(*value))),
@@ -703,6 +732,18 @@ mod tests {
         };
         assert_eq!(sample_at(&samples, zoomed, 0.0).unwrap().iteration, 20);
         assert_eq!(sample_at(&samples, zoomed, 0.5).unwrap().iteration, 30);
+    }
+
+    #[test]
+    fn sparse_history_snaps_to_the_closer_sample() {
+        let samples = [sample(0, 3, 5.0), sample(20, 1, 2.0)];
+        assert_eq!(sample_near(&samples, 1.0).unwrap().iteration, 0);
+        assert_eq!(sample_near(&samples, 11.0).unwrap().iteration, 20);
+        let span = Span {
+            start: 0.1,
+            end: 20.0,
+        };
+        assert_eq!(sample_at(&samples, span, 0.0).unwrap().iteration, 20);
     }
 
     #[test]

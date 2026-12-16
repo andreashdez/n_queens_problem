@@ -22,7 +22,7 @@ use super::{
 };
 use crate::gui::{
     presets::Preset,
-    theme::{Theme, ThemeChoice},
+    theme::{BoardTheme, Theme, ThemeChoice},
     widgets::tip,
 };
 
@@ -36,6 +36,7 @@ pub(super) enum Dropdown {
     Strategy,
     Speed,
     Theme,
+    BoardTheme,
     Export,
 }
 
@@ -47,6 +48,7 @@ impl Dropdown {
             Self::Strategy => SelectionStrategy::ALL.len(),
             Self::Speed => Speed::ALL.len(),
             Self::Theme => ThemeChoice::ALL.len(),
+            Self::BoardTheme => BoardTheme::ALL.len(),
             Self::Export => ExportItem::ALL.len(),
         }
     }
@@ -62,10 +64,15 @@ impl Dropdown {
             Self::Strategy => SelectionStrategy::ALL
                 .iter()
                 .position(|strategy| *strategy == app.config.ga.selection_strategy),
-            Self::Speed => Speed::ALL.iter().position(|speed| *speed == app.speed),
+            Self::Speed => Speed::ALL
+                .iter()
+                .position(|speed| *speed == app.playback_speed()),
             Self::Theme => ThemeChoice::ALL
                 .iter()
                 .position(|choice| *choice == app.theme_choice),
+            Self::BoardTheme => BoardTheme::ALL
+                .iter()
+                .position(|choice| *choice == app.board_theme),
             Self::Export => None,
         }
     }
@@ -85,10 +92,10 @@ impl Dropdown {
     }
 
     /// Whether the list can open now: the run settings only while no run holds them.
-    fn enabled(self, app: &NQueensApp) -> bool {
+    const fn enabled(self, app: &NQueensApp) -> bool {
         match self {
             Self::Presets | Self::Solver | Self::Strategy => app.is_idle(),
-            Self::Speed | Self::Theme | Self::Export => true,
+            Self::Speed | Self::Theme | Self::BoardTheme | Self::Export => true,
         }
     }
 }
@@ -175,6 +182,7 @@ impl NQueensApp {
             Dropdown::Presets => self.apply_preset(Preset::ALL[row], cx),
             Dropdown::Speed => self.select_speed(Speed::ALL[row], cx),
             Dropdown::Theme => self.select_theme(ThemeChoice::ALL[row], cx),
+            Dropdown::BoardTheme => self.select_board_theme(BoardTheme::ALL[row], cx),
             Dropdown::Solver => self.select_solver(Solver::ALL[row], cx),
             Dropdown::Strategy => self.select_strategy(SelectionStrategy::ALL[row], cx),
             Dropdown::Export => match ExportItem::ALL[row] {
@@ -273,6 +281,11 @@ impl NQueensApp {
                             } else {
                                 ""
                             }))
+                        })
+                        .when(which == Dropdown::BoardTheme, |label| {
+                            label
+                                .items_center()
+                                .child(super::toolbar::board_swatch(BoardTheme::ALL[index]).mr_2())
                         })
                         .child(row.label),
                 )

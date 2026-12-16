@@ -10,19 +10,22 @@
 mod batch_panel;
 mod board_panel;
 mod charts;
+mod comparison;
 mod driver;
 mod dropdown;
 mod field;
+mod inspector;
 mod keys;
 mod side;
 mod tabs;
+mod timeline;
 mod toolbar;
 
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::Cell, collections::HashSet, rc::Rc, time::Duration};
 
 use gpui::{
     Bounds, Context, Div, Entity, FocusHandle, Focusable, MouseButton, Pixels, Rgba, ScrollHandle,
-    SharedString, Size, Stateful, Subscription, Task, Window, div, prelude::*, px, rgb,
+    SharedString, Size, Stateful, Subscription, Task, Window, div, prelude::*, px, relative, rgb,
 };
 use n_queens_problem::{
     Solver,
@@ -34,28 +37,28 @@ pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     batch_panel::Batch,
     board_panel::{BoardDrag, BoardLayout, STATS_GAP, Stats, measure},
-    driver::{Drive, Phase, Request, Speed},
+    driver::{Drive, Phase, Replay, Request, Speed},
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
     keys::KEY_CONTEXT,
+    timeline::Timeline,
 };
 use super::{
-    board::Viewport,
+    board::{BoardMotion, Viewport},
     chart::{Samples, Shown, Span},
     history::{RunHistory, Slot},
     number_input::NumberInput,
     presets::Preset,
-    settings::{Direction, Setting},
+    settings::{Direction, Section, Setting},
     store::{Saved, SavedConfig, Store},
-    theme::{Theme, ThemeChoice},
+    theme::{BoardTheme, Theme, ThemeChoice},
     widgets::{
-        accent_button, button, compact, compact_button, fit_labels, format_elapsed, group_digits,
-        label, reserve_width, stat, tabular_figures, tip,
+        StatStyle, accent_button, button, compact, compact_button, fit_labels, format_elapsed,
+        group_digits, label, reserve_width, stat, tabular_figures, tip,
     },
 };
 
-/// The cards in the stats: status, epoch or pass, best conflicts, restarts, solver
-/// time, and speed.
+/// Status and best conflicts, iteration and solver time, restarts and throughput.
 const STAT_CARDS: u16 = 6;
 const MIN_BOARD_SIZE: u16 = 4;
 const MAX_BOARD_SIZE: u16 = 5_000;
@@ -116,11 +119,13 @@ enum ChartTab {
     Compare,
 }
 
-/// Where a drag across the charts started, to pan from there.
+/// A drag scrubs the full timeline, or pans from its original zoomed span.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ChartDrag {
     x: Pixels,
     span: Span,
+    pan: bool,
+    moved: bool,
 }
 
 pub struct NQueensApp {
@@ -131,12 +136,15 @@ pub struct NQueensApp {
     progress: Option<Rc<Progress>>,
     error: Option<SharedString>,
     phase: Phase,
+    replay: Option<Replay>,
     request: Option<Request>,
     /// The run's history, one sample per epoch or pass, appended as the driver reports.
     history: Samples,
+    timeline: Timeline,
 
     /// The column of the queen being inspected.
     selected_queen: Option<usize>,
+    board_motion: BoardMotion,
     /// The board square under the pointer, as `(column, row)`.
     hovered_square: Option<(usize, usize)>,
     /// Where the board was last painted, to map the pointer to a square.
@@ -160,8 +168,11 @@ pub struct NQueensApp {
     /// The history entry the board shows, if it shows a finished run.
     shown_entry: Option<u32>,
     side_tab: SideTab,
+    /// Disclosure state survives tab, solver, and preset changes in this window.
+    expanded_sections: HashSet<Section>,
     /// Where the side panel's tab is scrolled to, for its scroll indicator.
     side_scroll: ScrollHandle,
+    differences_scroll: ScrollHandle,
     /// The side panel's tab strip, focused by clicking a tab so ← and → move through it.
     side_tabs_focus: FocusHandle,
     /// The open dropdown list, if any.
@@ -185,6 +196,7 @@ pub struct NQueensApp {
     plot_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 
     theme_choice: ThemeChoice,
+    board_theme: BoardTheme,
     /// Where settings are saved; `None` keeps them in memory only, as in tests.
     store: Option<Store>,
     /// The window's size, saved so the next launch opens at the same size.
@@ -209,7 +221,7 @@ impl NQueensApp {
     ) -> Self {
         let app = Self::from_saved(cx, saved);
         app.focus_handle.focus(window, cx);
-        keys::check_theme(app.theme_choice);
+        keys::check_appearance(app.theme_choice, app.board_theme);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
         let subscriptions = vec![
@@ -255,13 +267,16 @@ impl NQueensApp {
     fn from_saved(cx: &mut Context<Self>, saved: &Saved) -> Self {
         Self {
             config: saved.run.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE),
-            speed: Speed::from_name(&saved.speed).unwrap_or(Speed::Max),
+            speed: Speed::from_name(&saved.speed).unwrap_or(Speed::Slow),
             progress: None,
             error: None,
             phase: Phase::Idle,
+            replay: None,
             request: None,
             history: Samples::default(),
+            timeline: Timeline::default(),
             selected_queen: None,
+            board_motion: BoardMotion::default(),
             hovered_square: None,
             board_bounds: Rc::default(),
             board_layout: Rc::default(),
@@ -273,7 +288,9 @@ impl NQueensApp {
             batch: Batch::default(),
             shown_entry: None,
             side_tab: SideTab::Settings,
+            expanded_sections: HashSet::from([Section::General, Section::Algorithm]),
             side_scroll: ScrollHandle::new(),
+            differences_scroll: ScrollHandle::new(),
             side_tabs_focus: cx.focus_handle(),
             dropdown: None,
             dropdown_focus: cx.focus_handle(),
@@ -289,6 +306,7 @@ impl NQueensApp {
             },
             shown_runs: [true; 2],
             plot_bounds: Rc::default(),
+            board_theme: BoardTheme::from_name(&saved.board_theme),
             theme_choice: ThemeChoice::from_name(&saved.theme).unwrap_or(ThemeChoice::System),
             store: None,
             window_size: None,
@@ -304,6 +322,7 @@ impl NQueensApp {
             run: SavedConfig::from(&self.config),
             speed: self.speed.name().to_owned(),
             theme: self.theme_choice.name().to_owned(),
+            board_theme: self.board_theme.label().to_ascii_lowercase(),
             log_scale: self.log_scale,
             window_width: self.window_size.map(|size| size.width.into()),
             window_height: self.window_size.map(|size| size.height.into()),
@@ -351,8 +370,14 @@ impl NQueensApp {
         let Some(entry) = self.runs.get(id) else {
             return;
         };
+        self.timeline = Timeline::default();
+        self.chart_hover = None;
+        self.chart_drag = None;
         self.config = entry.config;
-        self.progress = Some(Rc::new(entry.progress.clone()));
+        self.board_motion = BoardMotion::default();
+        let progress = Rc::new(entry.progress.clone());
+        self.timeline.remember(Rc::clone(&progress));
+        self.progress = Some(progress);
         self.history.replace(&entry.samples);
         self.error = None;
         self.selected_queen = None;
@@ -377,7 +402,9 @@ impl NQueensApp {
 
     /// Picks a run as A or B, and shows the comparison once both are picked.
     fn pick_run(&mut self, slot: Slot, id: u32, cx: &mut Context<Self>) {
+        self.return_to_latest();
         self.runs.pick(slot, id);
+        self.differences_scroll = ScrollHandle::new();
         self.chart_span = None;
         self.chart_tab = if self.runs.pair().is_some() {
             ChartTab::Compare
@@ -388,6 +415,7 @@ impl NQueensApp {
     }
 
     fn clear_history(&mut self, cx: &mut Context<Self>) {
+        self.return_to_latest();
         self.runs.clear();
         self.write_history();
         self.shown_entry = None;
@@ -455,6 +483,12 @@ impl NQueensApp {
     fn select_speed(&mut self, speed: Speed, cx: &mut Context<Self>) {
         // Speed only paces the driver, so a run in progress keeps going at the new pace.
         self.speed = speed;
+        if speed != Speed::Slow {
+            self.board_motion.stop_pieces();
+        }
+        if let Some(replay) = &mut self.replay {
+            replay.speed = speed;
+        }
         self.persist(cx);
         cx.notify();
     }
@@ -468,6 +502,18 @@ impl NQueensApp {
         if self.error.is_some() {
             return ("Error", rgb(theme.error));
         }
+        if self.timeline.inspecting() {
+            let label = if self.timeline.unavailable {
+                "Unavailable"
+            } else if self.timeline.loading() {
+                "Loading…"
+            } else if self.timeline.pinned() {
+                "Pinned"
+            } else {
+                "Preview"
+            };
+            return (label, rgb(theme.running));
+        }
         match self.request {
             Some(Request::Stop) => return ("Stopping", rgb(theme.warning)),
             Some(Request::Pause) => return ("Pausing", rgb(theme.running)),
@@ -479,32 +525,104 @@ impl NQueensApp {
         match self.progress.as_ref().map(|progress| progress.stop_reason) {
             None if self.is_idle() => ("Ready", rgb(theme.muted_text)),
             None => ("Starting", rgb(theme.running)),
+            Some(None) if self.replay.is_some() => ("Replaying", rgb(theme.running)),
             Some(None) => ("Running", rgb(theme.running)),
             Some(Some(reason)) => outcome(reason, theme),
         }
+    }
+
+    /// The bar shows the share of the iteration budget used, even if a run solves early.
+    fn iteration_stat(&self, theme: &'static Theme) -> impl IntoElement {
+        let name = match self.config.solver {
+            Solver::Ga => "Epoch",
+            Solver::MinConflicts => "Pass",
+        };
+        let progress = self.displayed().map(Rc::as_ref);
+        let limit = group_digits(progress.map_or_else(
+            || self.config.iteration_limit(),
+            |progress| progress.iteration_limit,
+        ));
+        let iteration = self.displayed_iteration();
+        let count = iteration.map_or_else(
+            || "—".to_owned(),
+            |iteration| format!("{} / {limit}", group_digits(iteration)),
+        );
+        stat(theme, name, count, StatStyle::Secondary)
+            .relative()
+            // With tabular figures no count is wider than its limit.
+            .child(reserve_width(format!("{limit} / {limit}")))
+            .child(measure(&self.board_layout, |layout, bounds| {
+                layout.card_width = Some(bounds.size.width);
+            }))
+            .when_some(progress, |card, progress| {
+                #[allow(
+                    clippy::cast_precision_loss,
+                    reason = "The fraction only sizes a small bar."
+                )]
+                let used =
+                    iteration.unwrap_or_default() as f32 / progress.iteration_limit.max(1) as f32;
+                card.child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_2()
+                        .right_2()
+                        .h(px(3.0))
+                        .rounded_full()
+                        .bg(rgb(theme.button))
+                        .debug_selector(|| "budget-track".to_owned())
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(used.min(1.0)))
+                                .rounded_full()
+                                .bg(rgb(theme.running))
+                                .debug_selector(|| "budget-used".to_owned()),
+                        ),
+                )
+            })
+            .id("iteration-stat")
+            .tooltip(tip(
+                theme,
+                "Steps taken out of the allowed maximum. A solution can be found at any step.",
+            ))
     }
 
     /// The stats as a column when `stacked`, else as a row of equal cards, in two
     /// rows of three when the area is too narrow for one.
     fn render_stats(&self, stacked: bool, theme: &'static Theme) -> impl IntoElement {
         let (status, status_color) = self.status(theme);
-        let iteration_label = match self.config.solver {
-            Solver::Ga => "Epoch",
-            Solver::MinConflicts => "Pass",
+        let progress = self.displayed().map(Rc::as_ref);
+        // Timing, throughput and restart counts describe the full run. They
+        // aren't measured at each point on the timeline.
+        let show = |format: fn(&Progress) -> String| {
+            progress
+                .filter(|_| !self.timeline.inspecting())
+                .map_or_else(|| "—".to_owned(), format)
         };
-        let progress = self.progress.as_deref();
-        let show =
-            |format: fn(&Progress) -> String| progress.map_or_else(|| "—".to_owned(), format);
-        // With tabular figures, no count of the run is wider than its limit.
-        let limit = group_digits(progress.map_or_else(
-            || self.config.iteration_limit(),
-            |progress| progress.iteration_limit,
+        let conflicts_color = if progress.is_some_and(|p| p.stop_reason == Some(StopReason::Solved))
+        {
+            theme.solved
+        } else {
+            theme.text
+        };
+
+        let throughput = stat(
+            theme,
+            rate_label(self.config.solver),
+            show(iteration_rate),
+            StatStyle::Tertiary,
+        )
+        .id("solver-rate")
+        .tooltip(tip(
+            theme,
+            "Average steps per second of solver time, excluding pauses and playback delays",
         ));
 
         div()
             .flex()
             .flex_col()
-            .when(!stacked, |stats| stats.items_center())
+            .when(!stacked, Styled::items_center)
             .gap_2()
             .child(
                 div()
@@ -517,54 +635,35 @@ impl NQueensApp {
                         }
                     })
                     .gap(px(STATS_GAP))
-                    .child(stat(theme, "Status", status, Some(status_color)))
-                    .child(
-                        stat(
-                            theme,
-                            iteration_label,
-                            show(|progress| {
-                                format!(
-                                    "{} / {}",
-                                    group_digits(progress.iteration),
-                                    group_digits(progress.iteration_limit)
-                                )
-                            }),
-                            None,
-                        )
-                        .relative()
-                        .child(reserve_width(format!("{limit} / {limit}")))
-                        // The widest card, whose width every card in a row takes.
-                        .child(measure(
-                            &self.board_layout,
-                            |layout, bounds| {
-                                layout.card_width = Some(bounds.size.width);
-                            },
-                        )),
-                    )
+                    .child(stat(
+                        theme,
+                        "Status",
+                        status,
+                        StatStyle::Primary(status_color),
+                    ))
                     .child(stat(
                         theme,
                         "Best conflicts",
-                        show(|progress| group_digits(progress.board.get_conflicts_sum())),
-                        None,
+                        progress.map_or_else(
+                            || "—".to_owned(),
+                            |p| group_digits(p.board.get_conflicts_sum()),
+                        ),
+                        StatStyle::Primary(rgb(conflicts_color)),
+                    ))
+                    .child(self.iteration_stat(theme))
+                    .child(stat(
+                        theme,
+                        "Solver time",
+                        show(|progress| format_elapsed(progress.elapsed)),
+                        StatStyle::Secondary,
                     ))
                     .child(stat(
                         theme,
                         "Restarts",
                         show(|progress| group_digits(progress.restarts)),
-                        None,
+                        StatStyle::Tertiary,
                     ))
-                    .child(stat(
-                        theme,
-                        "Solver time",
-                        show(|progress| format_elapsed(progress.elapsed)),
-                        None,
-                    ))
-                    .child(stat(
-                        theme,
-                        rate_label(self.config.solver),
-                        show(iteration_rate),
-                        None,
-                    )),
+                    .child(throughput),
             )
             .when_some(self.error.clone(), |stats, error| {
                 stats.child(
@@ -578,7 +677,7 @@ impl NQueensApp {
             })
     }
 
-    /// The bar over the board: the run controls at its left, Export and Theme at its
+    /// The bar over the board: the run controls at its left, export and appearance at its
     /// right, on a second line when the board is too narrow for one.
     fn render_bar(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
         div()
@@ -606,7 +705,11 @@ impl NQueensApp {
         } else {
             "Pause the run to step through it"
         };
-        let cancel_tip = if can_stop_run {
+        let cancel_tip = if self.timeline.inspecting() && can_stop_run {
+            "Stop playback. Esc returns to the latest board."
+        } else if self.replay.is_some() {
+            "End replay and return to the original result (Esc)"
+        } else if can_stop_run {
             "Stop the run and keep its board (Esc)"
         } else if self.request == Some(Request::Stop) {
             "Stopping…"
@@ -615,11 +718,53 @@ impl NQueensApp {
         };
         let reset_tip = if !reset_enabled {
             "The board is already clear"
-        } else if self.is_idle() {
+        } else if self.is_idle() || self.replay.is_some() {
             "Clear the board (R)"
         } else {
             "Clear the board; the run is kept in the history as stopped (R)"
         };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(main_button)
+            .child(
+                compact_button(theme, "step", "Step", can_step)
+                    .tooltip(tip(theme, step_tip))
+                    .when(can_step, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
+                    }),
+            )
+            .child(fit_labels(
+                if self.can_replay() {
+                    compact_button(theme, "replay", "Replay", true)
+                        .debug_selector(|| "Replay".to_owned())
+                        .tooltip(tip(
+                            theme,
+                            "Watch again without adding to history (⇧R). Max replays at 10 steps/s.",
+                        ))
+                        .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))
+                } else {
+                    compact_button(theme, "stop", "■ Stop", can_stop_run)
+                        .tooltip(tip(theme, cancel_tip))
+                        .when(can_stop_run, |button| {
+                            button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+                        })
+                },
+                &["■ Stop", "Replay"],
+            ))
+            .child(
+                compact_button(theme, "reset", "Reset", reset_enabled)
+                    .tooltip(tip(theme, reset_tip))
+                    .when(reset_enabled, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))
+                    }),
+            )
+            .child(label(theme, "Playback").ml_1())
+            .child(self.render_playback(theme, cx))
+    }
+
+    fn render_playback(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let iterations = match self.config.solver {
             Solver::Ga => "epochs",
             Solver::MinConflicts => "passes",
@@ -632,12 +777,12 @@ impl NQueensApp {
                 "speed",
                 format!(
                     "{} {}",
-                    self.speed.label(),
+                    self.playback_speed().label(),
                     if speed_open { "▴" } else { "▾" }
                 ),
                 true,
             ),
-            &["10 ▾", "100 ▾", "1k ▾", "Max ▾"],
+            &["10/s ▾", "100/s ▾", "1k/s ▾", "Max ▾"],
         );
         let speed_rows = Speed::ALL
             .into_iter()
@@ -652,44 +797,14 @@ impl NQueensApp {
                     shortcut: Some(key),
                 }
             });
-        let speed = self.dropdown(
+        self.dropdown(
             Dropdown::Speed,
             speed_toggle,
             format!("The most {iterations} a run takes a second (1–4)"),
             speed_rows,
             theme,
             cx,
-        );
-
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(main_button)
-            .child(
-                compact_button(theme, "step", "Step", can_step)
-                    .tooltip(tip(theme, step_tip))
-                    .when(can_step, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
-                    }),
-            )
-            .child(
-                compact_button(theme, "stop", "■ Stop", can_stop_run)
-                    .tooltip(tip(theme, cancel_tip))
-                    .when(can_stop_run, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
-                    }),
-            )
-            .child(
-                compact_button(theme, "reset", "Reset", reset_enabled)
-                    .tooltip(tip(theme, reset_tip))
-                    .when(reset_enabled, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))
-                    }),
-            )
-            .child(div().w(px(16.0)))
-            .child(label(theme, rate_label(self.config.solver)))
-            .child(speed)
+        )
     }
 
     /// Run, Resume, or Pause, whichever the run's phase allows.
@@ -782,30 +897,38 @@ impl Render for NQueensApp {
 /// when that leaves the board at least as large, as in a window wider than it is
 /// tall. The heights and width here are the layout's, rounded.
 fn stats_beside(viewport: Size<Pixels>) -> bool {
-    /// The padding around the window's content.
-    const PADDING: f32 = 16.0;
+    /// Combined padding on opposite edges of the window.
+    const PADDING: f32 = 2.0 * 16.0;
     /// The gap before the side column.
     const GAP: f32 = 24.0;
     /// The control bar above the board, and the gap under it.
-    const ABOVE: f32 = 41.0;
+    const ABOVE: f32 = 41.0 + inspector::INSPECTOR_HEIGHT;
     /// A stat card's width and height.
     const CARD: (f32, f32) = (118.0, 51.0);
     /// The stack of stats beside the board, and the gap between them.
     const STACK: f32 = CARD.0 + 16.0;
-    let width = f32::from(viewport.width) - 2.0 * PADDING - GAP - CHART_PANEL_WIDTH;
-    let height = f32::from(viewport.height) - 2.0 * PADDING - ABOVE;
+    let width = f32::from(viewport.width) - PADDING - GAP - CHART_PANEL_WIDTH;
+    let height = f32::from(viewport.height) - PADDING - ABOVE;
     // A row of stats under the board, and the gap over it; two rows when one does not
     // fit across, as `BoardLayout::stats_columns` decides.
-    let cards = f32::from(STAT_CARDS);
-    let rows = if width >= cards * CARD.0 + (cards - 1.0) * STATS_GAP {
+    // Include a gap between adjacent cards, with no trailing gap.
+    let extent = |count: f32, length: f32| count.mul_add(length + STATS_GAP, -STATS_GAP);
+    let rows = if width >= extent(f32::from(STAT_CARDS), CARD.0) {
         1.0
     } else {
         2.0
     };
-    let under_stats = 16.0 + rows * CARD.1 + (rows - 1.0) * STATS_GAP;
+    let under_stats = 16.0 + extent(rows, CARD.1);
     let beside = (width - STACK).min(height);
     let under = width.min(height - under_stats);
     beside >= under
+}
+
+const fn strategy_label(strategy: SelectionStrategy) -> &'static str {
+    match strategy {
+        SelectionStrategy::Roulette => "Roulette",
+        SelectionStrategy::Tournament => "Tournament",
+    }
 }
 
 const fn solver_label(solver: Solver) -> &'static str {
@@ -815,7 +938,7 @@ const fn solver_label(solver: Solver) -> &'static str {
     }
 }
 
-/// The speed of a solver's steps, as the stats and the speed limit name it.
+/// The solver's throughput, independent of the playback limit.
 const fn rate_label(solver: Solver) -> &'static str {
     match solver {
         Solver::Ga => "Epochs/s",

@@ -318,52 +318,10 @@ impl NQueensApp {
         let value = |name: &'static str, text: String| {
             setting_row(theme, name).child(div().text_sm().child(text))
         };
-        let idle = self.is_idle();
-        let rows = results.iter().enumerate().map(|(index, run)| {
-            let seed = run.seed;
-            let (status, status_color) = outcome(run.stop_reason, theme);
-            // Drawn like a History entry: a title, its outcome under it, in a bordered box.
-            div()
-                .id(("batch-run", index))
-                .flex()
-                .flex_col()
-                .gap_1()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(theme.button))
-                .tooltip(tip(
-                    theme,
-                    if idle {
-                        "Load these settings with this seed; Run replays the run on the board"
-                    } else {
-                        LOCKED_TIP
-                    },
-                ))
-                .when(idle, |row| {
-                    row.cursor_pointer()
-                        .hover(|style| style.bg(rgb(theme.button)))
-                        .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
-                })
-                .child(
-                    div()
-                        .text_sm()
-                        .child(format!("seed {}", group_digits(seed))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .text_xs()
-                        .child(div().text_color(status_color).child(status))
-                        .child(div().text_color(rgb(theme.muted_text)).child(format!(
-                            "· {iteration_name} {} · {}",
-                            group_digits(run.iteration),
-                            format_elapsed(run.elapsed)
-                        ))),
-                )
-        });
+        let rows = results
+            .iter()
+            .enumerate()
+            .map(|(index, run)| self.render_batch_row(index, run, iteration_name, theme, cx));
 
         div()
             .pt_2()
@@ -403,5 +361,60 @@ impl NQueensApp {
             ))
             .child(value("Best conflicts", best_conflicts))
             .children(rows)
+    }
+
+    /// A finished run that loads its settings and seed when clicked.
+    fn render_batch_row(
+        &self,
+        index: usize,
+        run: &BatchRun,
+        iteration_name: &str,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let idle = self.is_idle();
+        let seed = run.seed;
+        let (status, status_color) = outcome(run.stop_reason, theme);
+        // Drawn like a History entry: a title, its outcome under it, in a bordered box.
+        div()
+            .id(("batch-run", index))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(rgb(theme.button))
+            .tooltip(tip(
+                theme,
+                if idle {
+                    "Load these settings with this seed; Run replays the run on the board"
+                } else {
+                    LOCKED_TIP
+                },
+            ))
+            .when(idle, |row| {
+                row.cursor_pointer()
+                    .hover(|style| style.bg(rgb(theme.button)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
+            })
+            .child(
+                div()
+                    .text_sm()
+                    .child(format!("seed {}", group_digits(seed))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .text_xs()
+                    .child(div().text_color(status_color).child(status))
+                    .child(div().text_color(rgb(theme.muted_text)).child(format!(
+                        "· {iteration_name} {} · {}",
+                        group_digits(run.iteration),
+                        format_elapsed(run.elapsed)
+                    ))),
+            )
     }
 }

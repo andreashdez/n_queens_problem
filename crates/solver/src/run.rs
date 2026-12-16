@@ -280,16 +280,41 @@ impl Run {
     ///
     /// Takes at least one step when `max_steps` allows, so a slow epoch cannot stall the run.
     pub fn step_up_to(&mut self, max_steps: u32, budget: Duration) -> u32 {
+        self.step_with_improvements(max_steps, budget, |_| {})
+    }
+
+    /// Like [`Self::step_up_to`], reporting each new best board even when a
+    /// single time slice spans many steps. The caller can read the starting
+    /// board with [`Self::progress`] before the first step.
+    pub fn step_with_improvements(
+        &mut self,
+        max_steps: u32,
+        budget: Duration,
+        mut improved: impl FnMut(&Self),
+    ) -> u32 {
         let started_at = Instant::now();
         let mut taken = 0;
+        let mut best = self.best_conflicts();
         while taken < max_steps && self.step() {
             taken += 1;
+            let conflicts = self.best_conflicts();
+            if conflicts < best {
+                best = conflicts;
+                improved(self);
+            }
             if started_at.elapsed() >= budget {
                 break;
             }
         }
         self.elapsed += started_at.elapsed();
         taken
+    }
+
+    fn best_conflicts(&self) -> u32 {
+        match &self.search {
+            Search::Ga(state) => state.algorithm.get_best_chromosome().get_conflicts_sum(),
+            Search::MinConflicts(_) => self.passes.last().map_or(u32::MAX, |p| p.best_conflicts),
+        }
     }
 
     /// Whether the run has stopped, for any reason.

@@ -297,7 +297,7 @@ pub fn comparison_notes([a, b]: [&Entry; 2]) -> Vec<(String, bool)> {
     }
     if a.config.solver != b.config.solver {
         notes.push((
-            "A GA epoch and a min-conflicts pass are different amounts of work.".to_owned(),
+            "Epochs and passes measure different amounts of work.".to_owned(),
             true,
         ));
     }

@@ -32,6 +32,10 @@ fn main() {
     }
 
     gpui_platform::application().run(|cx: &mut App| {
+        #[cfg(target_os = "macos")]
+        cx.set_reduce_motion(
+            objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),
+        );
         cx.bind_keys(app::key_bindings());
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.set_menus(app::menus());

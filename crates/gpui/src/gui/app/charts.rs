@@ -1,12 +1,12 @@
 //! The chart panel: the run on the board, or runs A and B compared. Scrolling zooms
-//! around the pointer, dragging pans, double-clicking shows the whole run again, and
+//! around the pointer, dragging scrubs or pans, double-clicking resets the view, and
 //! clicking a legend entry hides or shows its series.
 
 use std::rc::Rc;
 
 use gpui::{
-    Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Rems,
-    ScrollEvent, SharedString, Stateful, canvas, div, prelude::*, px, relative, rems, rgb,
+    Context, ElementId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    Rems, ScrollEvent, SharedString, Stateful, canvas, div, prelude::*, px, relative, rems, rgb,
 };
 use n_queens_problem::{Solver, run::Sample};
 
@@ -15,7 +15,10 @@ use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{accent_button, beside_segmented, board_size, group_digits, join_parts, label, tip},
+    widgets::{
+        accent_button, beside_segmented, board_size, compact_button, group_digits, join_parts,
+        label, tip,
+    },
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -36,7 +39,6 @@ struct Charts {
     legend: Vec<LegendEntry>,
     iteration_name: &'static str,
     last_iteration: u32,
-    notes: Vec<(String, bool)>,
 }
 
 struct LegendEntry {
@@ -99,31 +101,62 @@ impl NQueensApp {
         }
     }
 
-    /// Redraws only when the span or the hovered iteration changes, not on every
-    /// pixel the pointer moves.
-    fn move_over_chart(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some((fraction, width)) = self.plot_fraction(event.position) else {
-            return;
-        };
-        let span_before = self.visible_span();
-        let hovered_before = self.hovered_iteration(span_before);
-        if let Some(drag) = self
-            .chart_drag
-            .filter(|_| event.pressed_button == Some(MouseButton::Left))
-        {
-            let moved = f64::from((drag.x - event.position.x) / width);
-            let last = self.chart_last_iteration();
-            self.set_span(Some(drag.span.pan(moved, last)));
-        }
-        self.chart_hover = Some(fraction);
+    /// Keep a stepped pin visible even when the plot is zoomed in.
+    fn pin_sample(&mut self, sample: Sample, cx: &mut Context<Self>) {
         let span = self.visible_span();
-        if span != span_before || self.hovered_iteration(span) != hovered_before {
+        let iteration = f64::from(sample.iteration);
+        if !(span.start..=span.end).contains(&iteration) {
+            let shift = (iteration - span.at(0.5)) / span.width();
+            self.set_span(Some(span.pan(shift, self.chart_last_iteration())));
+        }
+        self.timeline.pin = Some(sample);
+        self.inspect_sample(Some(sample), cx);
+        cx.notify();
+    }
+
+    /// The two Progress plots share one cursor. Comparisons keep their own
+    /// readout because an iteration can represent two different boards.
+    fn track_chart(&mut self, fraction: f32, pin: bool, cx: &mut Context<Self>) {
+        let span = self.visible_span();
+        let before = self.hovered_iteration(span);
+        self.chart_hover = Some(fraction);
+        if self.compared().is_none() && self.history.len() > 1 {
+            let sample = chart::sample_at(&self.history, span, fraction);
+            if pin {
+                self.timeline.pin = sample;
+            }
+            self.inspect_sample(sample, cx);
+        }
+        if pin || before != self.hovered_iteration(span) {
             cx.notify();
         }
     }
 
+    fn move_over_chart(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some((fraction, width)) = self.plot_fraction(event.position) else {
+            return;
+        };
+        let scrub = if let Some(mut drag) = self
+            .chart_drag
+            .filter(|_| event.pressed_button == Some(MouseButton::Left))
+        {
+            drag.moved |= (drag.x - event.position.x).abs() >= px(3.0);
+            self.chart_drag = Some(drag);
+            if drag.pan && drag.moved {
+                let moved = f64::from((drag.x - event.position.x) / width);
+                self.set_span(Some(drag.span.pan(moved, self.chart_last_iteration())));
+                cx.notify();
+            }
+            !drag.pan
+        } else {
+            false
+        };
+        self.track_chart(fraction, scrub, cx);
+    }
+
     fn leave_chart(&mut self, cx: &mut Context<Self>) {
         if self.chart_hover.take().is_some() {
+            self.inspect_sample(None, cx);
             cx.notify();
         }
     }
@@ -131,18 +164,28 @@ impl NQueensApp {
     fn press_chart(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         if event.click_count >= 2 {
             self.chart_span = None;
-            self.chart_drag = None;
-        } else {
+            self.return_to_latest();
+        } else if let Some((fraction, _)) = self.plot_fraction(event.position) {
+            let pan =
+                self.compared().is_some() || (self.chart_span.is_some() && !event.modifiers.shift);
             self.chart_drag = Some(ChartDrag {
                 x: event.position.x,
                 span: self.visible_span(),
+                pan,
+                moved: false,
             });
+            self.track_chart(fraction, !pan, cx);
         }
         cx.notify();
     }
 
-    const fn release_chart(&mut self) {
-        self.chart_drag = None;
+    fn release_chart(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if let Some(drag) = self.chart_drag.take()
+            && (!drag.pan || !drag.moved)
+            && let Some((fraction, _)) = self.plot_fraction(event.position)
+        {
+            self.track_chart(fraction, true, cx);
+        }
     }
 
     /// Vertical scrolling zooms around the pointer; horizontal scrolling pans.
@@ -160,6 +203,7 @@ impl NQueensApp {
         } else {
             self.set_span(Some(span.pan(f64::from(-delta.x / width), last)));
         }
+        self.track_chart(fraction, false, cx);
         cx.notify();
     }
 
@@ -167,7 +211,7 @@ impl NQueensApp {
     /// Before a run, it says how to move around the charts instead.
     pub(super) fn chart_readout(&self, hovered: Option<Sample>) -> String {
         let Some(sample) = hovered.or_else(|| self.history.last().copied()) else {
-            return "Run to chart it · scroll zooms, drag pans, double-click resets".to_owned();
+            return "Run to chart it · hover to preview · drag to scrub".to_owned();
         };
         let (iteration_label, average_label) = series_labels(self.config.solver);
         let mut parts = vec![
@@ -195,17 +239,29 @@ impl NQueensApp {
     }
 
     fn run_charts(&self, span: Span, theme: &'static Theme) -> Charts {
-        let hovered = self
-            .chart_hover
-            .and_then(|fraction| chart::sample_at(&self.history, span, fraction));
+        let hovered = self.timeline.target.or_else(|| {
+            self.chart_hover
+                .and_then(|fraction| chart::sample_at(&self.history, span, fraction))
+        });
         let (iteration_name, average_label) = series_labels(self.config.solver);
         let shown = self.shown_series;
         let buckets = self.history.buckets(span);
+        let mark = |mut plot: Plot| {
+            plot.pinned = self.timeline.pin.map(|sample| sample.iteration);
+            plot
+        };
         Charts {
             readout: self.chart_readout(hovered),
-            conflicts: chart::conflicts_plot(&buckets, span, hovered, shown, self.log_scale, theme),
+            conflicts: mark(chart::conflicts_plot(
+                &buckets,
+                span,
+                hovered,
+                shown,
+                self.log_scale,
+                theme,
+            )),
             diversity: (self.config.solver == Solver::Ga)
-                .then(|| chart::diversity_plot(&buckets, span, hovered, theme)),
+                .then(|| mark(chart::diversity_plot(&buckets, span, hovered, theme))),
             legend: vec![
                 LegendEntry {
                     id: "legend-best",
@@ -224,7 +280,6 @@ impl NQueensApp {
             ],
             iteration_name,
             last_iteration: self.history.last().map_or(0, |sample| sample.iteration),
-            notes: Vec::new(),
         }
     }
 
@@ -241,9 +296,11 @@ impl NQueensApp {
                         .stop_reason
                         .map_or("Unfinished", |reason| outcome(reason, theme).0);
                     format!(
-                        "{slot} #{}: {outcome} at {} {}",
-                        group_digits(entry.id),
-                        iteration_name.to_lowercase(),
+                        "{slot} {outcome} at {} {}",
+                        match entry.config.solver {
+                            Solver::Ga => "epoch",
+                            Solver::MinConflicts => "pass",
+                        },
                         group_digits(entry.progress.iteration)
                     )
                 };
@@ -299,7 +356,6 @@ impl NQueensApp {
             ],
             iteration_name,
             last_iteration: last(a).max(last(b)),
-            notes: history::comparison_notes(pair),
         }
     }
 
@@ -329,7 +385,7 @@ impl NQueensApp {
             })
             .collect();
 
-        let conflicts = Rc::new(charts.conflicts);
+        let conflicts = charts.conflicts;
         let conflicts_plot = {
             let plot_bounds = Rc::clone(&self.plot_bounds);
             canvas(
@@ -345,16 +401,6 @@ impl NQueensApp {
             )
             .flex_1()
         });
-        let legend = charts.legend.into_iter().map(|entry| {
-            let toggle = entry.toggle;
-            legend_entry(theme, entry.id, entry.color, entry.name, entry.shown)
-                .tooltip(tip(theme, "Hide or show this series"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    toggle(this);
-                    cx.notify();
-                }))
-        });
-
         // The panel takes the height the side panel leaves, and the plots grow into it.
         div()
             .flex_1()
@@ -365,7 +411,7 @@ impl NQueensApp {
             .rounded_lg()
             .bg(rgb(theme.panel))
             .child(self.render_chart_header(theme, cx))
-            .child(div().flex().flex_wrap().gap_3().children(legend))
+            .child(self.render_legend(charts.legend, theme, cx))
             // The side column fits a run's readout on one line; a longer one, such as a
             // comparison's summary, wraps onto a second.
             .child(
@@ -415,14 +461,81 @@ impl NQueensApp {
                             ))
                     }),
             )
-            .children(charts.notes.into_iter().map(|(note, warning)| {
-                let color = if warning {
-                    theme.warning
-                } else {
-                    theme.muted_text
-                };
-                div().text_xs().text_color(rgb(color)).child(note)
-            }))
+            .children(compared.map(|pair| self.comparison_details(pair, theme)))
+    }
+
+    fn render_legend(
+        &self,
+        entries: Vec<LegendEntry>,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> gpui::Div {
+        let legend = entries.into_iter().map(|entry| {
+            let toggle = entry.toggle;
+            legend_entry(theme, entry.id, entry.color, entry.name, entry.shown)
+                .tooltip(tip(theme, "Hide or show this series"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    toggle(this);
+                    cx.notify();
+                }))
+        });
+
+        div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap_3()
+            .children(legend)
+            .when(self.compared().is_none() && self.history.len() > 1, |row| {
+                row.child(self.timeline_control(theme, cx))
+            })
+    }
+
+    fn timeline_control(&self, theme: &'static Theme, cx: &Context<Self>) -> gpui::Div {
+        let control = div()
+            .ml_auto()
+            .h(px(24.0))
+            .flex()
+            .items_center()
+            .text_xs()
+            .text_color(rgb(theme.muted_text));
+        if let Some(pin) = self.timeline.pin {
+            let index = self
+                .history
+                .partition_point(|sample| sample.iteration < pin.iteration);
+            let step = |delta: isize, id: &'static str, text: &'static str, hint: &'static str| {
+                let next = index
+                    .checked_add_signed(delta)
+                    .and_then(|i| self.history.get(i))
+                    .copied();
+                compact_button(theme, id, text, next.is_some())
+                    .debug_selector(move || id.to_owned())
+                    .tooltip(tip(theme, hint))
+                    .when_some(next, |button, sample| {
+                        button.on_click(cx.listener(move |this, _, _, cx| {
+                            this.pin_sample(sample, cx);
+                        }))
+                    })
+            };
+            control
+                .gap_1()
+                .text_color(rgb(theme.text))
+                .child(step(-1, "timeline-prev", "←", "Previous recorded sample"))
+                .child(step(1, "timeline-next", "→", "Next recorded sample"))
+                .child(
+                    compact_button(theme, "timeline-latest", "Latest  ×", true)
+                        .debug_selector(|| "timeline-latest".to_owned())
+                        .tooltip(tip(theme, "Return to the latest board (Esc)"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.return_to_latest();
+                            cx.notify();
+                        })),
+                )
+        } else if self.chart_span.is_some() {
+            control.child("Shift-drag to scrub")
+        } else {
+            control.child("Hover to preview · drag to pin")
+        }
     }
 
     /// The Progress and Compare A/B tabs, and the log-scale switch.
@@ -455,6 +568,7 @@ impl NQueensApp {
     fn chart_area(cx: &Context<Self>) -> Stateful<gpui::Div> {
         div()
             .id("charts")
+            .cursor_crosshair()
             .flex()
             .flex_col()
             .gap_1()
@@ -474,11 +588,14 @@ impl NQueensApp {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.release_chart()),
+                cx.listener(|this, event: &MouseUpEvent, _, cx| this.release_chart(event, cx)),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.release_chart()),
+                cx.listener(|this, _, _, cx| {
+                    this.chart_drag = None;
+                    this.leave_chart(cx);
+                }),
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 this.scroll_chart(event, cx);

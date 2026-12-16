@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+  <!-- The board and app icon supply the fill and outline. -->
+  <g transform="translate(2.5 6) scale(.93)" stroke-linejoin="round">
+    <path d="M20 33 L33 58 Q50 54 67 58 L80 33 L62 47 L65 23 L54 43
+             L50 17 L46 43 L35 23 L38 47 Z"/>
+    <circle cx="20" cy="33" r="5.6"/>
+    <circle cx="35" cy="23" r="5.6"/>
+    <circle cx="50" cy="17" r="5.6"/>
+    <circle cx="65" cy="23" r="5.6"/>
+    <circle cx="80" cy="33" r="5.6"/>
+    <path d="M32 62 Q50 58 68 62 L68 65 Q65 67 67 71 L72 76 H28
+             L33 71 Q35 67 32 65 Z"/>
+    <rect x="25" y="79" width="50" height="7" rx="3.5"/>
+  </g>
+</svg>
