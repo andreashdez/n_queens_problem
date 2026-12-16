@@ -1,6 +1,8 @@
 //! Export controls and the board and window theme pickers above the board.
 //! A CSV that cannot be saved is reported in an alert.
 
+use std::{io, path::Path};
+
 use gpui::{ClipboardItem, Context, Div, PromptLevel, Window, div, prelude::*, px, rgb};
 
 use super::{Dropdown, NQueensApp, Row, driver::Phase, keys};
@@ -64,15 +66,24 @@ impl NQueensApp {
         };
         let config = self.config;
         let samples = self.history.to_vec();
-        let chosen = cx.prompt_for_new_path(
-            &export::export_directory(),
-            Some(&export::file_name(&config)),
-        );
+        Self::save_csv(&export::file_name(&config), window, cx, move |path| {
+            export::write_csv(path, &config, &progress, &samples)
+        });
+    }
+
+    /// The run and batch exporters share a save dialog, background write and alerts.
+    pub(super) fn save_csv(
+        name: &str,
+        window: &Window,
+        cx: &Context<Self>,
+        write: impl FnOnce(&Path) -> io::Result<()> + Send + 'static,
+    ) {
+        let chosen = cx.prompt_for_new_path(&export::export_directory(), Some(name));
         cx.spawn_in(window, async move |_, cx| {
             let failure = match chosen.await {
                 Ok(Ok(Some(path))) => cx
                     .background_executor()
-                    .spawn(async move { export::write_csv(&path, &config, &progress, &samples) })
+                    .spawn(async move { write(&path) })
                     .await
                     .err()
                     .map(|error| ("Could not save the CSV", error.to_string())),

@@ -1,17 +1,20 @@
 //! The Batch tab: runs the current settings over consecutive seeds on worker
 //! threads, then summarises how often and how fast they solved.
 
-use std::{sync::Arc, time::Duration};
+mod table;
 
-use gpui::{Context, Div, SharedString, Task, div, prelude::*, rgb};
+use std::{fs, sync::Arc, time::Duration};
+
+use gpui::{Context, Div, SharedString, Task, div, prelude::*, px, relative, rgb};
 use n_queens_problem::{
     Solver,
     run::{RunConfig, RunError},
 };
 
-use super::{LOCKED_TIP, NQueensApp, outcome, side::setting_row, solver_label};
+use super::{NQueensApp, side::setting_row, solver_label};
 use crate::gui::{
     batch::{self, BatchRun, RUN_COUNTS, Shared, Summary},
+    export,
     theme::Theme,
     widgets::{
         accent_button, board_size, button, compact, format_elapsed, group_digits, label,
@@ -29,8 +32,10 @@ pub(super) struct Batch {
     pub(super) count: usize,
     /// The settings and size of the batch shown; the settings hold its first seed.
     shown: Option<(RunConfig, usize)>,
-    /// Its finished runs, in seed order.
+    /// Finished runs, in the order shown and exported.
     pub(super) results: Vec<BatchRun>,
+    sort: table::Sort,
+    summary: Summary,
     error: Option<SharedString>,
     running: Option<Running>,
 }
@@ -46,6 +51,8 @@ impl Default for Batch {
             count: DEFAULT_COUNT,
             shown: None,
             results: Vec::new(),
+            sort: table::Sort::default(),
+            summary: Summary::default(),
             error: None,
             running: None,
         }
@@ -53,6 +60,21 @@ impl Default for Batch {
 }
 
 impl Batch {
+    fn reset_results(&mut self, shown: Option<(RunConfig, usize)>) {
+        self.shown = shown;
+        self.results.clear();
+        self.summary = Summary::default();
+        self.error = None;
+    }
+
+    fn record(&mut self, finished: Vec<BatchRun>) {
+        if !finished.is_empty() {
+            self.results.extend(finished);
+            self.sort.apply(&mut self.results);
+            self.summary = Summary::of(&self.results);
+        }
+    }
+
     pub(super) const fn is_running(&self) -> bool {
         self.running.is_some()
     }
@@ -126,9 +148,7 @@ impl NQueensApp {
                 }
             }
         });
-        self.batch.shown = Some((config, count));
-        self.batch.results.clear();
-        self.batch.error = None;
+        self.batch.reset_results(Some((config, count)));
         self.batch.running = Some(Running {
             shared,
             _driver: driver,
@@ -143,13 +163,11 @@ impl NQueensApp {
         done: bool,
         cx: &mut Context<Self>,
     ) {
-        let batch = &mut self.batch;
-        batch.results.extend(finished);
-        if let Some((config, _)) = batch.shown {
-            batch
-                .results
-                .sort_by_key(|run| run.seed.wrapping_sub(config.seed));
+        if finished.is_empty() && failure.is_none() && !done {
+            return;
         }
+        let batch = &mut self.batch;
+        batch.record(finished);
         if let Some(error) = failure {
             batch.error = Some(format!("The batch stopped: {error}").into());
         }
@@ -169,9 +187,7 @@ impl NQueensApp {
 
     pub(super) fn clear_batch(&mut self, cx: &mut Context<Self>) {
         if self.batch.can_clear() {
-            self.batch.shown = None;
-            self.batch.results.clear();
-            self.batch.error = None;
+            self.batch.reset_results(None);
             cx.notify();
         }
     }
@@ -221,37 +237,6 @@ impl NQueensApp {
                     .on_click(cx.listener(move |this, _, _, cx| this.select_batch_count(count, cx)))
             })
         });
-        let action = if running {
-            let can_cancel = batch.can_cancel();
-            compact(button(
-                theme,
-                "batch-cancel",
-                if can_cancel {
-                    "Cancel"
-                } else {
-                    "Cancelling…"
-                },
-                can_cancel,
-            ))
-            .tooltip(tip(
-                theme,
-                "Stop the batch, keeping the runs it has finished",
-            ))
-            .when(can_cancel, |button| {
-                button.on_click(cx.listener(|this, _, _, cx| this.cancel_batch(cx)))
-            })
-        } else {
-            compact(accent_button(theme, "batch-run", "Run batch", true))
-                .tooltip(tip(
-                    theme,
-                    format!("Run the current settings with seeds {first}–{last}"),
-                ))
-                .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
-        };
-        let progress = batch
-            .shown
-            .map(|(_, total)| label(theme, format!("{} of {total} done", batch.results.len())));
-
         panel
             .child(
                 setting_row(theme, "Runs")
@@ -263,19 +248,11 @@ impl NQueensApp {
                     .text_xs()
                     .text_color(rgb(theme.muted_text))
                     .child(format!(
-                        "Seeds {first}–{last} with the current settings, {} at a time.",
+                        "Seeds {first} – {last} with the current settings, {} at a time.",
                         batch::workers(batch.count)
                     )),
             )
-            .child(
-                div()
-                    .pt_1()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(action)
-                    .children(progress),
-            )
+            .child(self.batch_actions(&first, &last, theme, cx))
             .children(
                 batch
                     .error
@@ -289,6 +266,81 @@ impl NQueensApp {
             )
     }
 
+    fn batch_actions(
+        &self,
+        first: &str,
+        last: &str,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let batch = &self.batch;
+        let running = batch.is_running();
+        let action = if running {
+            let can_cancel = batch.can_cancel();
+            compact(button(
+                theme,
+                "batch-cancel",
+                if can_cancel {
+                    "Cancel"
+                } else {
+                    "Cancelling…"
+                },
+                can_cancel,
+            ))
+            .debug_selector(|| "batch-cancel".to_owned())
+            .tooltip(tip(
+                theme,
+                "Stop the batch, keeping the runs it has finished",
+            ))
+            .when(can_cancel, |button| {
+                button.on_click(cx.listener(|this, _, _, cx| this.cancel_batch(cx)))
+            })
+        } else {
+            compact(accent_button(theme, "batch-run", "Run batch", true))
+                .debug_selector(|| "batch-run".to_owned())
+                .tooltip(tip(
+                    theme,
+                    format!("Run the current settings with seeds {first}–{last}"),
+                ))
+                .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
+        };
+        let progress = batch.shown.map(|(_, total)| {
+            let done = batch.results.len();
+            if !running && done < total && batch.error.is_none() {
+                label(theme, format!("Cancelled · {done} of {total}")).text_xs()
+            } else {
+                label(theme, format!("{done} of {total} done")).text_xs()
+            }
+        });
+        let save = batch
+            .shown
+            .filter(|_| !running && !batch.results.is_empty())
+            .map(|(config, _)| {
+                compact(button(theme, "batch-export", "Export CSV", true))
+                    .debug_selector(|| "batch-export".to_owned())
+                    .tooltip(tip(
+                        theme,
+                        "Save the finished runs in table order, one row per seed",
+                    ))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let name = format!("batch-{}", export::file_name(&config));
+                        let runs = this.batch.results.clone();
+                        Self::save_csv(&name, window, cx, move |path| {
+                            fs::write(path, export::batch_csv(&config, &runs))
+                        });
+                    }))
+            });
+
+        div()
+            .pt_1()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(action)
+            .children(save)
+            .children(progress)
+    }
+
     /// The batch's summary, then its runs, each clickable to load its seed.
     fn render_batch_results(
         &self,
@@ -297,11 +349,10 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        let results = &self.batch.results;
-        let summary = Summary::of(results);
-        let (median_label, iteration_name) = match config.solver {
-            Solver::Ga => ("Median epochs to solve", "epoch"),
-            Solver::MinConflicts => ("Median passes to solve", "pass"),
+        let summary = &self.batch.summary;
+        let (median_label, chart_title, step) = match config.solver {
+            Solver::Ga => ("Median epochs to solve", "Epochs to solve", "Epoch"),
+            Solver::MinConflicts => ("Median passes to solve", "Passes to solve", "Pass"),
         };
         let percent = (summary.solved * 100)
             .checked_div(summary.runs)
@@ -318,10 +369,6 @@ impl NQueensApp {
         let value = |name: &'static str, text: String| {
             setting_row(theme, name).child(div().text_sm().child(text))
         };
-        let rows = results
-            .iter()
-            .enumerate()
-            .map(|(index, run)| self.render_batch_row(index, run, iteration_name, theme, cx));
 
         div()
             .pt_2()
@@ -331,7 +378,7 @@ impl NQueensApp {
             .child(label(
                 theme,
                 format!(
-                    "{} · {} · seeds {}–{}",
+                    "{} · {} · seeds {} – {}",
                     solver_label(config.solver),
                     board_size(config.size),
                     group_digits(config.seed),
@@ -354,67 +401,60 @@ impl NQueensApp {
             ))
             .child(value(
                 median_label,
-                summary.median_solved_iteration.map_or_else(
-                    || "—".to_owned(),
-                    |median| group_digits(format!("{median:.0}")),
-                ),
+                summary
+                    .median_solved_iteration
+                    .map_or_else(|| "—".to_owned(), group_digits),
             ))
             .child(value("Best conflicts", best_conflicts))
-            .children(rows)
-    }
-
-    /// A finished run that loads its settings and seed when clicked.
-    fn render_batch_row(
-        &self,
-        index: usize,
-        run: &BatchRun,
-        iteration_name: &str,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> gpui::Stateful<Div> {
-        let idle = self.is_idle();
-        let seed = run.seed;
-        let (status, status_color) = outcome(run.stop_reason, theme);
-        // Drawn like a History entry: a title, its outcome under it, in a bordered box.
-        div()
-            .id(("batch-run", index))
-            .flex()
-            .flex_col()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(theme.button))
-            .tooltip(tip(
-                theme,
-                if idle {
-                    "Load these settings with this seed; Run replays the run on the board"
-                } else {
-                    LOCKED_TIP
-                },
-            ))
-            .when(idle, |row| {
-                row.cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme.button)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
+            .when(summary.runs > 0, |panel| {
+                panel
+                    .child(distribution(summary, chart_title, theme))
+                    .child(self.batch_table(step, theme, cx))
             })
-            .child(
-                div()
-                    .text_sm()
-                    .child(format!("seed {}", group_digits(seed))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .text_xs()
-                    .child(div().text_color(status_color).child(status))
-                    .child(div().text_color(rgb(theme.muted_text)).child(format!(
-                        "· {iteration_name} {} · {}",
-                        group_digits(run.iteration),
-                        format_elapsed(run.elapsed)
-                    ))),
-            )
     }
+}
+
+/// All bars use the same denominator, including runs that never solved.
+fn distribution(summary: &Summary, title: &'static str, theme: &'static Theme) -> Div {
+    let total = u16::try_from(summary.runs).expect("a batch has at most 100 runs");
+    let bar = |range: String, count: u16, color| {
+        div()
+            .flex()
+            .gap_2()
+            .items_center()
+            .child(div().w(px(100.0)).child(range))
+            .child(
+                div()
+                    .flex_1()
+                    .h(px(8.0))
+                    .rounded_sm()
+                    .bg(rgb(theme.chart_grid))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(f32::from(count) / f32::from(total)))
+                            .rounded_sm()
+                            .bg(rgb(color)),
+                    ),
+            )
+            .child(div().w(px(28.0)).text_right().child(count.to_string()))
+    };
+    let bins = summary.solved_distribution.iter().map(|bin| {
+        let range = if bin.first == bin.last {
+            group_digits(bin.first)
+        } else {
+            format!("{}–{}", group_digits(bin.first), group_digits(bin.last))
+        };
+        bar(range, bin.count, theme.series_best)
+    });
+    div()
+        .debug_selector(|| "batch-distribution".to_owned())
+        .mt_1()
+        .text_xs()
+        .child(setting_row(theme, title).child(label(theme, "Runs")))
+        .children(bins)
+        .when(summary.runs != summary.solved, |chart| {
+            let unsolved = total - u16::try_from(summary.solved).expect("a subset of the runs");
+            chart.child(bar("Unsolved".to_owned(), unsolved, theme.warning))
+        })
 }

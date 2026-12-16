@@ -1,4 +1,4 @@
-//! A run as CSV, and its settings as a command for the command-line edition.
+//! A run or batch as CSV, and a run's settings as a command for the command-line edition.
 
 use std::{
     fmt::Write as _,
@@ -11,18 +11,15 @@ use n_queens_problem::{
     run::{Progress, RunConfig, Sample},
 };
 
-/// One row per sample. The run's settings and outcome repeat on every row so the
-/// file stays rectangular. For min-conflicts, `max_epochs` holds the pass limit,
-/// `epoch` the pass, and `current_conflicts_sum` the board under repair; the GA's
-/// settings, `average_conflicts_sum`, and `diversity_ratio` are left empty.
-pub const CSV_HEADER: &str = "solver,seed,board_size,target_population,max_epochs,mutation_rate,elite_ratio,offspring_ratio,min_diversity_ratio,selection_strategy,tournament_size,local_search_rate,local_search_attempts,stop_reason,final_epoch,restart_count,run_elapsed_ms,downsampled,epoch,best_conflicts_sum,average_conflicts_sum,current_conflicts_sum,diversity_ratio,restart";
+use super::batch::BatchRun;
 
-/// A run's samples as CSV, with its settings and outcome on every row. A paused
-/// run has an empty `stop_reason`.
-pub fn csv(config: &RunConfig, progress: &Progress, samples: &[Sample]) -> String {
+const RUN_COLUMNS: &str = "solver,seed,board_size,target_population,max_epochs,mutation_rate,elite_ratio,offspring_ratio,min_diversity_ratio,selection_strategy,tournament_size,local_search_rate,local_search_attempts,stop_reason,final_epoch";
+const SAMPLE_COLUMNS: &str = "restart_count,run_elapsed_ms,downsampled,epoch,best_conflicts_sum,average_conflicts_sum,current_conflicts_sum,diversity_ratio,restart";
+
+/// For min-conflicts, `max_epochs` holds the pass limit and GA settings stay empty.
+fn settings(config: &RunConfig) -> String {
     let ga = &config.ga;
-    let is_ga = config.solver == Solver::Ga;
-    let settings = if is_ga {
+    if config.solver == Solver::Ga {
         format!(
             "{},{},{},{},{},{},{},{},{},{}",
             ga.population,
@@ -38,7 +35,38 @@ pub fn csv(config: &RunConfig, progress: &Progress, samples: &[Sample]) -> Strin
         )
     } else {
         format!(",{},,,,,,,,", config.max_passes)
-    };
+    }
+}
+
+/// One row per finished seed, in table order. Use the actual seeds, since a
+/// cancelled batch may have gaps, and retain sub-millisecond solver timings.
+pub fn batch_csv(config: &RunConfig, runs: &[BatchRun]) -> String {
+    let settings = settings(config);
+    let mut output =
+        String::with_capacity(RUN_COLUMNS.len() + 40 + runs.len() * (settings.len() + 80));
+    let _ = writeln!(output, "{RUN_COLUMNS},best_conflicts_sum,run_elapsed_ms");
+    for run in runs {
+        let _ = writeln!(
+            output,
+            "{},{},{},{settings},{},{},{},{:.6}",
+            config.solver,
+            run.seed,
+            config.size,
+            run.stop_reason,
+            run.iteration,
+            run.best_conflicts,
+            run.elapsed.as_secs_f64() * 1_000.0,
+        );
+    }
+    output
+}
+
+/// A run's samples as CSV, with its settings and outcome on every row. A paused
+/// run has an empty `stop_reason`. For min-conflicts, `epoch` is the pass and
+/// `current_conflicts_sum` describes the board under repair.
+pub fn csv(config: &RunConfig, progress: &Progress, samples: &[Sample]) -> String {
+    let is_ga = config.solver == Solver::Ga;
+    let settings = settings(config);
     // Thinned histories, such as runs kept in the history panel, skip iterations.
     let downsampled = samples
         .last()
@@ -57,8 +85,7 @@ pub fn csv(config: &RunConfig, progress: &Progress, samples: &[Sample]) -> Strin
     );
 
     let mut output = String::with_capacity((samples.len() + 1) * (run.len() + 32));
-    output.push_str(CSV_HEADER);
-    output.push('\n');
+    let _ = writeln!(output, "{RUN_COLUMNS},{SAMPLE_COLUMNS}");
     for sample in samples {
         let (average, current) = if is_ga {
             (sample.average_conflicts.to_string(), String::new())
@@ -154,8 +181,8 @@ mod tests {
         line.split(',').collect()
     }
 
-    fn column<'a>(row: &[&'a str], name: &str) -> &'a str {
-        let index = columns(CSV_HEADER)
+    fn column<'a>(header: &str, row: &[&'a str], name: &str) -> &'a str {
+        let index = columns(header)
             .iter()
             .position(|header| *header == name)
             .unwrap();
@@ -169,9 +196,9 @@ mod tests {
             let (progress, samples) = finished(config);
             let csv = csv(&config, &progress, &samples);
             let lines: Vec<&str> = csv.lines().collect();
-            assert_eq!(lines[0], CSV_HEADER);
+            let header = lines[0];
             assert_eq!(lines.len(), samples.len() + 1, "{solver}");
-            let width = columns(CSV_HEADER).len();
+            let width = columns(header).len();
             assert!(
                 lines.iter().all(|line| columns(line).len() == width),
                 "{solver}"
@@ -179,24 +206,27 @@ mod tests {
 
             let first = columns(lines[1]);
             let last = columns(lines.last().unwrap());
-            assert_eq!(column(&first, "solver"), solver.name());
-            assert_eq!(column(&first, "epoch"), "0");
-            assert_eq!(column(&last, "best_conflicts_sum"), "0");
-            assert_eq!(column(&last, "stop_reason"), "solved");
-            assert_eq!(column(&last, "downsampled"), "false");
-            assert_eq!(column(&last, "final_epoch"), progress.iteration.to_string());
+            assert_eq!(column(header, &first, "solver"), solver.name());
+            assert_eq!(column(header, &first, "epoch"), "0");
+            assert_eq!(column(header, &last, "best_conflicts_sum"), "0");
+            assert_eq!(column(header, &last, "stop_reason"), "solved");
+            assert_eq!(column(header, &last, "downsampled"), "false");
+            assert_eq!(
+                column(header, &last, "final_epoch"),
+                progress.iteration.to_string()
+            );
             match solver {
                 Solver::Ga => {
-                    assert_eq!(column(&first, "target_population"), "500");
-                    assert_eq!(column(&first, "max_epochs"), "5000");
-                    assert_ne!(column(&first, "diversity_ratio"), "");
-                    assert_eq!(column(&first, "current_conflicts_sum"), "");
+                    assert_eq!(column(header, &first, "target_population"), "500");
+                    assert_eq!(column(header, &first, "max_epochs"), "5000");
+                    assert_ne!(column(header, &first, "diversity_ratio"), "");
+                    assert_eq!(column(header, &first, "current_conflicts_sum"), "");
                 }
                 Solver::MinConflicts => {
-                    assert_eq!(column(&first, "target_population"), "");
-                    assert_eq!(column(&first, "max_epochs"), "1000");
-                    assert_eq!(column(&first, "average_conflicts_sum"), "");
-                    assert_ne!(column(&first, "current_conflicts_sum"), "");
+                    assert_eq!(column(header, &first, "target_population"), "");
+                    assert_eq!(column(header, &first, "max_epochs"), "1000");
+                    assert_eq!(column(header, &first, "average_conflicts_sum"), "");
+                    assert_ne!(column(header, &first, "current_conflicts_sum"), "");
                 }
             }
         }
@@ -209,7 +239,10 @@ mod tests {
         let thinned: Vec<Sample> = samples.iter().step_by(2).copied().collect();
         let csv = csv(&config, &progress, &thinned);
         let last = columns(csv.lines().last().unwrap());
-        assert_eq!(column(&last, "downsampled"), "true");
+        assert_eq!(
+            column(csv.lines().next().unwrap(), &last, "downsampled"),
+            "true"
+        );
     }
 
     /// The CSV has no quoting, so no value written as text may contain a separator.
@@ -217,7 +250,7 @@ mod tests {
     fn every_strategy_and_stop_reason_keeps_rows_rectangular() {
         let mut config = RunConfig::new(Solver::Ga, 8, 5);
         let (mut progress, samples) = finished(config);
-        let width = columns(CSV_HEADER).len();
+        let width = columns(RUN_COLUMNS).len() + columns(SAMPLE_COLUMNS).len();
         for strategy in [SelectionStrategy::Roulette, SelectionStrategy::Tournament] {
             for reason in [
                 StopReason::Solved,
@@ -234,6 +267,60 @@ mod tests {
                     "{strategy} {reason}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn batch_export_preserves_partial_out_of_order_results_and_their_settings() {
+        let runs = [
+            BatchRun {
+                seed: 1,
+                stop_reason: StopReason::EpochLimit,
+                iteration: 37,
+                best_conflicts: 4,
+                elapsed: Duration::from_micros(450),
+            },
+            BatchRun {
+                seed: u64::MAX,
+                stop_reason: StopReason::Solved,
+                iteration: 11,
+                best_conflicts: 0,
+                elapsed: Duration::from_millis(17),
+            },
+        ];
+        for solver in Solver::ALL {
+            let mut config = RunConfig::new(solver, 19, u64::MAX - 1);
+            config.ga.max_epochs = 37;
+            config.ga.population = 125;
+            config.max_passes = 37;
+            let file = batch_csv(&config, &runs);
+            let mut lines = file.lines();
+            let header = lines.next().unwrap();
+            let first = columns(lines.next().unwrap());
+            let second = columns(lines.next().unwrap());
+            assert!(lines.next().is_none());
+            for row in [&first, &second] {
+                assert_eq!(row.len(), columns(header).len());
+                assert_eq!(column(header, row, "solver"), solver.name());
+                assert_eq!(column(header, row, "board_size"), "19");
+                assert_eq!(column(header, row, "max_epochs"), "37");
+                assert_eq!(
+                    column(header, row, "target_population"),
+                    if solver == Solver::Ga { "125" } else { "" }
+                );
+            }
+            assert_eq!(column(header, &first, "seed"), "1");
+            assert_eq!(
+                column(header, &first, "stop_reason"),
+                StopReason::EpochLimit.to_string()
+            );
+            assert_eq!(column(header, &first, "final_epoch"), "37");
+            assert_eq!(column(header, &first, "best_conflicts_sum"), "4");
+            assert_eq!(column(header, &first, "run_elapsed_ms"), "0.450000");
+            assert_eq!(column(header, &second, "seed"), u64::MAX.to_string());
+            assert_eq!(column(header, &second, "stop_reason"), "solved");
+            assert_eq!(column(header, &second, "final_epoch"), "11");
+            assert_eq!(column(header, &second, "best_conflicts_sum"), "0");
         }
     }
 

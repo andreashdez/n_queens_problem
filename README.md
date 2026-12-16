@@ -86,7 +86,11 @@ Changing the solver, size, seed, preset, or a setting clears the board until you
 
 ### Batch runs
 
-The **Batch** tab runs the current settings over 5, 10, 20, 50, or 100 consecutive seeds starting at the current one, one run per CPU core at a time, while the board stays free. It then reports how many runs solved, the median solver time, the median epochs or passes of the solved runs, and the median and fewest best conflicts, as the command line's `parameter_sweep` example does. Each run is listed with its seed and outcome; click one to load its settings and seed, then press Run to watch it on the board. **Cancel** stops a batch and keeps the runs it finished. Batch results are not saved.
+The **Batch** tab runs the current settings over 5, 10, 20, 50, or 100 consecutive seeds starting at the current one, one run per CPU core at a time, while the board stays free. It reports how many runs solved, the median solver time, the median epochs or passes of the solved runs, and the median and fewest best conflicts, as the command line's `parameter_sweep` example does.
+
+The distribution chart groups solved runs by the epochs or passes they needed and shows unsolved runs separately. Click a table heading to sort by seed, outcome, steps, best conflicts or time. Click again to reverse the order. Unsuccessful runs are highlighted. Click a row to load its settings and seed, then press **Run** to watch it on the board.
+
+**Cancel** keeps runs that already finished. Use **Export CSV** in the Batch tab to save the results of a completed or cancelled batch before starting another batch or closing the app.
 
 ### Export and reproduce
 

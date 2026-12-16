@@ -148,8 +148,16 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// An inclusive range of epochs or passes and how many runs solved in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bin {
+    pub first: u32,
+    pub last: u32,
+    pub count: u16,
+}
+
 /// A batch's results, as the command-line sweep summarises them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Summary {
     pub runs: usize,
     pub solved: usize,
@@ -157,6 +165,7 @@ pub struct Summary {
     pub median_elapsed: Option<Duration>,
     /// Over the solved runs.
     pub median_solved_iteration: Option<f64>,
+    pub solved_distribution: Vec<Bin>,
     /// Over all runs; zero for solved ones.
     pub median_best_conflicts: Option<f64>,
     pub fewest_best_conflicts: Option<u32>,
@@ -164,31 +173,59 @@ pub struct Summary {
 
 impl Summary {
     pub fn of(runs: &[BatchRun]) -> Self {
+        let mut solved: Vec<_> = runs
+            .iter()
+            .filter(|run| run.solved())
+            .map(|run| run.iteration)
+            .collect();
+        solved.sort_unstable();
         Self {
             runs: runs.len(),
-            solved: runs.iter().filter(|run| run.solved()).count(),
+            solved: solved.len(),
             median_elapsed: median(runs.iter().map(|run| run.elapsed.as_secs_f64()))
                 .map(Duration::from_secs_f64),
-            median_solved_iteration: median(
-                runs.iter()
-                    .filter(|run| run.solved())
-                    .map(|run| f64::from(run.iteration)),
-            ),
+            median_solved_iteration: middle(&solved),
+            solved_distribution: distribution(&solved),
             median_best_conflicts: median(runs.iter().map(|run| f64::from(run.best_conflicts))),
             fewest_best_conflicts: runs.iter().map(|run| run.best_conflicts).min(),
         }
     }
 }
 
-/// The middle value, or the mean of the two middle values; `None` for no values.
+/// At most five equal-width bins spanning the observed solve steps. Keep empty
+/// intervals visible, and clip the last interval to the largest observation.
+fn distribution(sorted: &[u32]) -> Vec<Bin> {
+    let (Some(&first), Some(&last)) = (sorted.first(), sorted.last()) else {
+        return Vec::new();
+    };
+    let width = (last - first) / 5 + 1;
+    let mut bins: Vec<_> = (first..=last)
+        .step_by(width as usize)
+        .map(|start| Bin {
+            first: start,
+            last: start.saturating_add(width - 1).min(last),
+            count: 0,
+        })
+        .collect();
+    for &step in sorted {
+        bins[((step - first) / width) as usize].count += 1;
+    }
+    bins
+}
+
 fn median(values: impl Iterator<Item = f64>) -> Option<f64> {
     let mut values: Vec<f64> = values.collect();
-    values.sort_by(f64::total_cmp);
-    let middle = values.len() / 2;
-    match values.len() {
+    values.sort_unstable_by(f64::total_cmp);
+    middle(&values)
+}
+
+/// The middle value, or the mean of the two middle values; `None` for no values.
+fn middle<T: Copy + Into<f64>>(sorted: &[T]) -> Option<f64> {
+    let mid = sorted.len() / 2;
+    match sorted.len() {
         0 => None,
-        length if length % 2 == 1 => Some(values[middle]),
-        _ => Some(f64::midpoint(values[middle - 1], values[middle])),
+        length if length % 2 == 1 => Some(sorted[mid].into()),
+        _ => Some(f64::midpoint(sorted[mid - 1].into(), sorted[mid].into())),
     }
 }
 
@@ -233,6 +270,43 @@ mod tests {
         let empty = Summary::of(&[]);
         assert_eq!(empty.solved, 0);
         assert_eq!(empty.median_elapsed, None);
+    }
+
+    #[test]
+    fn solve_bins_include_edges_and_gaps_but_not_unsuccessful_runs() {
+        let runs = [
+            run(1, StopReason::Solved, 9, 0),
+            run(2, StopReason::Solved, 1, 0),
+            run(3, StopReason::Solved, 2, 0),
+            run(4, StopReason::Solved, 0, 0),
+            run(5, StopReason::EpochLimit, 100, 4),
+        ];
+        let summary = Summary::of(&runs);
+        assert_eq!(summary.median_solved_iteration, Some(1.5));
+        assert_eq!(
+            summary
+                .solved_distribution
+                .iter()
+                .map(|bin| (bin.first, bin.last, bin.count))
+                .collect::<Vec<_>>(),
+            [(0, 1, 2), (2, 3, 1), (4, 5, 0), (6, 7, 0), (8, 9, 1)]
+        );
+        assert_eq!(Summary::of(&runs[4..]).solved_distribution, []);
+    }
+
+    #[test]
+    fn a_single_solve_step_gets_one_bin_even_at_the_limit() {
+        assert_eq!(
+            distribution(&[u32::MAX, u32::MAX]),
+            [Bin {
+                first: u32::MAX,
+                last: u32::MAX,
+                count: 2,
+            }]
+        );
+        let bins = distribution(&[0, u32::MAX]);
+        assert_eq!(bins.last().unwrap().last, u32::MAX);
+        assert_eq!(bins.last().unwrap().count, 1);
     }
 
     #[test]

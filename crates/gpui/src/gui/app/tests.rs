@@ -1035,6 +1035,48 @@ fn a_batch_runs_consecutive_seeds_and_a_run_can_be_loaded(cx: &mut TestAppContex
     });
 }
 
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn sorting_a_batch_preserves_the_seed_loaded_from_a_row(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let saved = Saved {
+            run: SavedConfig::from(&RunConfig::new(Solver::MinConflicts, 12, 100)),
+            ..Saved::default()
+        };
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1220.), px(1500.)));
+    app.update(cx, |app, cx| {
+        app.show_side_tab(SideTab::Batch, cx);
+        app.batch.count = 5;
+        app.start_batch(cx);
+    });
+    finish_batch(&app, cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("batch-distribution").is_some());
+    assert!(cx.debug_bounds("batch-export").is_some());
+    let click = |name, cx: &mut VisualTestContext| {
+        let button = cx.debug_bounds(name).expect(name);
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    click("batch-sort-seed", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.batch.results.first().unwrap().seed, 104);
+    });
+    click("batch-row-104", cx);
+    assert_eq!(app.read_with(cx, |app, _| app.config.seed), 104);
+    click("batch-sort-elapsed", cx);
+    app.read_with(cx, |app, _| {
+        assert!(
+            app.batch
+                .results
+                .windows(2)
+                .all(|pair| pair[0].elapsed <= pair[1].elapsed)
+        );
+    });
+}
+
 #[gpui::test]
 fn a_cancelled_batch_ends_and_keeps_what_it_finished(cx: &mut TestAppContext) {
     let app = new_app(cx, Solver::Ga, TEST_SIZE);
