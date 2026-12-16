@@ -40,6 +40,15 @@ pub struct Saved {
     /// The window's size in logical pixels, if it was ever recorded.
     pub window_width: Option<f32>,
     pub window_height: Option<f32>,
+    pub panels: PanelSizes,
+}
+
+/// Preferred sizes in logical pixels, before fitting the current window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelSizes {
+    pub sidebar_width: Option<f32>,
+    pub settings_height: Option<f32>,
 }
 
 impl Default for Saved {
@@ -52,6 +61,7 @@ impl Default for Saved {
             log_scale: true,
             window_width: None,
             window_height: None,
+            panels: PanelSizes::default(),
         }
     }
 }
@@ -288,6 +298,8 @@ mod tests {
         saved.log_scale = false;
         saved.window_width = Some(1_300.0);
         saved.window_height = Some(900.0);
+        saved.panels.sidebar_width = Some(480.0);
+        saved.panels.settings_height = Some(320.0);
         temp.store.save(&saved).unwrap();
 
         let loaded = temp.store.load();

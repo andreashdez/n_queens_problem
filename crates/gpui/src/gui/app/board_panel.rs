@@ -532,7 +532,9 @@ pub(super) fn measure(
             record(&mut next, bounds);
             if next != layout.get() {
                 layout.set(next);
-                window.refresh();
+                // refresh() ignores invalidations during layout. Schedule a
+                // frame so a paused board also settles without further input.
+                window.request_animation_frame();
             }
         },
         |_, (), _, _| {},

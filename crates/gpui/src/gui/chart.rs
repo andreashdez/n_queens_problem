@@ -6,7 +6,11 @@
 //! second axis. Every chart shows a [`Span`] of iterations, the whole run unless the
 //! user has zoomed in.
 
-use std::{cell::RefCell, ops::Deref, rc::Rc};
+use std::{
+    cell::RefCell,
+    ops::{Deref, RangeInclusive},
+    rc::Rc,
+};
 
 use gpui::{Bounds, ContentMask, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
 use n_queens_problem::run::Sample;
@@ -400,6 +404,16 @@ impl Samples {
         self.buckets.get_mut().take();
     }
 
+    /// How many iterations the displayed best has gone unchanged. Best counts
+    /// only fall, so even a long plateau takes one binary search. In a saved run
+    /// the change may have come anywhere between two retained samples.
+    pub(super) fn unchanged_at(&self, iteration: u32, best: u32) -> Option<RangeInclusive<u32>> {
+        let index = self.partition_point(|sample| sample.best_conflicts > best);
+        let latest_change = self.get(index)?.iteration;
+        let earliest_change = self[..index].last().map_or(0, |prev| prev.iteration + 1);
+        Some(iteration - latest_change..=iteration - earliest_change)
+    }
+
     /// The samples in `span` merged into at most [`BUCKETS`] slots.
     pub fn buckets(&self, span: Span) -> Rc<[Sample]> {
         if let Some((cached_span, buckets)) = &*self.buckets.borrow()
@@ -423,13 +437,21 @@ impl Deref for Samples {
 
 /// Merges samples into at most `buckets` slots by iteration, keeping each slot's
 /// last iteration, lowest best, mean average and diversity, and any restart.
+/// Keep the starting board in its own slot so even a saved run has a baseline.
 pub fn downsample(samples: &[Sample], buckets: usize) -> Vec<Sample> {
+    let mut merged = Vec::with_capacity(buckets.min(samples.len()));
+    let samples = match samples {
+        [start, rest @ ..] if start.iteration == 0 && buckets > 1 => {
+            merged.push(*start);
+            rest
+        }
+        _ => samples,
+    };
     let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
-        return Vec::new();
+        return merged;
     };
     let span = u64::from(last.iteration - first.iteration) + 1;
-    let slots = u64::try_from(buckets.max(1)).unwrap_or(u64::MAX);
-    let mut merged: Vec<Sample> = Vec::with_capacity(buckets.min(samples.len()));
+    let slots = u64::try_from((buckets - merged.len()).max(1)).unwrap_or(u64::MAX);
     let mut current_slot = None;
     let mut count = 0.0_f32;
 
@@ -658,6 +680,45 @@ mod tests {
         best: true,
         average: true,
     };
+
+    #[test]
+    fn plateau_age_follows_the_cursor_not_the_latest_board_or_restart() {
+        let mut samples = Samples::default();
+        samples.extend([
+            sample(0, 7, 9.0),
+            sample(1, 7, 8.0),
+            sample(2, 4, 6.0),
+            Sample {
+                restarted: true,
+                ..sample(3, 4, 8.0)
+            },
+            sample(4, 1, 4.0),
+        ]);
+        assert_eq!(samples.unchanged_at(1, 7), Some(1..=1));
+        assert_eq!(samples.unchanged_at(2, 4), Some(0..=0));
+        assert_eq!(samples.unchanged_at(3, 4), Some(1..=1));
+        assert_eq!(samples.unchanged_at(4, 1), Some(0..=0));
+    }
+
+    #[test]
+    fn saved_run_keeps_the_start_and_bounds_unobserved_improvements() {
+        let mut samples = Samples::default();
+        let run = [
+            sample(0, 7, 9.0),
+            sample(1, 4, 6.0),
+            sample(2, 4, 5.0),
+            sample(3, 4, 5.0),
+            sample(4, 4, 5.0),
+        ];
+        samples.extend(downsample(&run, 3));
+        assert_eq!(samples[0], run[0]);
+        assert_eq!(samples.unchanged_at(2, 4), Some(0..=1));
+        assert_eq!(samples.unchanged_at(4, 4), Some(2..=3));
+
+        // Older saved runs merged the starting board into the first bucket.
+        samples.replace(&run[2..]);
+        assert_eq!(samples.unchanged_at(4, 4), Some(2..=4));
+    }
 
     #[test]
     fn short_histories_keep_every_sample() {

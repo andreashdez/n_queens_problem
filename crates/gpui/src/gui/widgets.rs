@@ -328,6 +328,14 @@ pub fn stat(
             StatStyle::Tertiary => line.text_color(rgb(theme.muted_text)),
         })
         .child(value.into());
+    stat_card(theme, name)
+        .when(!matches!(style, StatStyle::Tertiary), |card| {
+            card.bg(rgb(theme.panel))
+        })
+        .child(value)
+}
+
+pub(super) fn stat_card(theme: &Theme, name: &'static str) -> Div {
     div()
         .debug_selector(|| name.to_owned())
         .flex()
@@ -336,9 +344,6 @@ pub fn stat(
         .px_2()
         .py_1()
         .rounded_md()
-        .when(!matches!(style, StatStyle::Tertiary), |card| {
-            card.bg(rgb(theme.panel))
-        })
         .text_sm()
         .child(reserve_width(STAT_WIDEST))
         .child(
@@ -347,7 +352,6 @@ pub fn stat(
                 .text_color(rgb(theme.muted_text))
                 .child(name),
         )
-        .child(value)
 }
 
 /// Formats a number with narrow no-break spaces between thousands, such as `5 000` or

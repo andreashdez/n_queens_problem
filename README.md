@@ -23,6 +23,13 @@ Usable on macOS, the only platform CI builds the app on. In the **Settings** tab
 - **Playback** starts at 10 steps per second on first launch. You can raise the limit to 100 or 1,000, or choose **Max** for full speed. The app remembers your choice. The **Epochs/s** or **Passes/s** stat measures actual solver throughput, excluding playback delays and time spent paused.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board; a run it ends is kept in the history as stopped.
 
+**Best conflicts** shows the drop from the starting board next to the count. **Flat** counts epochs or passes since the last improvement. In a saved run with gaps between samples, **≥** or **≤** marks a bound rather than an exact count.
+
+### Window layout
+
+- Click **Focus** or press **F** to hide the sidebar and keep the board, playback controls, inspector, status, best conflicts and epoch or pass. Click **Exit focus** or press **F** again to restore the layout. Switching views keeps the run, zoom, selection and pinned sample.
+- Drag the divider beside the board to resize the sidebar. Drag the divider above the charts to give more space to the charts or the tabs above them. The app remembers both sizes and fits them to the window. Double-click either divider to reset it independently.
+
 ### Settings
 
 Click a section heading to expand or collapse it. **General** and **Algorithm** start open.
@@ -64,7 +71,7 @@ The **Progress** chart plots best and average conflicts per epoch (for min-confl
 - **Click or drag** to pin a board. A blue vertical line marks the pin on both plots. Use the **←** and **→** buttons beside the legend to move one recorded sample at a time. Click **Latest** or press **Esc** to return to the current board.
 - **Scroll** to zoom. When zoomed, drag to pan or **Shift-drag** to scrub. Double-click to clear the pin and show the whole run.
 
-The solver keeps running during inspection. The inspector, conflict count and iteration follow the preview. Dashes replace timing and restart statistics that were not recorded for that sample. Export still uses the whole run. **Compare A/B** shows values for both runs without changing the board.
+The solver keeps running during inspection. **Preview** or **Pinned** marks the epoch or pass on the board. The inspector and **Best conflicts** follow that sample. **Run status** still shows whether the solver is running, paused or finished. The other cards show the latest epoch or pass, latest best conflict count and solver time for the run. Export still uses the whole run. **Compare A/B** shows values for both runs without changing the board.
 
 The app caches changes to the best board within an 8 MiB budget. Runs reopened from History snap to the nearest saved sample. Missing boards are reconstructed in the background using the original settings and seed. Older solver versions can produce different boards.
 
@@ -103,6 +110,7 @@ The **File**, **Edit**, **Run**, and **View** menus hold every action with its s
 | Key | Action |
 |---|---|
 | Space | Run, pause, or resume |
+| F | Enter or leave Focus mode |
 | → | Step one epoch or pass |
 | Esc | Leave timeline inspection, stop playback, or clear the board selection |
 | R | Reset the board |

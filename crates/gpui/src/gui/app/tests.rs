@@ -354,6 +354,112 @@ fn budget_bar_tracks_iterations_in_both_stats_layouts(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("budget-track").is_none());
 }
 
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn focus_mode_preserves_board_inspection_and_playback(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        cx.set_reduce_motion(true);
+    });
+    // The test window has no platform frame loop. Deliver layout callbacks
+    // until the measured board, stats and toolbar agree on a size.
+    let settle = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        for _ in 0..8 {
+            if cx.update(Window::simulate_next_frame) == 0 {
+                return;
+            }
+            cx.run_until_parked();
+        }
+        panic!("layout did not settle");
+    };
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.simulate_resize(gpui::size(px(1220.0), px(920.0)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("tab cmd-=");
+    settle(cx);
+    let (board, selected, zoom) = app.read_with(cx, |app, _| {
+        (
+            app.board_bounds.get().unwrap(),
+            app.selected_queen.unwrap(),
+            app.viewport(),
+        )
+    });
+    cx.simulate_keystrokes("f");
+    settle(cx);
+    assert!(cx.debug_bounds("sidebar-resize").is_none());
+    assert!(cx.debug_bounds("Solver time").is_none());
+    assert!(cx.debug_bounds("Best conflicts").is_some());
+    app.read_with(cx, |app, _| {
+        assert!(app.board_bounds.get().unwrap().size.width > board.size.width);
+        assert_eq!(app.viewport(), zoom);
+        assert_eq!(app.selected_queen, Some(selected));
+    });
+    cx.simulate_keystrokes("right");
+    let exit = cx.debug_bounds("focus-mode").unwrap();
+    cx.simulate_click(exit.center(), Modifiers::none());
+    settle(cx);
+    assert!(cx.debug_bounds("sidebar-resize").is_some());
+    assert!(cx.debug_bounds("Solver time").is_some());
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.displayed_iteration(), Some(1));
+        assert!(app.is_paused());
+        assert_eq!(app.board_bounds.get(), Some(board));
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn splitters_fit_the_window_restore_and_reset_independently(cx: &mut TestAppContext) {
+    let (app, view) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    let large = gpui::size(px(1400.0), px(1000.0));
+    view.simulate_resize(large);
+    view.run_until_parked();
+    let drag = |id, end, cx: &mut VisualTestContext| {
+        let handle = cx.debug_bounds(id).unwrap().center();
+        cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    };
+    let vertical = "sidebar-resize";
+    let horizontal = "charts-resize";
+    let initial = view.debug_bounds(vertical).unwrap().center();
+    let wide = initial.x - px(144.0);
+    drag(vertical, point(wide, initial.y), view);
+    let split = px(488.0);
+    drag(horizontal, point(px(1200.0), split), view);
+    assert_eq!(view.debug_bounds(vertical).unwrap().center().x, wide);
+    assert_eq!(view.debug_bounds(horizontal).unwrap().center().y, split);
+    let saved = app.read_with(view, |app, _| app.saved());
+    let (_, restored) =
+        cx.add_window_view(move |window, cx| NQueensApp::new_in_window(window, cx, None, &saved));
+    restored.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+    restored.run_until_parked();
+    assert!(restored.debug_bounds(horizontal).unwrap().center().y < split);
+    restored.simulate_resize(large);
+    restored.run_until_parked();
+    assert_eq!(restored.debug_bounds(vertical).unwrap().center().x, wide);
+    assert_eq!(restored.debug_bounds(horizontal).unwrap().center().y, split);
+    let position = restored.debug_bounds(vertical).unwrap().center();
+    restored.simulate_event(gpui::MouseDownEvent {
+        position,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    restored.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
+    assert_eq!(restored.debug_bounds(vertical).unwrap().center(), initial);
+    assert_eq!(restored.debug_bounds(horizontal).unwrap().center().y, split);
+}
+
 #[gpui::test]
 fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys(key_bindings()));
@@ -1433,7 +1539,15 @@ fn timeline_reconstructs_saved_boards_without_replacing_the_result(cx: &mut Test
         app.update(cx, |app, cx| {
             let start = n_queens_problem::run::Run::start(app.config).unwrap();
             assert_eq!(app.positions(), start.progress().board.get_positions());
-            assert_eq!(app.status(&Theme::LIGHT).0, "Pinned");
+            assert_eq!(app.status(&Theme::LIGHT).0, "Solved");
+            assert_eq!(
+                app.iteration_label(),
+                if solver == Solver::Ga {
+                    "Pinned epoch"
+                } else {
+                    "Pinned pass"
+                }
+            );
             assert!(app.has_conflicts());
             app.select_attacked_queen(true, cx);
             assert!(app.selected_queen.is_some());
@@ -1481,7 +1595,8 @@ fn hover_drag_pin_and_return_to_the_latest_board(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(start, None, none);
     app.read_with(cx, |app, _| {
         assert_eq!(app.displayed_iteration(), Some(0));
-        assert_eq!(app.status(&Theme::DARK).0, "Preview");
+        assert_eq!(app.status(&Theme::DARK).0, "Solved");
+        assert_eq!(app.iteration_label(), "Preview epoch");
         assert!(app.has_conflicts());
     });
     cx.simulate_mouse_move(outside, None, none);
@@ -1494,7 +1609,8 @@ fn hover_drag_pin_and_return_to_the_latest_board(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(plot.center(), MouseButton::Left, none);
     cx.simulate_mouse_move(outside, None, none);
     let pinned = app.read_with(cx, |app, _| {
-        assert_eq!(app.status(&Theme::DARK).0, "Pinned");
+        assert_eq!(app.status(&Theme::DARK).0, "Solved");
+        assert_eq!(app.iteration_label(), "Pinned epoch");
         app.displayed_iteration().unwrap()
     });
     assert!(pinned.abs_diff(last / 2) <= 1);
@@ -1541,7 +1657,8 @@ fn timeline_inspection_leaves_the_live_run_and_replay_intact(cx: &mut TestAppCon
         let start = app.history[0];
         app.timeline.pin = Some(start);
         app.inspect_sample(Some(start), cx);
-        assert!(app.is_playing());
+        assert_eq!(app.status(&Theme::DARK).0, "Running");
+        assert_eq!(app.iteration_label(), "Pinned epoch");
         assert_eq!(app.displayed_iteration(), Some(0));
         app.select_speed(Speed::Max, cx);
     });
@@ -1549,6 +1666,8 @@ fn timeline_inspection_leaves_the_live_run_and_replay_intact(cx: &mut TestAppCon
     cx.run_until_parked();
     let result = app.update(cx, |app, cx| {
         assert!(app.is_idle());
+        assert_eq!(app.status(&Theme::DARK).0, "Solved");
+        assert_eq!(app.iteration_label(), "Pinned epoch");
         assert_eq!(app.displayed_iteration(), Some(0));
         assert!(app.has_conflicts());
         assert_eq!(app.runs.len(), 1);

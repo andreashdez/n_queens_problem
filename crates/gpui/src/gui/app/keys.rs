@@ -47,6 +47,7 @@ pub(super) mod actions {
             ZoomIn,
             ZoomOut,
             ShowWholeBoard,
+            ToggleFocusMode,
             ExportCsv,
             CopyCliCommand,
             ThemeSystem,
@@ -87,7 +88,7 @@ use actions::{
     PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousTab, ReplayRun,
     ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast,
     SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem,
-    ToggleRun, ZoomIn, ZoomOut,
+    ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
@@ -128,6 +129,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-=", ZoomIn, context),
         KeyBinding::new("cmd--", ZoomOut, context),
         KeyBinding::new("cmd-0", ShowWholeBoard, context),
+        KeyBinding::new("f", ToggleFocusMode, context),
         KeyBinding::new("tab", NextAttackedQueen, context),
         KeyBinding::new("shift-tab", PreviousAttackedQueen, context),
         KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
@@ -182,6 +184,8 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action("Cancel Batch", CancelBatch),
         ]),
         Menu::new(VIEW_MENU).items([
+            MenuItem::action("Toggle Focus Mode", ToggleFocusMode),
+            MenuItem::separator(),
             MenuItem::action("Next Attacked Queen", NextAttackedQueen),
             MenuItem::action("Previous Attacked Queen", PreviousAttackedQueen),
             MenuItem::action("Zoom In", ZoomIn),
@@ -260,6 +264,9 @@ impl NQueensApp {
         let idle = self.is_idle();
         root.on_action(cx.listener(|this, _: &ToggleRun, _, cx| this.toggle_run(cx)))
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.escape(cx)))
+            .on_action(cx.listener(|this, _: &ToggleFocusMode, window, cx| {
+                this.toggle_focus_mode(window, cx);
+            }))
             .when(self.can_step(), |root| {
                 root.on_action(cx.listener(|this, _: &StepOnce, _, cx| this.step(cx)))
             })

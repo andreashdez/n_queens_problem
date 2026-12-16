@@ -35,11 +35,7 @@ impl NQueensApp {
         }
     }
 
-    pub(super) fn render_side_panel(
-        &self,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+    pub(super) fn render_side_panel(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
         let action = self.render_side_action(theme, cx);
 
         // The panel takes the height its tab needs, leaving the rest to the charts;
