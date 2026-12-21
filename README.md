@@ -30,7 +30,8 @@ When a run ends, a summary above the board shows the outcome, final epoch or pas
 ### Window layout
 
 - Click **Focus** or press **F** to hide the sidebar and keep the board, playback controls, inspector, status, best conflicts and epoch or pass. Click **Exit focus** or press **F** again to restore the layout. Switching views keeps the run, zoom, selection and pinned sample.
-- Use **View → Show Controls** and **View → Show Charts** to choose which panels are visible. You can also click **×** on either panel and bring it back with **Controls** or **Charts** beside **Focus**. Hide both to give the board the full width without hiding detailed statistics.
+- The toolbar above the board keeps playback and speed on one line. As the board narrows, secondary buttons switch to icons, then **Export**, **Panels** and **Appearance** move into **More** (•••). Hover over an icon for its action and shortcut.
+- Use **Panels** or **View → Show Controls** and **View → Show Charts** to choose which panels are visible. You can also click **×** to hide a panel. Hide both to give the board the full width without hiding detailed statistics.
 - **Controls** fits the active Settings, History or Batch tab. Long lists scroll beneath the tabs. **Charts** fills the remaining height.
 - Drag the divider beside the board to change the shared sidebar width. Double-click to reset it. The app remembers the width and which panels you left visible.
 
@@ -111,9 +112,9 @@ If the CSV cannot be saved, an alert says why.
 
 ### Theme and saved settings
 
-Use the checkerboard button between **Export** and **Theme** or the **View** menu to choose **Walnut** (the default), **Sage**, or **Slate**. You can switch board colors during a run without changing the search, zoom, or selected queen. The rounded frame glows green when the board is solved.
+Use **Appearance** (the sliders icon) or the **View** menu to choose **Walnut** (the default), **Sage**, or **Slate**. You can switch board colors during a run without changing the search, zoom, or selected queen. The rounded frame glows green when the board is solved.
 
-**Theme** follows the system's light or dark appearance, or keeps the window **Dark** or **Light**. The title bar always follows the system.
+The same menu lets the window follow the **System theme** or stay **Dark** or **Light**. The title bar always follows the system.
 
 The app remembers the run settings, speed, board colors, window theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. The run history is saved beside it in `history.json`. Missing or invalid values in either file fall back to the defaults; delete a file to start over. If a file is not valid JSON, the app starts without it and keeps the old file with a `.json.bad` extension.
 

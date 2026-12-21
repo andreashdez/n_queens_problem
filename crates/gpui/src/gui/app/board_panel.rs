@@ -233,7 +233,7 @@ impl NQueensApp {
         } else if self.timeline.loading() {
             Some("Reconstructing board…")
         } else if self.progress.is_none() && self.is_idle() && self.error.is_none() {
-            Some("Press Space or ▶ Run to place the queens")
+            Some("Press Space or click Run to place the queens")
         } else {
             None
         };
@@ -319,12 +319,11 @@ impl NQueensApp {
             .children(placeholder)
     }
 
-    /// The board under `bar`, the controls, as wide as the board, with `stats` beside
+    /// The board under its toolbar, as wide as the board, with `stats` beside
     /// or under it. The board is the largest square the area leaves; all stand at the
     /// area's top, centered across it.
     pub(super) fn render_board(
         &mut self,
-        bar: Div,
         stats: Stats,
         theme: &'static Theme,
         cx: &Context<Self>,
@@ -342,11 +341,12 @@ impl NQueensApp {
         let layout = self.board_layout.get();
         let beside = matches!(stats, Stats::Beside(_));
         let side = layout.side(beside);
-        let bar = bar
-            .relative()
-            .child(measure(&self.board_layout, |layout, bounds| {
+        let bar = self.render_bar(side, theme, cx).relative().child(measure(
+            &self.board_layout,
+            |layout, bounds| {
                 layout.bar_height = Some(bounds.size.height);
-            }));
+            },
+        ));
         let (Stats::Beside(stats) | Stats::Below(stats)) = stats;
         let stats = stats
             .relative()

@@ -2,7 +2,7 @@ use gpui::{
     Action, ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext, point, px,
 };
 
-use super::{batch_panel::BATCH_POLL, driver::PACE_TICK, field::Field, *};
+use super::{batch_panel::BATCH_POLL, driver::PACE_TICK, field::Field, toolbar::Menu, *};
 use crate::gui::{batch::BatchRun, chart};
 
 /// Large enough that runs take many epochs, small enough to finish quickly in debug builds.
@@ -483,7 +483,7 @@ fn panels_toggle_independently_and_focus_temporarily_hides_the_layout(cx: &mut T
     cx.simulate_keystrokes("f");
     settle(cx);
     assert!(cx.debug_bounds("sidebar-resize").is_none());
-    assert!(cx.debug_bounds("show-controls").is_none());
+    assert!(cx.debug_bounds("panels").is_none());
     assert!(app.read_with(cx, |app, _| app.saved().panels.controls_hidden));
     cx.simulate_keystrokes("f");
     settle(cx);
@@ -497,10 +497,12 @@ fn panels_toggle_independently_and_focus_temporarily_hides_the_layout(cx: &mut T
         app.read_with(cx, |app, _| app.board_bounds.get().unwrap().size.width
             > initial.size.width)
     );
-    click("show-controls", cx);
+    click("panels", cx);
+    click("dropdown-row-0", cx);
     assert_eq!(cx.debug_bounds("controls-panel"), Some(controls));
     assert!(cx.debug_bounds("charts-panel").is_none());
-    click("show-charts", cx);
+    click("panels", cx);
+    click("dropdown-row-1", cx);
     assert_eq!(cx.debug_bounds("charts-panel"), Some(charts));
     cx.dispatch_action(ToggleCharts);
     settle(cx);
@@ -558,6 +560,94 @@ fn shared_width_fits_the_window_restores_and_resets(cx: &mut TestAppContext) {
     assert!(restored.debug_bounds("charts-panel").is_none());
 }
 
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        cx.set_reduce_motion(true);
+    });
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    let slots = |cx: &mut VisualTestContext| {
+        let bar = cx.debug_bounds("toolbar").unwrap();
+        let mut right = bar.left();
+        let mut slot = |name| {
+            let bounds = cx.debug_bounds(name).expect(name);
+            assert!(
+                bounds.left() >= right && bounds.right() <= bar.right(),
+                "{name}: {bounds:?} in {bar:?}"
+            );
+            assert_eq!(bounds.center().y, bar.center().y, "{name}");
+            right = bounds.right();
+            bounds
+        };
+        let playback = ["primary", "step", "stop", "reset", "speed"].map(&mut slot);
+        if bar.size.width < px(540.0) {
+            slot("more");
+        } else {
+            slot("export");
+            slot("panels");
+            slot("appearance");
+        }
+        slot("focus-mode");
+        playback
+    };
+    cx.simulate_resize(gpui::size(px(1296.0), px(1400.0)));
+    settle(cx);
+    let wide = slots(cx);
+    assert!(cx.debug_bounds("toolbar").unwrap().size.width >= px(840.0));
+    cx.simulate_resize(gpui::size(px(1220.0), px(920.0)));
+    settle(cx);
+    let compact = slots(cx);
+    assert!(compact[1].size.width < wide[1].size.width);
+    let click = |name, cx: &mut VisualTestContext| {
+        let position = cx.debug_bounds(name).expect(name).center();
+        cx.simulate_click(position, Modifiers::none());
+        settle(cx);
+    };
+    click("step", cx);
+    assert!(app.read_with(cx, |app, _| app.is_paused()));
+    assert_eq!(slots(cx), compact);
+    click("primary", cx);
+    assert!(app.read_with(cx, |app, _| app.is_playing()));
+    assert_eq!(slots(cx), compact);
+    click("primary", cx);
+    cx.executor().advance_clock(PACE_TICK);
+    settle(cx);
+    assert!(app.read_with(cx, |app, _| app.is_paused()));
+    assert_eq!(slots(cx), compact);
+    click("speed", cx);
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert_eq!(app.read_with(cx, |app, _| app.speed), Speed::Medium);
+    assert_eq!(slots(cx), compact);
+
+    click("appearance", cx);
+    cx.simulate_resize(gpui::size(px(1160.0), px(540.0)));
+    settle(cx);
+    slots(cx);
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.theme_choice),
+        ThemeChoice::Dark
+    );
+    click("more", cx);
+    click("dropdown-row-2", cx);
+    assert!(cx.debug_bounds("controls-panel").is_none());
+    click("more", cx);
+    cx.simulate_resize(gpui::size(px(1296.0), px(1400.0)));
+    settle(cx);
+    click("dropdown-row-9", cx);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.board_theme),
+        BoardTheme::Slate
+    );
+    assert!(cx.debug_bounds("appearance").is_some());
+}
+
 #[gpui::test]
 fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys(key_bindings()));
@@ -605,7 +695,7 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
         app.read_with(cx, |app, _| app.theme_choice),
         ThemeChoice::System
     );
-    open(Dropdown::Theme, cx);
+    open(Dropdown::Tools(Menu::Appearance), cx);
     assert_eq!(highlight(cx), Some(0));
     cx.simulate_keystrokes("down enter");
     assert_eq!(
@@ -637,7 +727,7 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
 
     // With no run to export, the export menu opens on Copy CLI command, and ↑ does not
     // reach the dimmed Export CSV.
-    open(Dropdown::Export, cx);
+    open(Dropdown::Tools(Menu::Export), cx);
     assert_eq!(highlight(cx), Some(1));
     cx.simulate_keystrokes("up enter");
     assert_eq!(highlight(cx), None);
@@ -657,7 +747,7 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
     app.update(cx, NQueensApp::step);
     cx.run_until_parked();
     assert!(app.read_with(cx, |app, _| app.can_export()));
-    open(Dropdown::Export, cx);
+    open(Dropdown::Tools(Menu::Export), cx);
     assert_eq!(highlight(cx), Some(0));
 }
 
@@ -1600,7 +1690,7 @@ fn inspect_and_zoom_using_the_board_controls(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(app.read_with(cx, |app, _| app.replay.is_some()));
     cx.simulate_keystrokes("escape");
-    click("Replay", cx);
+    click("replay", cx);
     assert!(app.read_with(cx, |app, _| app.replay.is_some()));
 }
 
@@ -1663,9 +1753,9 @@ fn the_board_palette_can_change_while_inspecting_a_run(cx: &mut TestAppContext) 
         )
     });
     settle(cx);
-    let toggle = cx.debug_bounds("board-theme").unwrap();
+    let toggle = cx.debug_bounds("appearance").unwrap();
     cx.simulate_click(toggle.center(), Modifiers::none());
-    cx.simulate_keystrokes("down enter");
+    cx.simulate_keystrokes("down down down down enter");
     app.read_with(cx, |app, _| {
         assert_eq!(app.board_theme, BoardTheme::Sage);
         assert_eq!(app.theme_choice, ThemeChoice::System);

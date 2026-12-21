@@ -102,23 +102,6 @@ impl NQueensApp {
             )
     }
 
-    /// Keep a way back even on platforms without a native View menu.
-    pub(super) fn show_panel_button(
-        &self,
-        panel: Panel,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let (id, label, hint) = match panel {
-            Panel::Controls => ("show-controls", "Controls", "Show Controls"),
-            Panel::Charts => ("show-charts", "Charts", "Show Charts"),
-        };
-        compact_button(theme, id, label, true)
-            .debug_selector(move || id.to_owned())
-            .tooltip(tip(theme, hint))
-            .on_click(cx.listener(move |this, _, window, cx| this.toggle_panel(panel, window, cx)))
-    }
-
     pub(super) fn divider(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
         let id = "sidebar-resize";
         div()

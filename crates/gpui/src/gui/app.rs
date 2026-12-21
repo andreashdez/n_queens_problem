@@ -30,7 +30,7 @@ use std::{cell::Cell, collections::HashSet, rc::Rc, time::Duration};
 
 use gpui::{
     Bounds, Context, Div, Entity, FocusHandle, Focusable, MouseButton, Pixels, Rgba, ScrollHandle,
-    SharedString, Size, Stateful, Subscription, Task, Window, div, prelude::*, px, relative, rgb,
+    SharedString, Size, Subscription, Task, Window, div, prelude::*, px, relative, rgb,
 };
 use n_queens_problem::{
     Solver,
@@ -42,7 +42,7 @@ pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     batch_panel::Batch,
     board_panel::{BoardDrag, BoardLayout, STATS_GAP, Stats, measure},
-    driver::{Drive, Phase, Replay, Request, Speed},
+    driver::{Phase, Replay, Request, Speed},
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
     keys::KEY_CONTEXT,
@@ -59,8 +59,8 @@ use super::{
     store::{PanelPreferences, Saved, SavedConfig, Store},
     theme::{BoardTheme, Theme, ThemeChoice},
     widgets::{
-        StatStyle, accent_button, button, compact, compact_button, fit_labels, format_elapsed,
-        group_digits, label, reserve_width, stat, tabular_figures, tip,
+        StatStyle, compact_button, format_elapsed, group_digits, reserve_width, stat,
+        tabular_figures, tip,
     },
 };
 
@@ -76,9 +76,6 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 const ZOOM_PER_PIXEL: f32 = 0.005;
 /// Lines of scrolling from a mouse wheel, in pixels.
 const SCROLL_LINE: f32 = 16.0;
-const RUN_LABEL: &str = "▶ Run";
-const RESUME_LABEL: &str = "▶ Resume";
-const PAUSE_LABEL: &str = "⏸ Pause";
 /// Why a control is disabled while a run holds the settings.
 const LOCKED_TIP: &str = "Stop or reset the run to change this";
 
@@ -744,198 +741,6 @@ impl NQueensApp {
         self.inspect_sample(None, cx);
         cx.notify();
     }
-
-    /// The bar over the board: the run controls at its left, export and appearance at its
-    /// right, on a second line when the board is too narrow for one.
-    fn render_bar(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(self.render_run_row(theme, cx))
-            .child(
-                div()
-                    .ml_auto()
-                    .flex()
-                    .gap_2()
-                    .when(!self.focus_mode, |bar| {
-                        bar.child(self.render_toolbar(theme, cx))
-                            .when(self.panels.controls_hidden, |bar| {
-                                bar.child(self.show_panel_button(Panel::Controls, theme, cx))
-                            })
-                            .when(self.panels.charts_hidden, |bar| {
-                                bar.child(self.show_panel_button(Panel::Charts, theme, cx))
-                            })
-                    })
-                    .child(
-                        compact_button(
-                            theme,
-                            "focus-mode",
-                            if self.focus_mode {
-                                "Exit focus"
-                            } else {
-                                "Focus"
-                            },
-                            true,
-                        )
-                        .debug_selector(|| "focus-mode".to_owned())
-                        .tooltip(tip(theme, "Toggle the sidebar and detailed statistics (F)"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.toggle_focus_mode(window, cx)),
-                        ),
-                    ),
-            )
-            .children(self.completion_strip(theme, cx))
-    }
-
-    /// Run, Step, Stop, and Reset, and the speed limit.
-    fn render_run_row(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
-        let main_button = fit_labels(
-            compact(self.render_main_button(theme, cx)),
-            &[RUN_LABEL, RESUME_LABEL, PAUSE_LABEL],
-        );
-        let can_step = self.can_step();
-        let can_stop_run = !self.is_idle() && self.request != Some(Request::Stop);
-        let reset_enabled = self.can_reset();
-        let step_tip = if self.is_paused() {
-            "Take one step (→)"
-        } else if can_step {
-            "Show a new run's starting board, paused (→)"
-        } else {
-            "Pause the run to step through it"
-        };
-        let cancel_tip = if self.timeline.inspecting() && can_stop_run {
-            "Stop playback. Esc returns to the latest board."
-        } else if self.replay.is_some() {
-            "End replay and return to the original result (Esc)"
-        } else if can_stop_run {
-            "Stop the run and keep its board (Esc)"
-        } else if self.request == Some(Request::Stop) {
-            "Stopping…"
-        } else {
-            "No run to stop"
-        };
-        let reset_tip = if !reset_enabled {
-            "The board is already clear"
-        } else if self.is_idle() || self.replay.is_some() {
-            "Clear the board (R)"
-        } else {
-            "Clear the board; the run is kept in the history as stopped (R)"
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(main_button)
-            .child(
-                compact_button(theme, "step", "Step", can_step)
-                    .tooltip(tip(theme, step_tip))
-                    .when(can_step, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
-                    }),
-            )
-            .child(fit_labels(
-                if self.can_replay() {
-                    compact_button(theme, "replay", "Replay", true)
-                        .debug_selector(|| "Replay".to_owned())
-                        .tooltip(tip(
-                            theme,
-                            "Watch again without adding to history (⇧R). Max replays at 10 steps/s.",
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))
-                } else {
-                    compact_button(theme, "stop", "■ Stop", can_stop_run)
-                        .tooltip(tip(theme, cancel_tip))
-                        .when(can_stop_run, |button| {
-                            button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
-                        })
-                },
-                &["■ Stop", "Replay"],
-            ))
-            .child(
-                compact_button(theme, "reset", "Reset", reset_enabled)
-                    .tooltip(tip(theme, reset_tip))
-                    .when(reset_enabled, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))
-                    }),
-            )
-            .child(label(theme, "Playback").ml_1())
-            .child(self.render_playback(theme, cx))
-    }
-
-    fn render_playback(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
-        let iterations = match self.config.solver {
-            Solver::Ga => "epochs",
-            Solver::MinConflicts => "passes",
-        };
-
-        let speed_open = self.is_open(Dropdown::Speed);
-        let speed_toggle = fit_labels(
-            compact_button(
-                theme,
-                "speed",
-                format!(
-                    "{} {}",
-                    self.playback_speed().label(),
-                    if speed_open { "▴" } else { "▾" }
-                ),
-                true,
-            ),
-            &["10/s ▾", "100/s ▾", "1k/s ▾", "Max ▾"],
-        );
-        let speed_rows = Speed::ALL
-            .into_iter()
-            .zip(["1", "2", "3", "4"])
-            .map(|(speed, key)| {
-                let label = speed.steps_per_second().map_or_else(
-                    || "As fast as possible".into(),
-                    |rate| format!("At most {} {iterations} a second", group_digits(rate)).into(),
-                );
-                Row {
-                    label,
-                    shortcut: Some(key),
-                }
-            });
-        self.dropdown(
-            Dropdown::Speed,
-            speed_toggle,
-            format!("The most {iterations} a run takes a second (1–4)"),
-            speed_rows,
-            theme,
-            cx,
-        )
-    }
-
-    /// Run, Resume, or Pause, whichever the run's phase allows.
-    fn render_main_button(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
-        match self.phase {
-            Phase::Idle => accent_button(theme, "run", RUN_LABEL, true)
-                .tooltip(tip(theme, "Start a run with these settings (Space)"))
-                .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
-            Phase::Paused(_) => accent_button(theme, "run", RESUME_LABEL, true)
-                .tooltip(tip(theme, "Resume the run (Space)"))
-                .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
-            Phase::Driving {
-                mode: Drive::Play, ..
-            } => {
-                let can_pause = self.request.is_none();
-                let pause_tip = match self.request {
-                    None => "Pause the run (Space)",
-                    Some(Request::Pause) => "Pausing…",
-                    Some(Request::Stop) => "Stopping…",
-                };
-                button(theme, "pause", PAUSE_LABEL, can_pause)
-                    .tooltip(tip(theme, pause_tip))
-                    .when(can_pause, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.pause(cx)))
-                    })
-            }
-            Phase::Driving {
-                mode: Drive::Step, ..
-            } => button(theme, "run", RUN_LABEL, false),
-        }
-    }
 }
 
 impl Render for NQueensApp {
@@ -978,7 +783,6 @@ impl Render for NQueensApp {
                     .justify_center()
                     .gap_4()
                     .child(self.render_board(
-                        self.render_bar(theme, cx),
                         if stacked {
                             Stats::Beside(
                                 div()

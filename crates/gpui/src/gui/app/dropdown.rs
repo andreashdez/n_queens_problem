@@ -1,6 +1,6 @@
 //! Buttons that drop down a list floating over the window: choices for the preset
-//! picker, the solver, the GA's selection strategy, the speed limit, and the theme,
-//! and the export menu's actions. A list takes ↑ ↓ to move its highlight, skipping rows
+//! picker, solver, GA selection strategy, speed limit, and toolbar menus.
+//! A list takes ↑ ↓ to move its highlight, skipping rows
 //! that cannot be picked now, Enter or Space to pick the highlighted row, and Esc to
 //! close; a click elsewhere closes it too, since the window takes focus back from the
 //! list. One list is open at a time.
@@ -18,7 +18,7 @@ use super::{
         DROPDOWN_CONTEXT,
         actions::{CloseDropdown, HighlightNext, HighlightPrevious, PickHighlighted},
     },
-    toolbar::ExportItem,
+    toolbar::{Menu, Tool, board_swatch},
 };
 use crate::gui::{
     presets::Preset,
@@ -35,9 +35,7 @@ pub(super) enum Dropdown {
     Solver,
     Strategy,
     Speed,
-    Theme,
-    BoardTheme,
-    Export,
+    Tools(Menu),
 }
 
 impl Dropdown {
@@ -47,9 +45,7 @@ impl Dropdown {
             Self::Solver => Solver::ALL.len(),
             Self::Strategy => SelectionStrategy::ALL.len(),
             Self::Speed => Speed::ALL.len(),
-            Self::Theme => ThemeChoice::ALL.len(),
-            Self::BoardTheme => BoardTheme::ALL.len(),
-            Self::Export => ExportItem::ALL.len(),
+            Self::Tools(menu) => menu.items().len(),
         }
     }
 
@@ -66,35 +62,31 @@ impl Dropdown {
             Self::Speed => Speed::ALL
                 .iter()
                 .position(|speed| *speed == app.playback_speed()),
-            Self::Theme => ThemeChoice::ALL
+            Self::Tools(Menu::Appearance) => Menu::Appearance
+                .items()
                 .iter()
-                .position(|choice| *choice == app.theme_choice),
-            Self::BoardTheme => BoardTheme::ALL
-                .iter()
-                .position(|choice| *choice == app.board_theme),
-            Self::Export => None,
+                .position(|tool| tool.checked(app)),
+            Self::Tools(_) => None,
         }
     }
 
-    /// Whether the list offers choices, one of them in effect and checked, rather than
-    /// actions, which leave out the check mark column.
-    const fn has_checks(self) -> bool {
-        !matches!(self, Self::Export)
+    fn tool(self, row: usize) -> Option<Tool> {
+        match self {
+            Self::Tools(menu) => Some(menu.items()[row]),
+            _ => None,
+        }
     }
 
     /// Whether `row` can be picked now: Export CSV only while there is a run to export.
     fn row_enabled(self, app: &NQueensApp, row: usize) -> bool {
-        match self {
-            Self::Export => ExportItem::ALL[row] != ExportItem::Csv || app.can_export(),
-            _ => true,
-        }
+        self.tool(row).is_none_or(|tool| tool.enabled(app))
     }
 
     /// Whether the list can open now: the run settings only while no run holds them.
     const fn enabled(self, app: &NQueensApp) -> bool {
         match self {
             Self::Presets | Self::Solver | Self::Strategy => app.is_idle(),
-            Self::Speed | Self::Theme | Self::BoardTheme | Self::Export => true,
+            Self::Speed | Self::Tools(_) => true,
         }
     }
 }
@@ -186,14 +178,9 @@ impl NQueensApp {
         match which {
             Dropdown::Presets => self.choose_preset_row(row, cx),
             Dropdown::Speed => self.select_speed(Speed::ALL[row], cx),
-            Dropdown::Theme => self.select_theme(ThemeChoice::ALL[row], cx),
-            Dropdown::BoardTheme => self.select_board_theme(BoardTheme::ALL[row], cx),
+            Dropdown::Tools(menu) => menu.items()[row].pick(self, window, cx),
             Dropdown::Solver => self.select_solver(Solver::ALL[row], cx),
             Dropdown::Strategy => self.select_strategy(SelectionStrategy::ALL[row], cx),
-            Dropdown::Export => match ExportItem::ALL[row] {
-                ExportItem::Csv => self.export_csv(window, cx),
-                ExportItem::CliCommand => self.copy_cli_command(cx),
-            },
         }
     }
 
@@ -264,8 +251,23 @@ impl NQueensApp {
         let rows = rows.into_iter().enumerate().map(|(index, row)| {
             let highlighted = index == highlight;
             let enabled = which.row_enabled(self, index);
+            let tool = which.tool(index);
+            let checked = tool.map_or(current == Some(index), |item| item.checked(self));
+            let starts_group = index > 0
+                && matches!(
+                    tool,
+                    Some(
+                        Tool::Controls
+                            | Tool::Theme(ThemeChoice::System)
+                            | Tool::Board(BoardTheme::Walnut)
+                    )
+                );
             let row_div = div()
                 .id(("dropdown-row", index))
+                .debug_selector(move || format!("dropdown-row-{index}"))
+                .when(starts_group, |row| {
+                    row.mt_1().border_t_1().border_color(rgb(theme.button))
+                })
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -281,17 +283,18 @@ impl NQueensApp {
                     div()
                         .flex()
                         .flex_1()
-                        .when(which.has_checks(), |label| {
-                            label.child(div().w(px(CHECK_WIDTH)).child(if current == Some(index) {
+                        .when(which != Dropdown::Tools(Menu::Export), |label| {
+                            label.child(div().w(px(CHECK_WIDTH)).child(if checked {
                                 "✓"
                             } else {
                                 ""
                             }))
                         })
-                        .when(which == Dropdown::BoardTheme, |label| {
-                            label
-                                .items_center()
-                                .child(super::toolbar::board_swatch(BoardTheme::ALL[index]).mr_2())
+                        .map(|label| match tool {
+                            Some(Tool::Board(board)) => {
+                                label.items_center().child(board_swatch(board).mr_2())
+                            }
+                            _ => label,
                         })
                         .map(|label| {
                             if which == Dropdown::Presets && !self.custom_presets.is_empty() {

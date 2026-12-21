@@ -1,29 +1,124 @@
-//! Export controls and the board and window theme pickers above the board.
-//! A CSV that cannot be saved is reported in an alert.
+//! One row above the board. Only secondary actions change presentation as the
+//! board narrows; the playback controls never wrap.
+
+mod icons;
+mod playback;
 
 use std::{io, path::Path};
 
-use gpui::{ClipboardItem, Context, Div, PromptLevel, Window, div, prelude::*, px, rgb};
+use gpui::{
+    ClipboardItem, Context, Div, Pixels, PromptLevel, Stateful, Window, div, prelude::*, px, rgb,
+};
 
-use super::{Dropdown, NQueensApp, Row, driver::Phase, keys};
+use super::{Dropdown, NQueensApp, Panel, Row, driver::Phase, keys, tip};
 use crate::gui::{
     export,
     theme::{BoardTheme, Theme, ThemeChoice},
-    widgets::{compact_button, fit_labels},
 };
 
-/// A row of the export menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ExportItem {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Menu {
+    Export,
+    Panels,
+    Appearance,
+    More,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Tool {
     Csv,
     CliCommand,
+    Controls,
+    Charts,
+    Theme(ThemeChoice),
+    Board(BoardTheme),
 }
 
-impl ExportItem {
-    pub(super) const ALL: [Self; 2] = [Self::Csv, Self::CliCommand];
+impl Menu {
+    /// Overflow presents the same commands in the same order as the three menus.
+    pub(super) const fn items(self) -> &'static [Tool] {
+        const ITEMS: &[Tool] = &[
+            Tool::Csv,
+            Tool::CliCommand,
+            Tool::Controls,
+            Tool::Charts,
+            Tool::Theme(ThemeChoice::System),
+            Tool::Theme(ThemeChoice::Dark),
+            Tool::Theme(ThemeChoice::Light),
+            Tool::Board(BoardTheme::Walnut),
+            Tool::Board(BoardTheme::Sage),
+            Tool::Board(BoardTheme::Slate),
+        ];
+        let (export, view) = ITEMS.split_at(2);
+        let (panels, appearance) = view.split_at(2);
+        match self {
+            Self::Export => export,
+            Self::Panels => panels,
+            Self::Appearance => appearance,
+            Self::More => ITEMS,
+        }
+    }
 }
 
-/// A preview of the actual square colors in the toolbar and the palette list.
+impl Tool {
+    pub(super) fn enabled(self, app: &NQueensApp) -> bool {
+        !matches!(self, Self::Csv) || app.can_export()
+    }
+
+    pub(super) fn checked(self, app: &NQueensApp) -> bool {
+        match self {
+            Self::Csv | Self::CliCommand => false,
+            Self::Controls => !app.panels.controls_hidden,
+            Self::Charts => !app.panels.charts_hidden,
+            Self::Theme(theme) => app.theme_choice == theme,
+            Self::Board(board) => app.board_theme == board,
+        }
+    }
+
+    pub(super) fn pick(
+        self,
+        app: &mut NQueensApp,
+        window: &mut Window,
+        cx: &mut Context<NQueensApp>,
+    ) {
+        match self {
+            Self::Csv => app.export_csv(window, cx),
+            Self::CliCommand => app.copy_cli_command(cx),
+            Self::Controls => app.toggle_panel(Panel::Controls, window, cx),
+            Self::Charts => app.toggle_panel(Panel::Charts, window, cx),
+            Self::Theme(theme) => app.select_theme(theme, cx),
+            Self::Board(board) => app.select_board_theme(board, cx),
+        }
+    }
+
+    fn row(self, app: &NQueensApp) -> Row {
+        let (label, shortcut) = match self {
+            Self::Csv => {
+                let label = if app.can_export() {
+                    "Export CSV…"
+                } else if app.progress.is_some() {
+                    "Export CSV… · pause or stop the run first"
+                } else {
+                    "Export CSV… · run a search first"
+                };
+                (label, Some("⌘E"))
+            }
+            Self::CliCommand => ("Copy CLI command", Some("⇧⌘C")),
+            Self::Controls => ("Show Controls", None),
+            Self::Charts => ("Show Charts", None),
+            Self::Theme(ThemeChoice::System) => ("System theme", None),
+            Self::Theme(ThemeChoice::Dark) => ("Dark theme", None),
+            Self::Theme(ThemeChoice::Light) => ("Light theme", None),
+            Self::Board(board) => (board.label(), None),
+        };
+        Row {
+            label: label.into(),
+            shortcut,
+        }
+    }
+}
+
+/// A preview of the actual square colors in the appearance menu.
 pub(super) fn board_swatch(choice: BoardTheme) -> Div {
     let colors = choice.colors();
     let square = |color| div().size(px(7.0)).bg(rgb(color));
@@ -121,110 +216,167 @@ impl NQueensApp {
         cx.notify();
     }
 
-    fn board_picker(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
-        let arrow = if self.is_open(Dropdown::BoardTheme) {
-            "▴"
-        } else {
-            "▾"
-        };
-        let toggle = compact_button(theme, "board-theme", "", true)
-            .debug_selector(|| "board-theme".to_owned())
-            .flex()
-            .items_center()
-            .child(board_swatch(self.board_theme))
-            .child(div().ml_1().child(arrow));
-        let rows = BoardTheme::ALL.map(|choice| Row {
-            label: choice.label().into(),
-            shortcut: None,
-        });
-        self.dropdown(
-            Dropdown::BoardTheme,
-            toggle,
-            format!("Board colors · {}", self.board_theme.label()),
-            rows,
-            theme,
-            cx,
-        )
-    }
-
-    /// Export, board palette, and window appearance.
-    pub(super) fn render_toolbar(
+    pub(super) fn render_bar(
         &self,
+        side: Option<Pixels>,
         theme: &'static Theme,
         cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let export_arrow = if self.is_open(Dropdown::Export) {
-            "▴"
-        } else {
-            "▾"
-        };
-        let export_toggle = compact_button(theme, "export", format!("Export {export_arrow}"), true);
-        // A dimmed Export CSV says why, since the list's rows have no tooltips.
-        let csv_label = if self.can_export() {
-            "Export CSV…"
-        } else if self.progress.is_some() {
-            "Export CSV… · pause or stop the run first"
-        } else {
-            "Export CSV… · run a search first"
-        };
-        let export_rows = ExportItem::ALL.iter().map(|item| match item {
-            ExportItem::Csv => Row {
-                label: csv_label.into(),
-                shortcut: Some("⌘E"),
-            },
-            ExportItem::CliCommand => Row {
-                label: "Copy CLI command".into(),
-                shortcut: Some("⇧⌘C"),
-            },
+    ) -> Div {
+        // Use the board, not the window: the stats stack and inspector take space
+        // too. Every density has the same height, so measuring it cannot oscillate.
+        let width = side.unwrap_or_default();
+        let wide = width >= px(840.0);
+        let open = self.dropdown.and_then(|open| match open.which {
+            Dropdown::Tools(menu) => Some(menu),
+            _ => None,
         });
-        let export_menu = self.dropdown(
-            Dropdown::Export,
-            export_toggle,
-            "Save the run's history as CSV, or copy a command that runs these settings with \
-             the command-line app",
-            export_rows,
-            theme,
-            cx,
-        );
-
-        let arrow = if self.is_open(Dropdown::Theme) {
-            "▴"
+        // Keep an open menu anchored and keyboard-accessible across a resize.
+        let overflow = width < px(540.0) || open == Some(Menu::More);
+        let focus = if self.focus_mode {
+            icons::EXIT_FOCUS
         } else {
-            "▾"
+            icons::FOCUS
         };
-        let theme_toggle = fit_labels(
-            compact_button(
-                theme,
-                "theme",
-                format!("Theme: {} {arrow}", self.theme_choice.label()),
-                true,
-            ),
-            &["Theme: System ▾", "Theme: Dark ▾", "Theme: Light ▾"],
-        );
-        let theme_rows = ThemeChoice::ALL.iter().map(|choice| Row {
-            label: match choice {
-                ThemeChoice::System => "Match the system's appearance",
-                ThemeChoice::Dark => "Dark",
-                ThemeChoice::Light => "Light",
-            }
-            .into(),
-            shortcut: None,
-        });
-        let theme_picker = self.dropdown(
-            Dropdown::Theme,
-            theme_toggle,
-            "Light or dark colors, or the system's appearance; also in the View menu",
-            theme_rows,
-            theme,
-            cx,
-        );
-
-        div()
+        let row = div()
+            .debug_selector(|| "toolbar".to_owned())
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .child(export_menu)
-            .child(self.board_picker(theme, cx))
-            .child(theme_picker)
+            .flex_shrink_0()
+            .w_full()
+            .p(px(6.0))
+            .gap(px(3.0))
+            .rounded_lg()
+            .bg(rgb(theme.panel))
+            .child(self.playback_controls(wide, theme, cx))
+            .child(div().flex_1())
+            .when(!self.focus_mode, |row| {
+                if overflow {
+                    row.child(self.tool_menu(
+                        open.unwrap_or(Menu::More),
+                        Menu::More,
+                        false,
+                        theme,
+                        cx,
+                    ))
+                } else {
+                    row.child(self.tool_menu(Menu::Export, Menu::Export, true, theme, cx))
+                        .child(separator(theme))
+                        .child(self.tool_menu(Menu::Panels, Menu::Panels, wide, theme, cx))
+                        .child(self.tool_menu(Menu::Appearance, Menu::Appearance, wide, theme, cx))
+                }
+            })
+            .child(
+                tool_button(theme, "focus-mode", focus, true, self.focus_mode)
+                    .when(wide, |button| {
+                        button.child(if self.focus_mode {
+                            "Exit focus"
+                        } else {
+                            "Focus"
+                        })
+                    })
+                    .tooltip(tip(
+                        theme,
+                        if self.focus_mode {
+                            "Exit Focus Mode (F)"
+                        } else {
+                            "Enter Focus Mode (F)"
+                        },
+                    ))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.toggle_focus_mode(window, cx)),
+                    ),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(row)
+            .children(self.completion_strip(theme, cx))
     }
+
+    fn tool_menu(
+        &self,
+        menu: Menu,
+        face: Menu,
+        labeled: bool,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let (id, icon, label, hint) = match face {
+            Menu::Export => (
+                "export",
+                icons::EXPORT,
+                "Export",
+                "Export CSV (⌘E) or copy CLI command (⇧⌘C)",
+            ),
+            Menu::Panels => (
+                "panels",
+                icons::PANELS,
+                "Panels",
+                "Show or hide Controls and Charts",
+            ),
+            Menu::Appearance => (
+                "appearance",
+                icons::APPEARANCE,
+                "Appearance",
+                "Window theme and board colors",
+            ),
+            Menu::More => ("more", icons::MORE, "More", "Export, panels and appearance"),
+        };
+        let which = Dropdown::Tools(menu);
+        let toggle = tool_button(theme, id, icon, true, self.is_open(which))
+            .when(labeled, |button| button.child(label));
+        let rows = menu.items().iter().map(|item| item.row(self));
+        self.dropdown(which, toggle, hint, rows, theme, cx)
+    }
+}
+
+fn separator(theme: &Theme) -> Div {
+    div()
+        .w(px(1.0))
+        .h(px(18.0))
+        .mx_1()
+        .bg(rgb(theme.button_hover))
+}
+
+fn button_base(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .h(px(30.0))
+        .rounded_md()
+        .text_sm()
+        .whitespace_nowrap()
+}
+
+fn tool_button(
+    theme: &'static Theme,
+    id: &'static str,
+    icon: icons::Icon,
+    enabled: bool,
+    active: bool,
+) -> Stateful<Div> {
+    let color = if !enabled {
+        theme.disabled_text
+    } else if active {
+        theme.changed_text
+    } else {
+        theme.text
+    };
+    button_base(id)
+        .px(px(7.0))
+        .text_color(rgb(color))
+        .when(active, |button| button.bg(rgb(theme.button)))
+        .when(enabled, |button| {
+            button
+                .cursor_pointer()
+                .hover(move |style| style.bg(rgb(theme.button_hover)))
+                .active(move |style| style.bg(rgb(theme.button_active)))
+        })
+        .child(icon.paint(color))
 }
