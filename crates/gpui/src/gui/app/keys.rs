@@ -70,6 +70,8 @@ pub(super) mod actions {
             HighlightPrevious,
             /// Highlight the row below in the open dropdown.
             HighlightNext,
+            /// Open the highlighted custom preset's actions.
+            OpenPresetActions,
             /// Pick the highlighted row and close the dropdown.
             PickHighlighted,
             /// Close the dropdown without changing anything.
@@ -86,11 +88,11 @@ pub use actions::Quit;
 use actions::{
     BoardSage, BoardSlate, BoardWalnut, CancelBatch, CloseDropdown, CopyCliCommand, ExportCsv,
     HighlightNext, HighlightPrevious, LargerBoard, NewSeed, NextAttackedQueen, NextTab,
-    PickHighlighted, PresetDemo, PresetHugeBoard, PresetHybrid, PresetLargeBoard,
-    PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousTab, ReplayRun,
-    ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast,
-    SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem,
-    ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
+    OpenPresetActions, PickHighlighted, PresetDemo, PresetHugeBoard, PresetHybrid,
+    PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousTab,
+    ReplayRun, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard,
+    SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight,
+    ThemeSystem, ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
@@ -139,6 +141,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-shift-c", CopyCliCommand, Some(KEY_CONTEXT)),
         KeyBinding::new("up", HighlightPrevious, dropdown),
         KeyBinding::new("down", HighlightNext, dropdown),
+        KeyBinding::new("right", OpenPresetActions, dropdown),
         KeyBinding::new("enter", PickHighlighted, dropdown),
         KeyBinding::new("space", PickHighlighted, dropdown),
         KeyBinding::new("escape", CloseDropdown, dropdown),

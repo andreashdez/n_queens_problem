@@ -110,6 +110,7 @@ fn save_apply_rename_and_confirm_delete_at_minimum_size(cx: &mut TestAppContext)
     });
     view.run_until_parked();
     click("Preset picker", view);
+    click("Manage preset 0", view);
     click("Rename preset 0", view);
     view.simulate_keystrokes("r e p a i r enter");
     app.read_with(view, |app, _| {
@@ -127,7 +128,9 @@ fn save_apply_rename_and_confirm_delete_at_minimum_size(cx: &mut TestAppContext)
     };
     assert_eq!(app.read_with(view, |app, _| app.config), applied);
     click("Preset picker", view);
-    click("Delete preset 0", view);
+    view.simulate_keystrokes("right escape right down enter");
+    view.run_until_parked();
+    assert!(view.debug_bounds("Confirm preset").is_some());
     view.simulate_keystrokes("enter escape");
     app.read_with(view, |app, _| {
         assert!(!app.custom_presets.dialog_open());
@@ -137,6 +140,7 @@ fn save_apply_rename_and_confirm_delete_at_minimum_size(cx: &mut TestAppContext)
         );
     });
     click("Preset picker", view);
+    click("Manage preset 0", view);
     click("Delete preset 0", view);
     click("Confirm preset", view);
     app.read_with(view, |app, _| {

@@ -118,25 +118,6 @@ fn styled_button(
     }
 }
 
-/// Widens `button` to fit the longest of `labels`, centering its own label, so a
-/// button whose label changes keeps its width and the controls beside it stay put.
-pub fn fit_labels(button: Stateful<Div>, labels: &[&'static str]) -> Stateful<Div> {
-    button
-        .flex()
-        .flex_col()
-        .items_center()
-        .children(labels.iter().map(|label| reserve_width(*label)))
-}
-
-/// An invisible line as wide as `text`, to keep its parent at least that wide.
-pub fn reserve_width(text: impl Into<SharedString>) -> Div {
-    div()
-        .invisible()
-        .h_0()
-        .whitespace_nowrap()
-        .child(text.into())
-}
-
 /// OpenType tabular figures: every digit is as wide as the others, so a number that
 /// changes keeps its width, and the text around it stays put.
 pub fn tabular_figures() -> FontFeatures {
@@ -216,8 +197,7 @@ pub fn beside_segmented(button: Stateful<Div>) -> Stateful<Div> {
     compact(button).py(px(2.0))
 }
 
-/// A compact button, the size of every button in the app. An invisible 1 px border
-/// makes it as tall as the value boxes beside the side panel's steppers.
+/// A compact button with the same height as the other compact controls.
 pub fn compact_button(
     theme: &'static Theme,
     id: impl Into<ElementId>,
@@ -225,22 +205,6 @@ pub fn compact_button(
     enabled: bool,
 ) -> Stateful<Div> {
     compact(button(theme, id, text, enabled))
-}
-
-/// The icon of the button that picks a random seed.
-pub const NEW_SEED_ICON: &str = "↻";
-/// The icons of the side panel's small buttons, each as wide as the widest of them.
-const ICONS: [&str; 3] = ["−", "+", NEW_SEED_ICON];
-
-/// A small [`compact_button`] showing one of [`ICONS`], as wide as every other, so
-/// the steppers' `−` and `+` and the seed's new-seed button line up in a column.
-pub fn icon_button(
-    theme: &'static Theme,
-    id: impl Into<ElementId>,
-    icon: &'static str,
-    enabled: bool,
-) -> Stateful<Div> {
-    fit_labels(compact_button(theme, id, icon, enabled), &ICONS)
 }
 
 /// Gives any button [`compact_button`]'s padding, text size and invisible border, for

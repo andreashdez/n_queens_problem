@@ -18,7 +18,7 @@ Usable on macOS, the only platform CI builds the app on. In the **Settings** tab
 
 **−** and **+** change the board size by 1 up to 100, by 10 up to 1,000, and by 100 above that; click the size to type any size from 4 to 5,000. The board grows to fill the window. On boards too large for the window to show every square, the checker pattern is left out and each queen is a small square mark, with attacked queens drawn on top. Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
-- **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click **↻** beside it for a random one.
+- **Seed**: click it to type any whole number up to 18446744073709551615, then press Enter (Esc cancels), or click the shuffle button beside it for a random one.
 - **Pause**, **Resume**, and **Step** let you watch a run one epoch or pass at a time. Step on a new run shows its starting board.
 - **Playback** starts at 10 steps per second on first launch. You can raise the limit to 100 or 1,000, or choose **Max** for full speed. The app remembers your choice. The **Epochs/s** or **Passes/s** stat measures actual solver throughput, excluding playback delays and time spent paused.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board; a run it ends is kept in the history as stopped.
@@ -45,16 +45,16 @@ When a run ends, a summary above the board shows the outcome, final epoch or pas
 
 Click a section heading to expand or collapse it. **General** and **Algorithm** start open.
 
-- **General** lets you choose a preset, solver, board size, and seed. Presets range from **Quick demo · 8×8** to **Min-conflicts · 5000×5000**. Each sets the solver, size, and solver settings while keeping the seed. **Recommended · 18×18** uses the library defaults.
+- **General** lets you choose a preset, solver, board size, and seed. Click **Genetic algorithm** or **Min-conflicts** to switch solvers, or press **G** or **M**. Presets range from **Quick demo · 8×8** to **Min-conflicts · 5000×5000**. Each sets the solver, size, and solver settings while keeping the seed. **Recommended · 18×18** uses the library defaults.
 - **Algorithm** shows selection, tournament size when applicable, population, and the epoch limit for the genetic algorithm. For min-conflicts it shows the pass limit.
 - **Advanced** groups the genetic algorithm's mutation rate, elite and offspring ratios, and minimum diversity.
 - **Local search** controls how often the genetic algorithm tries to improve a board and how many tries it gets. A rate of 0 % disables the tries field and keeps its value for later.
 
-Use **−** and **+** or click a value to type within its range. Enter rates as whole percentages. An invalid field turns red and its tooltip shows the allowed range. Changed values appear in blue. **Defaults** restores the solver settings, keeping the solver, size, and seed.
+Use **−** and **+** or click a value to type within its range. Enter rates as whole percentages. An invalid field turns red and its tooltip shows the allowed range. A blue dot marks a setting that differs from its default. Hover over the dot to see the default and click to restore just that setting. Collapsed sections show how many values changed. **Defaults** restores all solver settings, keeping the solver, size, and seed.
 
-While a run plays or is paused, you can inspect any section. Stop or reset the run to change its settings.
+While a run plays or is paused, **Locked** replaces **Defaults**. Narrow sidebars show just the lock or reset icon. You can still expand sections and read the values. Stop or reset the run to edit them.
 
-Use **Save as…** in **General** to name the current solver, board size and algorithm settings. Custom presets appear alongside the built-ins and keep the active seed when applied. You can rename a custom preset or delete it after confirmation. The app saves custom presets between launches.
+Click the save icon beside **Preset** to name the current solver, board size and algorithm settings. Saved presets appear under **My presets** and keep the active seed when applied. Click **…** beside a saved preset or highlight it and press **→** to rename it or delete it after confirmation. **Esc** returns to the list.
 
 ### Inspect the board
 

@@ -1,37 +1,29 @@
 //! The side panel: presets, the solver, board size, seed, and solver settings; the
 //! run history; or batch runs.
 
-use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*, px, rgb};
-use n_queens_problem::{Solver, ga::SelectionStrategy};
+use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
+use n_queens_problem::Solver;
 
 use super::{
-    Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Panel, Row, SideTab,
-    board_panel::measure, field::Field, outcome, solver_label, strategy_label,
+    LOCKED_TIP, NQueensApp, Panel, SideTab, outcome,
+    toolbar::{button_base, icons},
 };
 use crate::gui::{
     history::{self, Entry, Slot},
-    settings::{Direction, Section, Setting},
     theme::Theme,
     widgets::{
-        NEW_SEED_ICON, accent_button, board_size, button, compact, compact_button, fit_labels,
-        format_elapsed, group_digits, icon_button, join_parts, label, scroll_indicator, tip,
+        accent_button, board_size, button, compact, compact_button, format_elapsed, group_digits,
+        join_parts, label, scroll_indicator, tip,
     },
 };
 
-/// Keep the value column stable when the statistics change layout.
-const FIELD_WIDTH: f32 = 118.0;
-
 impl NQueensApp {
-    /// `toggle`, a dropdown's button, as wide as a stepper's `−`, value, and `+`, so
-    /// the side panel's dropdowns and steppers form one column, once it is measured.
-    fn span_steppers(&self, toggle: Stateful<Div>) -> Stateful<Div> {
-        match self.board_layout.get().stepper_width {
-            Some(width) => toggle.w(width),
-            None => toggle,
-        }
-    }
-
-    pub(super) fn render_side_panel(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn render_side_panel(
+        &self,
+        width: f32,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
         // The panel takes the height its tab needs, leaving the rest to the charts;
         // past what the window allows, the tab's contents scroll under the tabs.
         let body = div()
@@ -43,7 +35,7 @@ impl NQueensApp {
             .flex_col()
             .gap_1()
             .map(|panel| match self.side_tab {
-                SideTab::Settings => self.render_settings(panel, theme, cx),
+                SideTab::Settings => self.render_settings(panel, width, theme, cx),
                 SideTab::History => self.render_history(panel, theme, cx),
                 SideTab::Batch => self.render_batch(panel, theme, cx),
             });
@@ -60,8 +52,8 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .child(self.panel_header(
                 Panel::Controls,
-                self.render_side_tabs(theme, cx),
-                self.render_side_action(theme, cx),
+                self.render_side_tabs(width, theme, cx),
+                self.render_side_action(width, theme, cx),
                 theme,
                 cx,
             ))
@@ -77,24 +69,52 @@ impl NQueensApp {
     }
 
     /// The button beside the tabs: Defaults for the settings, Clear otherwise.
-    fn render_side_action(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
+    fn render_side_action(
+        &self,
+        width: f32,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        // Leave room for the history count and the running batch indicator.
+        let show_label = width
+            >= if self.batch.is_running() {
+                420.0
+            } else {
+                400.0
+            };
         match self.side_tab {
+            SideTab::Settings if !self.is_idle() => button_base("settings-locked")
+                .text_color(rgb(theme.muted_text))
+                .child(icons::LOCK.paint(theme.muted_text))
+                .when(show_label, |action| action.child("Locked"))
+                .tooltip(tip(theme, LOCKED_TIP)),
             SideTab::Settings => {
-                let at_defaults = self.has_default_settings();
-                let can_restore = self.is_idle() && !at_defaults;
-                let defaults_tip = if !self.is_idle() {
-                    LOCKED_TIP
-                } else if at_defaults {
-                    "The settings are the library defaults"
+                let enabled = !self.has_default_settings();
+                let color = if enabled {
+                    theme.text
                 } else {
-                    "Restore the library defaults, keeping the solver, size, and seed"
+                    theme.disabled_text
                 };
-                button(theme, "defaults", "Defaults", can_restore)
-                    .tooltip(tip(theme, defaults_tip))
-                    .when(can_restore, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.restore_default_settings(cx);
-                        }))
+                button_base("defaults")
+                    .text_color(rgb(color))
+                    .child(icons::RESET.paint(color))
+                    .when(show_label, |action| action.child("Defaults"))
+                    .tooltip(tip(
+                        theme,
+                        if enabled {
+                            "Restore the library defaults, keeping the solver, size, and seed"
+                        } else {
+                            "The settings are the library defaults"
+                        },
+                    ))
+                    .when(enabled, |button| {
+                        button
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(rgb(theme.button_hover)))
+                            .active(move |style| style.bg(rgb(theme.button_active)))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.restore_default_settings(cx)),
+                            )
                     })
             }
             SideTab::History => {
@@ -130,342 +150,6 @@ impl NQueensApp {
                     })
             }
         }
-    }
-
-    fn render_settings<E: ParentElement>(
-        &self,
-        mut panel: E,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> E {
-        let config = &self.config;
-        for &section in Section::for_solver(config.solver) {
-            let expanded = self.expanded_sections.contains(&section);
-            panel = panel.child(self.section_header(section, expanded, theme, cx));
-            if !expanded {
-                continue;
-            }
-            if section == Section::General {
-                panel = panel
-                    .child(self.render_preset_picker(theme, cx))
-                    .children(self.render_run_settings(theme, cx));
-                continue;
-            }
-            if section == Section::Algorithm && config.solver == Solver::Ga {
-                panel = panel.child(self.render_strategy(theme, cx));
-            }
-            panel = panel.children(
-                Setting::visible(config)
-                    .filter(|setting| setting.section() == section)
-                    .map(|setting| self.render_setting(setting, theme, cx)),
-            );
-        }
-        panel
-    }
-
-    /// Keep a collapsed group's most useful information in view.
-    fn section_summary(&self, section: Section) -> String {
-        let config = &self.config;
-        match section {
-            Section::General => format!(
-                "{} · {}",
-                solver_label(config.solver),
-                board_size(config.size)
-            ),
-            Section::Algorithm => match config.solver {
-                Solver::Ga => format!("{} epochs max", group_digits(config.ga.max_epochs)),
-                Solver::MinConflicts => format!("{} passes max", group_digits(config.max_passes)),
-            },
-            Section::Advanced => {
-                let changed = Setting::visible(config)
-                    .filter(|setting| setting.section() == section && setting.is_changed(config))
-                    .count();
-                if changed == 0 {
-                    "Defaults".to_owned()
-                } else {
-                    format!("{changed} changed")
-                }
-            }
-            Section::LocalSearch if config.ga.local_search_rate == 0.0 => "Off".to_owned(),
-            Section::LocalSearch => Setting::LocalSearchRate.value(config),
-        }
-    }
-
-    fn section_header(
-        &self,
-        section: Section,
-        expanded: bool,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        div()
-            .id(("settings-section", section as usize))
-            .debug_selector(|| section.label().to_owned())
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .px_1()
-            .py(px(2.0))
-            .when(section != Section::General, |row| {
-                row.mt_1().border_t_1().border_color(rgb(theme.button))
-            })
-            .cursor_pointer()
-            .hover(move |style| style.bg(rgb(theme.button)))
-            .text_sm()
-            .child(
-                div()
-                    .w(px(12.0))
-                    .text_color(rgb(theme.muted_text))
-                    .child(if expanded { "▾" } else { "▸" }),
-            )
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(section.label()),
-            )
-            .when(!expanded, |row| {
-                row.child(
-                    label(theme, self.section_summary(section))
-                        .ml_auto()
-                        .text_xs(),
-                )
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.expanded_sections.remove(&section) {
-                    this.expanded_sections.insert(section);
-                }
-                cx.notify();
-            }))
-    }
-
-    fn render_strategy(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
-        let config = &self.config;
-        let idle = self.is_idle();
-        let open = self.is_open(Dropdown::Strategy);
-        let toggle = self.span_steppers(fit_labels(
-            compact_button(
-                theme,
-                "strategy",
-                format!(
-                    "{} {}",
-                    strategy_label(config.ga.selection_strategy),
-                    if open { "▴" } else { "▾" }
-                ),
-                idle,
-            ),
-            &["Roulette ▾", "Tournament ▾"],
-        ));
-        // Each row says how it picks parents.
-        let rows = SelectionStrategy::ALL.into_iter().map(|strategy| Row {
-            label: match strategy {
-                SelectionStrategy::Roulette => "Roulette: a chance in proportion to fitness",
-                SelectionStrategy::Tournament => "Tournament: the fewest conflicts of a random few",
-            }
-            .into(),
-            shortcut: None,
-        });
-        let picker = self.dropdown(
-            Dropdown::Strategy,
-            toggle,
-            if idle {
-                "How to pick parents. Tournament size sets how many boards compete."
-            } else {
-                LOCKED_TIP
-            },
-            rows,
-            theme,
-            cx,
-        );
-        setting_row(theme, "Selection").child(picker)
-    }
-
-    /// The solver, the board size, and the seed.
-    fn render_run_settings(&self, theme: &'static Theme, cx: &Context<Self>) -> [gpui::Div; 3] {
-        let config = &self.config;
-        let idle = self.is_idle();
-        let solver_open = self.is_open(Dropdown::Solver);
-        let solver_toggle = self.span_steppers(fit_labels(
-            compact_button(
-                theme,
-                "solver",
-                format!(
-                    "{} {}",
-                    solver_label(config.solver),
-                    if solver_open { "▴" } else { "▾" }
-                ),
-                idle,
-            ),
-            &["Genetic algorithm ▾", "Min-conflicts ▾"],
-        ));
-        let solver_rows = Solver::ALL
-            .into_iter()
-            .zip(["G", "M"])
-            .map(|(solver, key)| Row {
-                label: solver_label(solver).into(),
-                shortcut: Some(key),
-            });
-        let solver_picker = self.dropdown(
-            Dropdown::Solver,
-            solver_toggle,
-            if idle {
-                "The search that places the queens: the genetic algorithm (G) or min-conflicts repair (M)"
-            } else {
-                LOCKED_TIP
-            },
-            solver_rows,
-            theme,
-            cx,
-        );
-        // A long seed can take more space than the other values.
-        let seed_row = setting_row(theme, "Seed").child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    self.render_field(
-                        Field::Seed,
-                        group_digits(config.seed),
-                        theme.text,
-                        theme,
-                        cx,
-                    )
-                    .justify_center()
-                    .overflow_hidden()
-                    .min_w(px(FIELD_WIDTH)),
-                )
-                .child(
-                    icon_button(theme, "new-seed", NEW_SEED_ICON, idle)
-                        .tooltip(tip(
-                            theme,
-                            if idle {
-                                "Pick a random seed (N)"
-                            } else {
-                                LOCKED_TIP
-                            },
-                        ))
-                        .when(idle, |button| {
-                            button.on_click(cx.listener(|this, _, _, cx| this.new_seed(cx)))
-                        }),
-                ),
-        );
-        [
-            setting_row(theme, "Solver").child(solver_picker),
-            self.render_size_row(theme, cx),
-            seed_row,
-        ]
-    }
-
-    /// The board size: `−`, the size to click and type, and `+`.
-    fn render_size_row(&self, theme: &'static Theme, cx: &Context<Self>) -> gpui::Div {
-        let size = self.config.size;
-        let idle = self.is_idle();
-        let can_shrink = idle && size > MIN_BOARD_SIZE;
-        let can_grow = idle && size < MAX_BOARD_SIZE;
-        let resize_tip = |enabled: bool, hint: &'static str, limit: String| {
-            tip(
-                theme,
-                match (idle, enabled) {
-                    (false, _) => LOCKED_TIP.to_owned(),
-                    (true, true) => hint.to_owned(),
-                    (true, false) => limit,
-                },
-            )
-        };
-
-        setting_row(theme, "Board size").child(
-            div()
-                .relative()
-                .flex()
-                .items_center()
-                .gap_1()
-                // Every stepper's width, which the dropdowns above and below take.
-                .child(measure(&self.board_layout, |layout, bounds| {
-                    layout.stepper_width = Some(bounds.size.width);
-                }))
-                .child(
-                    icon_button(theme, "smaller", "−", can_shrink)
-                        .tooltip(resize_tip(
-                            can_shrink,
-                            "Smaller board (↓ or −)",
-                            format!("The smallest board is {}", board_size(MIN_BOARD_SIZE)),
-                        ))
-                        .when(can_shrink, |button| {
-                            button.on_click(
-                                cx.listener(|this, _, _, cx| this.resize(Direction::Down, cx)),
-                            )
-                        }),
-                )
-                .child(
-                    self.render_field(Field::Size, board_size(size), theme.text, theme, cx)
-                        .w(px(FIELD_WIDTH))
-                        .justify_center(),
-                )
-                .child(
-                    icon_button(theme, "larger", "+", can_grow)
-                        .tooltip(resize_tip(
-                            can_grow,
-                            "Larger board (↑ or =)",
-                            format!("The largest board is {}", board_size(MAX_BOARD_SIZE)),
-                        ))
-                        .when(can_grow, |button| {
-                            button.on_click(
-                                cx.listener(|this, _, _, cx| this.resize(Direction::Up, cx)),
-                            )
-                        }),
-                ),
-        )
-    }
-
-    /// A numeric setting: its name, then `−`, the value to click and type, and `+`.
-    fn render_setting(
-        &self,
-        setting: Setting,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> gpui::Div {
-        let config = &self.config;
-        let field = Field::Setting(setting);
-        let enabled = field.disabled_reason(self).is_none();
-        let id = setting as usize;
-        let can_lower = enabled && setting.can_step(config, Direction::Down);
-        let can_raise = enabled && setting.can_step(config, Direction::Up);
-        let value_color = if setting.is_changed(config) {
-            theme.changed_text
-        } else {
-            theme.text
-        };
-        setting_row(theme, setting.label()).child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(
-                    icon_button(theme, ("setting-down", id), "−", can_lower).when(
-                        can_lower,
-                        |button| {
-                            button.on_click(cx.listener(move |this, _, _, cx| {
-                                this.step_setting(setting, Direction::Down, cx);
-                            }))
-                        },
-                    ),
-                )
-                .child(
-                    self.render_field(field, setting.value(config), value_color, theme, cx)
-                        .debug_selector(|| setting.label().to_owned())
-                        .w(px(FIELD_WIDTH))
-                        .justify_center(),
-                )
-                .child(icon_button(theme, ("setting-up", id), "+", can_raise).when(
-                    can_raise,
-                    |button| {
-                        button.on_click(cx.listener(move |this, _, _, cx| {
-                            this.step_setting(setting, Direction::Up, cx);
-                        }))
-                    },
-                )),
-        )
     }
 
     fn render_history<E: ParentElement>(

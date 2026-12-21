@@ -472,8 +472,6 @@ pub(super) struct BoardLayout {
     pub(super) map: Bounds<Pixels>,
     pub(super) bar_height: Option<Pixels>,
     stats: Option<Size<Pixels>>,
-    /// The side panel's board size stepper's width, which its dropdowns take.
-    pub(super) stepper_width: Option<Pixels>,
 }
 
 impl BoardLayout {
@@ -502,7 +500,7 @@ impl BoardLayout {
 /// An invisible layer over its parent that records the parent's bounds with `record`
 /// once laid out, and draws the window again when they changed, so a layout that
 /// depends on them settles in the next frame.
-pub(super) fn measure(
+fn measure(
     layout: &Rc<Cell<BoardLayout>>,
     record: impl Fn(&mut BoardLayout, Bounds<Pixels>) + 'static,
 ) -> impl IntoElement {

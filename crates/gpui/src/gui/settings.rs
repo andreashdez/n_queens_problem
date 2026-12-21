@@ -146,8 +146,29 @@ impl Setting {
 
     /// Whether the setting differs from the library default.
     pub fn is_changed(self, config: &RunConfig) -> bool {
+        let mut restored = *config;
+        self.restore(&mut restored);
+        restored != *config
+    }
+
+    /// Restore just this field, including the exact default for fractional rates.
+    pub fn restore(self, config: &mut RunConfig) {
         let defaults = RunConfig::new(config.solver, config.size, config.seed);
-        self.value(config) != self.value(&defaults)
+        let ga = &mut config.ga;
+        match self {
+            Self::Population => ga.population = defaults.ga.population,
+            Self::MaxEpochs => ga.max_epochs = defaults.ga.max_epochs,
+            Self::TournamentSize => ga.tournament_size = defaults.ga.tournament_size,
+            Self::MutationRate => ga.mutation_rate = defaults.ga.mutation_rate,
+            Self::EliteRatio => ga.elite_ratio = defaults.ga.elite_ratio,
+            Self::OffspringRatio => ga.offspring_ratio = defaults.ga.offspring_ratio,
+            Self::MinDiversityRatio => ga.min_diversity_ratio = defaults.ga.min_diversity_ratio,
+            Self::LocalSearchRate => ga.local_search_rate = defaults.ga.local_search_rate,
+            Self::LocalSearchAttempts => {
+                ga.local_search_attempts = defaults.ga.local_search_attempts
+            }
+            Self::MaxPasses => config.max_passes = defaults.max_passes,
+        }
     }
 
     /// Moves the setting one notch and returns whether it changed.

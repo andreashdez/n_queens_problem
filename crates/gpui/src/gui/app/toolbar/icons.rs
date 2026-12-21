@@ -55,6 +55,19 @@ icon!(
     r#"<path stroke-width="4" d="M4 12h.1M12 12h.1M20 12h.1"/>"#
 );
 icon!(DOWN, r#"<path d="m6 9 6 6 6-6"/>"#);
+icon!(UP, r#"<path d="m6 15 6-6 6 6"/>"#);
+icon!(
+    LOCK,
+    r#"<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>"#
+);
+icon!(
+    SAVE,
+    r#"<path d="M4 3h12l5 5v13H3V3zM8 3v6h7V3M7 21v-8h10v8"/>"#
+);
+icon!(
+    SHUFFLE,
+    r#"<path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q3 0 5-4m4-5q2-3 4-3h3m-3-3 3 3-3 3"/>"#
+);
 icon!(
     LINES,
     r#"<path d="M6 6l12 12M6 18 18 6"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>"#

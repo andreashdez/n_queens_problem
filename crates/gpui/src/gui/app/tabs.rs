@@ -82,6 +82,7 @@ impl NQueensApp {
     /// Settings, History, and Batch.
     pub(super) fn render_side_tabs(
         &self,
+        width: f32,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
@@ -99,6 +100,7 @@ impl NQueensApp {
                 tab == self.side_tab,
                 true,
             )
+            .when(width < 420.0, |tab| tab.px_1().text_size(gpui::px(13.0)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.show_side_tab(tab, cx);
                 this.side_tabs_focus.focus(window, cx);

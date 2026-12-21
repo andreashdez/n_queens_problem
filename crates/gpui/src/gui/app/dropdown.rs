@@ -1,5 +1,5 @@
 //! Buttons that drop down a list floating over the window: choices for the preset
-//! picker, solver, GA selection strategy, speed limit, and toolbar menus.
+//! picker, saved preset actions, GA selection strategy, speed limit, and toolbar menus.
 //! A list takes ↑ ↓ to move its highlight, skipping rows
 //! that cannot be picked now, Enter or Space to pick the highlighted row, and Esc to
 //! close; a click elsewhere closes it too, since the window takes focus back from the
@@ -9,14 +9,16 @@ use gpui::{
     Anchor, Context, Div, MouseButton, SharedString, Stateful, Window, anchored, deferred, div,
     point, prelude::*, px, rgb,
 };
-use n_queens_problem::{Solver, ga::SelectionStrategy};
+use n_queens_problem::ga::SelectionStrategy;
 
 use super::{
     NQueensApp,
     driver::Speed,
     keys::{
         DROPDOWN_CONTEXT,
-        actions::{CloseDropdown, HighlightNext, HighlightPrevious, PickHighlighted},
+        actions::{
+            CloseDropdown, HighlightNext, HighlightPrevious, OpenPresetActions, PickHighlighted,
+        },
     },
     toolbar::{Menu, Tool, board_swatch},
 };
@@ -32,7 +34,7 @@ const CHECK_WIDTH: f32 = 16.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dropdown {
     Presets,
-    Solver,
+    ManagePreset(usize),
     Strategy,
     Speed,
     Tools(Menu),
@@ -42,7 +44,7 @@ impl Dropdown {
     const fn len(self, app: &NQueensApp) -> usize {
         match self {
             Self::Presets => Preset::ALL.len() + app.custom_presets.len(),
-            Self::Solver => Solver::ALL.len(),
+            Self::ManagePreset(_) => 2,
             Self::Strategy => SelectionStrategy::ALL.len(),
             Self::Speed => Speed::ALL.len(),
             Self::Tools(menu) => menu.items().len(),
@@ -53,9 +55,7 @@ impl Dropdown {
     fn current(self, app: &NQueensApp) -> Option<usize> {
         match self {
             Self::Presets => app.matching_preset_row(),
-            Self::Solver => Solver::ALL
-                .iter()
-                .position(|solver| *solver == app.config.solver),
+            Self::ManagePreset(_) => None,
             Self::Strategy => SelectionStrategy::ALL
                 .iter()
                 .position(|strategy| *strategy == app.config.ga.selection_strategy),
@@ -85,7 +85,7 @@ impl Dropdown {
     /// Whether the list can open now: the run settings only while no run holds them.
     const fn enabled(self, app: &NQueensApp) -> bool {
         match self {
-            Self::Presets | Self::Solver | Self::Strategy => app.is_idle(),
+            Self::Presets | Self::ManagePreset(_) | Self::Strategy => app.is_idle(),
             Self::Speed | Self::Tools(_) => true,
         }
     }
@@ -179,7 +179,7 @@ impl NQueensApp {
             Dropdown::Presets => self.choose_preset_row(row, cx),
             Dropdown::Speed => self.select_speed(Speed::ALL[row], cx),
             Dropdown::Tools(menu) => menu.items()[row].pick(self, window, cx),
-            Dropdown::Solver => self.select_solver(Solver::ALL[row], cx),
+            Dropdown::ManagePreset(index) => self.manage_preset(index, row, window, cx),
             Dropdown::Strategy => self.select_strategy(SelectionStrategy::ALL[row], cx),
         }
     }
@@ -264,7 +264,13 @@ impl NQueensApp {
                 );
             let row_div = div()
                 .id(("dropdown-row", index))
-                .debug_selector(move || format!("dropdown-row-{index}"))
+                .debug_selector(move || match which {
+                    Dropdown::ManagePreset(item) => format!(
+                        "{} preset {item}",
+                        if index == 0 { "Rename" } else { "Delete" }
+                    ),
+                    _ => format!("dropdown-row-{index}"),
+                })
                 .when(starts_group, |row| {
                     row.mt_1().border_t_1().border_color(rgb(theme.button))
                 })
@@ -283,13 +289,20 @@ impl NQueensApp {
                     div()
                         .flex()
                         .flex_1()
-                        .when(which != Dropdown::Tools(Menu::Export), |label| {
-                            label.child(div().w(px(CHECK_WIDTH)).child(if checked {
-                                "✓"
-                            } else {
-                                ""
-                            }))
-                        })
+                        .items_center()
+                        .when(
+                            !matches!(
+                                which,
+                                Dropdown::Tools(Menu::Export) | Dropdown::ManagePreset(_)
+                            ),
+                            |label| {
+                                label.child(div().w(px(CHECK_WIDTH)).child(if checked {
+                                    "✓"
+                                } else {
+                                    ""
+                                }))
+                            },
+                        )
                         .map(|label| match tool {
                             Some(Tool::Board(board)) => {
                                 label.items_center().child(board_swatch(board).mr_2())
@@ -297,18 +310,18 @@ impl NQueensApp {
                             _ => label,
                         })
                         .map(|label| {
-                            if which == Dropdown::Presets && !self.custom_presets.is_empty() {
-                                label
-                                    .min_w(px(0.0))
-                                    .child(div().truncate().child(row.label))
+                            if which == Dropdown::Presets {
+                                label.min_w(px(0.0)).child(self.preset_details(
+                                    index,
+                                    row.label,
+                                    highlighted,
+                                    theme,
+                                    cx,
+                                ))
                             } else {
                                 label.child(row.label)
                             }
                         }),
-                )
-                .when(
-                    which == Dropdown::Presets && index >= Preset::ALL.len(),
-                    |row| row.child(Self::preset_actions(index - Preset::ALL.len(), theme, cx)),
                 )
                 .children(row.shortcut.map(|key| {
                     div()
@@ -317,22 +330,46 @@ impl NQueensApp {
                         })
                         .child(key)
                 }));
-            if !enabled {
-                return row_div;
+            let row_div = row_div.when(enabled, |row| {
+                row.cursor_pointer()
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if let Some(open) = &mut this.dropdown
+                            && open.highlight != index
+                        {
+                            open.highlight = index;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.pick(which, index, window, cx)),
+                    )
+            });
+            // Wrap a group title with its first item so scroll_to_item still uses row indices.
+            let heading = match which {
+                Dropdown::Presets if index == 0 => Some(SharedString::from("Built-in")),
+                Dropdown::Presets if index == Preset::ALL.len() => Some("My presets".into()),
+                Dropdown::ManagePreset(item) if index == 0 => Some(self.preset_name(item)),
+                _ => None,
+            };
+            if let Some(title) = heading {
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .text_xs()
+                            .px_2()
+                            .py_1()
+                            .truncate()
+                            .text_color(rgb(theme.muted_text))
+                            .child(title),
+                    )
+                    .child(row_div)
+                    .into_any_element()
+            } else {
+                row_div.into_any_element()
             }
-            row_div
-                .cursor_pointer()
-                .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                    if let Some(open) = &mut this.dropdown
-                        && open.highlight != index
-                    {
-                        open.highlight = index;
-                        cx.notify();
-                    }
-                }))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.pick(which, index, window, cx)),
-                )
         });
 
         self.dropdown_surface(which, theme, cx).children(rows)
@@ -346,15 +383,15 @@ impl NQueensApp {
     ) -> Stateful<Div> {
         div()
             .id("dropdown-list")
-            .when(
-                which == Dropdown::Presets && !self.custom_presets.is_empty(),
-                |list| {
-                    list.w(px(620.0))
-                        .max_h(px(420.0))
-                        .track_scroll(&self.custom_presets.scroll)
-                        .overflow_y_scroll()
-                },
-            )
+            .when(which == Dropdown::Presets, |list| {
+                list.w(px(410.0))
+                    .max_h(px(420.0))
+                    .track_scroll(&self.custom_presets.scroll)
+                    .overflow_y_scroll()
+            })
+            .when(matches!(which, Dropdown::ManagePreset(_)), |list| {
+                list.w(px(240.0))
+            })
             .track_focus(&self.dropdown_focus)
             .key_context(DROPDOWN_CONTEXT)
             .on_action(cx.listener(|this, _: &HighlightPrevious, _, cx| {
@@ -368,8 +405,28 @@ impl NQueensApp {
                     this.pick(open.which, open.highlight, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &CloseDropdown, window, cx| {
-                this.close_dropdown(window, cx);
+            .on_action(cx.listener(|this, _: &OpenPresetActions, window, cx| {
+                if let Some(OpenDropdown {
+                    which: Dropdown::Presets,
+                    highlight,
+                }) = this.dropdown
+                    && let Some(index) = highlight.checked_sub(Preset::ALL.len())
+                {
+                    this.toggle_dropdown(Dropdown::ManagePreset(index), window, cx);
+                }
+            }))
+            .on_action(cx.listener(move |this, _: &CloseDropdown, window, cx| {
+                if let Dropdown::ManagePreset(index) = which {
+                    let highlight = Preset::ALL.len() + index;
+                    this.custom_presets.scroll.scroll_to_item(highlight);
+                    this.dropdown = Some(OpenDropdown {
+                        which: Dropdown::Presets,
+                        highlight,
+                    });
+                    cx.notify();
+                } else {
+                    this.close_dropdown(window, cx);
+                }
             }))
             // Presses on the list stay with it, instead of reaching the window behind.
             .occlude()

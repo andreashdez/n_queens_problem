@@ -303,20 +303,116 @@ fn settings_sections_follow_the_solver_and_keep_their_state(cx: &mut TestAppCont
         assert!(app.editing.is_none(), "local search is off");
     });
 
-    app.update(cx, |app, cx| app.select_solver(Solver::MinConflicts, cx));
-    cx.run_until_parked();
+    click("solver-repair", cx);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.config.solver),
+        Solver::MinConflicts
+    );
     assert!(cx.debug_bounds("Advanced").is_none());
     assert!(cx.debug_bounds("Local search").is_none());
     click("Algorithm", cx);
     assert!(cx.debug_bounds("Max passes").is_some());
     app.update(cx, |app, cx| app.apply_preset(Preset::Hybrid, cx));
-    cx.run_until_parked();
+    settle(cx);
     assert!(cx.debug_bounds("Mutation rate").is_some());
+    // All four sections are now expanded. Bring the last row into view.
+    app.update(cx, |app, cx| {
+        app.side_scroll
+            .set_offset(point(px(0.0), -app.side_scroll.max_offset().y));
+        cx.notify();
+    });
+    settle(cx);
+    assert!(
+        cx.debug_bounds("Local search tries").unwrap().bottom()
+            <= cx.debug_bounds("controls-panel").unwrap().bottom()
+    );
     click("Local search tries", cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.editing),
         Some(Field::Setting(Setting::LocalSearchAttempts))
     );
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn settings_reset_one_value_and_lock_without_moving_the_charts(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        cx.set_reduce_motion(true);
+    });
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let mut saved = Saved::default();
+        saved.panels.sidebar_width = Some(360.0);
+        saved.run.seed = u64::MAX;
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1160.0), px(1100.0)));
+    settle(cx);
+    let click = |name, cx: &mut VisualTestContext| {
+        let target = cx.debug_bounds(name).expect(name).center();
+        cx.simulate_click(target, Modifiers::none());
+        settle(cx);
+    };
+    click("solver-repair", cx);
+    click("solver-ga", cx);
+    let defaults = app.read_with(cx, |app, _| app.config);
+    assert_eq!(defaults.solver, Solver::Ga);
+    assert_eq!(defaults.seed, u64::MAX);
+    click("increase-Population", cx);
+    click("decrease-Max epochs", cx);
+    let modified = app.read_with(cx, |app, _| app.config);
+    assert!(modified.ga.population > defaults.ga.population);
+    assert!(modified.ga.max_epochs < defaults.ga.max_epochs);
+    click("reset-Population", cx);
+    let mut expected = modified;
+    expected.ga.population = defaults.ga.population;
+    assert_eq!(app.read_with(cx, |app, _| app.config), expected);
+    assert!(cx.debug_bounds("reset-Population").is_none());
+    click("strategy", cx);
+    cx.simulate_keystrokes("up enter");
+    settle(cx);
+    assert!(cx.debug_bounds("Tournament size").is_none());
+    click("reset-Selection", cx);
+    assert!(cx.debug_bounds("Tournament size").is_some());
+    let charts = cx.debug_bounds("charts-panel").unwrap();
+    let row = cx.debug_bounds("settings-Max epochs").unwrap();
+    let reset = cx.debug_bounds("reset-Max epochs").unwrap();
+    cx.simulate_keystrokes("right");
+    settle(cx);
+    assert!(app.read_with(cx, |app, _| app.is_paused()));
+    assert_eq!(cx.debug_bounds("charts-panel"), Some(charts));
+    assert_eq!(cx.debug_bounds("settings-Max epochs"), Some(row));
+    assert!(cx.debug_bounds("settings-locked").is_some());
+    for name in [
+        "reset-Max epochs",
+        "Preset picker",
+        "Save preset",
+        "solver-repair",
+        "increase-Population",
+        "new-seed",
+    ] {
+        assert!(cx.debug_bounds(name).is_none(), "{name}");
+    }
+    cx.simulate_click(reset.center(), Modifiers::none());
+    click("Max epochs", cx);
+    click("Advanced", cx);
+    assert!(cx.debug_bounds("Mutation rate").is_some());
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config, expected);
+        assert!(app.editing.is_none());
+    });
+    cx.simulate_keystrokes("r");
+    settle(cx);
+    assert!(!app.read_with(cx, |app, _| app.runs.is_empty()));
+    let close = cx.debug_bounds("hide-controls").unwrap();
+    assert_eq!(
+        close.right(),
+        row.right(),
+        "close button must align with the value column"
+    );
+    assert!(cx.debug_bounds("defaults").unwrap().right() <= close.left());
+    click("reset-Max epochs", cx);
+    assert_eq!(app.read_with(cx, |app, _| app.config), defaults);
 }
 
 #[cfg(debug_assertions)]
@@ -821,10 +917,11 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
         SelectionStrategy::Roulette
     );
 
-    // The solver list opens on the solver in effect; G and M are not shortcuts in it.
-    open(Dropdown::Solver, cx);
-    assert_eq!(highlight(cx), Some(0));
-    cx.simulate_keystrokes("m down enter");
+    // Solver shortcuts are inactive inside a menu, then work alongside the segments.
+    open(Dropdown::Strategy, cx);
+    cx.simulate_keystrokes("m escape");
+    assert_eq!(app.read_with(cx, |app, _| app.config.solver), Solver::Ga);
+    cx.simulate_keystrokes("m");
     assert_eq!(
         app.read_with(cx, |app, _| app.config.solver),
         Solver::MinConflicts

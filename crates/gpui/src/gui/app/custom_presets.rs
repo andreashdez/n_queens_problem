@@ -8,15 +8,17 @@ use gpui::{
 use n_queens_problem::run::RunConfig;
 
 use super::{
-    Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row, side::setting_row,
+    Dropdown, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row,
+    settings_panel::{picker, read_only, row},
     solver_label,
+    toolbar::{icons, tool_button},
 };
 use crate::gui::{
     number_input::{Cancel, Confirm, NumberField, NumberInput},
     presets::Preset,
     store::{SavedConfig, SavedPreset},
     theme::Theme,
-    widgets::{board_size, button, compact_button, label, option_button, tip},
+    widgets::{board_size, button, label, option_button, tip},
 };
 
 const MAX_NAME: usize = 32;
@@ -89,10 +91,6 @@ impl CustomPresets {
 
     pub(super) const fn len(&self) -> usize {
         self.items.len()
-    }
-
-    pub(super) const fn is_empty(&self) -> bool {
-        self.items.is_empty()
     }
 
     pub(super) const fn dialog_open(&self) -> bool {
@@ -177,7 +175,6 @@ impl NQueensApp {
     }
 
     pub(super) fn render_preset_picker(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
-        let idle = self.is_idle();
         let current = self.matching_preset_row().map_or_else(
             || SharedString::from(UNNAMED),
             |row| {
@@ -191,92 +188,167 @@ impl NQueensApp {
                 )
             },
         );
-        let arrow = if self.is_open(Dropdown::Presets) {
-            "▴"
-        } else {
-            "▾"
+        if !self.is_idle() {
+            return row(theme, "Preset", read_only(current, theme.text));
+        }
+        let which = match self.dropdown.map(|open| open.which) {
+            Some(menu @ Dropdown::ManagePreset(_)) => menu,
+            _ => Dropdown::Presets,
         };
-        let toggle = compact_button(theme, "preset-picker", arrow, idle)
-            .debug_selector(|| "Preset picker".to_owned())
-            .flex()
-            .flex_row_reverse()
-            .items_center()
-            .justify_center()
-            .gap_1()
-            .flex_1()
-            .min_w(px(0.0))
-            .child(div().truncate().child(current));
-        let builtins = Preset::ALL.iter().map(|preset| Row {
-            label: format!("{} · {}", preset.label(), preset.description()).into(),
-            shortcut: None,
-        });
-        let custom = self.custom_presets.items.iter().map(|item| Row {
-            label: format!(
-                "{} · {} · {}",
-                item.name,
-                board_size(item.config.size),
-                solver_label(item.config.solver)
+        let toggle = picker(theme, "preset-picker", current, self.is_open(which))
+            .debug_selector(|| "Preset picker".to_owned());
+        let hint = "Set the solver, size and settings, keeping the seed";
+        let toggle = if let Dropdown::ManagePreset(index) = which {
+            let actions = ["Rename…", "Delete…"].into_iter().map(|name| Row {
+                label: name.into(),
+                shortcut: None,
+            });
+            self.dropdown(
+                which,
+                toggle,
+                self.custom_presets.items[index].name.clone(),
+                actions,
+                theme,
+                cx,
             )
-            .into(),
-            shortcut: None,
-        });
-        let picker = self.dropdown(
-            Dropdown::Presets,
-            toggle,
-            if idle {
-                "Set the solver, size and settings, keeping the seed. Rename or delete saved presets here."
-            } else {
-                LOCKED_TIP
-            },
-            builtins.chain(custom),
-            theme,
-            cx,
-        );
-        let save = compact_button(theme, "save-preset", "Save as…", idle)
+        } else {
+            let names = Preset::ALL
+                .iter()
+                .map(|preset| SharedString::from(preset.name()))
+                .chain(
+                    self.custom_presets
+                        .items
+                        .iter()
+                        .map(|item| item.name.clone()),
+                );
+            self.dropdown(
+                which,
+                toggle,
+                hint,
+                names.map(|label| Row {
+                    label,
+                    shortcut: None,
+                }),
+                theme,
+                cx,
+            )
+        };
+        let save = tool_button(theme, "save-preset", icons::SAVE, true, false)
             .debug_selector(|| "Save preset".to_owned())
-            .flex_shrink_0()
             .tooltip(tip(
                 theme,
-                if idle {
-                    "Save this solver, board size and settings as a named preset"
-                } else {
-                    LOCKED_TIP
-                },
+                "Save this solver, board size and settings as a named preset",
             ))
-            .when(idle, |button| {
-                button.on_click(cx.listener(|this, _, window, cx| {
-                    this.name_preset(None, window, cx);
-                }))
-            });
-        setting_row(theme, "Preset").child(picker).child(save)
+            .on_click(cx.listener(|this, _, window, cx| this.name_preset(None, window, cx)));
+        row(
+            theme,
+            "Preset",
+            div()
+                .flex()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .items_center()
+                .gap_1()
+                .child(toggle)
+                .child(save),
+        )
     }
 
-    pub(super) fn preset_actions(index: usize, theme: &'static Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn preset_name(&self, index: usize) -> SharedString {
+        self.custom_presets.items[index].name.clone()
+    }
+
+    pub(super) fn preset_details(
+        &self,
+        index: usize,
+        name: SharedString,
+        highlighted: bool,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let custom = index.checked_sub(Preset::ALL.len());
+        let (size, detail) = if let Some(index) = custom {
+            let config = &self.custom_presets.items[index].config;
+            (config.size, solver_label(config.solver))
+        } else {
+            let preset = Preset::ALL[index];
+            (preset.config(0).size, preset.description())
+        };
+        let color = if highlighted {
+            theme.on_accent
+        } else {
+            theme.muted_text
+        };
         div()
             .flex()
-            .gap_1()
-            .flex_shrink_0()
-            .text_color(rgb(theme.text))
+            .flex_1()
+            .min_w(px(0.0))
+            .items_center()
+            .gap_2()
             .child(
-                compact_button(theme, ("rename-preset", index), "Rename…", true)
-                    .debug_selector(move || format!("Rename preset {index}"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.name_preset(Some(index), window, cx);
-                    })),
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(div().truncate().child(name))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(color))
+                            .child(detail),
+                    ),
             )
             .child(
-                compact_button(theme, ("delete-preset", index), "Delete…", true)
-                    .debug_selector(move || format!("Delete preset {index}"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        let focus = cx.focus_handle();
-                        focus.focus(window, cx);
-                        this.dropdown = None;
-                        this.custom_presets.dialog = Some(Dialog::Delete { index, focus });
-                        cx.notify();
-                    })),
+                div()
+                    .flex_shrink_0()
+                    .text_color(rgb(color))
+                    .child(board_size(size)),
             )
+            .child(
+                div()
+                    .w(px(30.0))
+                    .flex_shrink_0()
+                    .when_some(custom, |slot, index| {
+                        slot.child(
+                            div()
+                                .id(("manage-preset", index))
+                                .debug_selector(move || format!("Manage preset {index}"))
+                                .flex()
+                                .size(px(30.0))
+                                .items_center()
+                                .justify_center()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(rgb(color).alpha(0.15)))
+                                .tooltip(tip(theme, "Rename or delete this preset (→)"))
+                                .child(icons::MORE.paint(color))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_dropdown(Dropdown::ManagePreset(index), window, cx);
+                                })),
+                        )
+                    }),
+            )
+    }
+
+    pub(super) fn manage_preset(
+        &mut self,
+        index: usize,
+        action: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if action == 0 {
+            self.name_preset(Some(index), window, cx);
+        } else {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            self.custom_presets.dialog = Some(Dialog::Delete { index, focus });
+            cx.notify();
+        }
     }
 
     fn name_preset(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {

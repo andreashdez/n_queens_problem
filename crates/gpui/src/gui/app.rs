@@ -21,6 +21,7 @@ mod inspector;
 mod keys;
 mod minimap;
 mod panels;
+mod settings_panel;
 mod side;
 mod stats;
 mod tabs;
