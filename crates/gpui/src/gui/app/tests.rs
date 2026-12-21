@@ -1624,6 +1624,116 @@ fn result_actions_retry_compare_and_dismiss_without_losing_history(cx: &mut Test
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn inspector_fits_narrow_compact_and_wide_boards_without_moving_on_selection(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    app.update(cx, NQueensApp::step);
+    let mut previous_width = px(0.0);
+    for (width, height) in [(1160.0, 500.0), (1160.0, 740.0), (1400.0, 1200.0)] {
+        cx.simulate_resize(gpui::size(px(width), px(height)));
+        settle(cx);
+        let bar = cx.debug_bounds("inspection-toolbar").unwrap();
+        let status = cx.debug_bounds("inspection-status").unwrap();
+        let board = app.read_with(cx, |app, _| app.board_bounds.get().unwrap());
+        assert!(status.top() >= bar.bottom() && bar.top() >= board.bottom());
+        let mut right = bar.left();
+        for name in [
+            "all-conflicts",
+            "show-threats",
+            "previous-conflict",
+            "next-conflict",
+            "zoom-out",
+            "zoom-level",
+            "zoom-in",
+            "fit-board",
+        ] {
+            let bounds = cx.debug_bounds(name).expect(name);
+            assert!(
+                bounds.left() >= right && bounds.right() <= bar.right(),
+                "{name}: {bounds:?} in {bar:?}"
+            );
+            assert_eq!(bounds.center().y, bar.center().y, "{name}");
+            right = bounds.right();
+        }
+        let lines = cx.debug_bounds("all-conflicts").unwrap();
+        assert!(lines.size.width > previous_width);
+        previous_width = lines.size.width;
+        app.update(cx, |app, cx| {
+            app.overlays.threats = true;
+            app.select_attacked_queen(true, cx);
+        });
+        settle(cx);
+        assert!(cx.debug_bounds("first-attacker").is_some());
+        assert!(cx.debug_bounds("threat-key").is_some());
+        cx.simulate_mouse_move(board.center(), None, Modifiers::none());
+        settle(cx);
+        assert!(cx.debug_bounds("hover-readout").is_some());
+        assert_eq!(cx.debug_bounds("inspection-status"), Some(status));
+        assert_eq!(cx.debug_bounds("inspection-toolbar"), Some(bar));
+        assert_eq!(
+            app.read_with(cx, |app, _| app.board_bounds.get()),
+            Some(board)
+        );
+        app.update(cx, |app, cx| {
+            app.selected_queen = None;
+            app.overlays.threats = false;
+            cx.notify();
+        });
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn inspector_counts_distinct_attacked_queens_and_disables_navigation_without_targets(
+    cx: &mut TestAppContext,
+) {
+    use n_queens_problem::ga::chromosome::Chromosome;
+
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let saved = Saved {
+            run: SavedConfig::from(&RunConfig::new(Solver::Ga, 4, 42)),
+            ..Saved::default()
+        };
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1220.0), px(920.0)));
+    settle(cx);
+    let navigate = |name, cx: &mut VisualTestContext| {
+        let position = cx.debug_bounds(name).expect(name).center();
+        cx.simulate_click(position, Modifiers::none());
+        settle(cx);
+        app.read_with(cx, |app, _| app.selected_queen)
+    };
+    assert!(cx.debug_bounds("no-board").is_some());
+    assert_eq!(navigate("next-conflict", cx), None);
+    app.update(cx, NQueensApp::step);
+    cx.run_until_parked();
+    let position = |rows, cx: &mut VisualTestContext| {
+        app.update(cx, |app, cx| {
+            Rc::make_mut(app.progress.as_mut().unwrap()).board = Chromosome::new(rows);
+            app.selected_queen = None;
+            cx.notify();
+        });
+        settle(cx);
+    };
+    // Six attacking pairs, but only four queens.
+    position(vec![0, 1, 2, 3], cx);
+    assert!(cx.debug_bounds("attacked-4").is_some());
+    assert_eq!(navigate("previous-conflict", cx), Some(3));
+    assert_eq!(navigate("next-conflict", cx), Some(0));
+    position(vec![1, 3, 0, 2], cx);
+    assert!(cx.debug_bounds("attacked-0").is_some());
+    assert_eq!(navigate("previous-conflict", cx), None);
+    assert_eq!(navigate("next-conflict", cx), None);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn inspect_and_zoom_using_the_board_controls(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys(key_bindings()));
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -1673,7 +1783,15 @@ fn inspect_and_zoom_using_the_board_controls(cx: &mut TestAppContext) {
     click("all-conflicts", cx);
     assert!(app.read_with(cx, |app, _| app.overlays.all_conflicts));
     click("show-threats", cx);
-    assert!(app.read_with(cx, |app, _| app.overlays.threats));
+    assert!(app.read_with(cx, |app, _| app.overlays.threats
+        && app.overlays.all_conflicts));
+    click("all-conflicts", cx);
+    assert!(app.read_with(cx, |app, _| app.overlays.threats
+        && !app.overlays.all_conflicts));
+    click("zoom-level", cx);
+    assert!(app.read_with(cx, |app, _| app.viewport().is_full()
+        && app.selected_queen == Some(attacker)));
+    click("zoom-in", cx);
     click("zoom-out", cx);
     assert!(app.read_with(cx, |app, _| app.viewport().is_full()));
     cx.simulate_keystrokes("cmd-= cmd-=");

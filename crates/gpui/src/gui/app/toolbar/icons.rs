@@ -3,14 +3,14 @@
 use gpui::{IntoElement, TransformationMatrix, canvas, prelude::*, px, rgb};
 
 #[derive(Clone, Copy)]
-pub(super) struct Icon {
+pub struct Icon {
     name: &'static str,
     svg: &'static [u8],
 }
 
 macro_rules! icon {
     ($name:ident, $body:literal) => {
-        pub(super) const $name: Icon = Icon {
+        pub const $name: Icon = Icon {
             name: concat!("toolbar-", stringify!($name)),
             svg: concat!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">"#,
@@ -55,9 +55,26 @@ icon!(
     r#"<path stroke-width="4" d="M4 12h.1M12 12h.1M20 12h.1"/>"#
 );
 icon!(DOWN, r#"<path d="m6 9 6 6 6-6"/>"#);
+icon!(
+    LINES,
+    r#"<path d="M6 6l12 12M6 18 18 6"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/>"#
+);
+icon!(
+    THREATS,
+    r#"<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 3v18M3 12h18"/><path fill="black" d="M12 3h6q3 0 3 3v6h-9z"/>"#
+);
+icon!(PREVIOUS, r#"<path d="m15 5-7 7 7 7"/>"#);
+icon!(NEXT, r#"<path d="m9 5 7 7-7 7"/>"#);
+icon!(CHECK, r#"<path d="m4 12 5 5L20 6"/>"#);
+icon!(MINUS, r#"<path d="M4 12h16"/>"#);
+icon!(PLUS, r#"<path d="M4 12h16M12 4v16"/>"#);
+icon!(
+    FIT,
+    r#"<path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>"#
+);
 
 impl Icon {
-    pub(super) fn paint(self, color: u32) -> impl IntoElement {
+    pub fn paint(self, color: u32) -> impl IntoElement {
         canvas(
             |_, _, _| {},
             move |bounds, (), window, cx| {

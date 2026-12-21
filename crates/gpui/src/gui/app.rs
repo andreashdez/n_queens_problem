@@ -816,13 +816,14 @@ impl Render for NQueensApp {
 /// when that leaves the board at least as large, as in a window wider than it is
 /// tall. The heights and width here are the layout's, rounded.
 fn stats_beside(width: f32, window_height: f32, cards: u16) -> bool {
-    /// The control bar above the board, and the gap under it.
-    const ABOVE: f32 = 41.0 + inspector::INSPECTOR_HEIGHT;
+    /// Space reserved for both toolbars, their gaps and the inspection readout.
+    const BOARD_CHROME: f32 =
+        toolbar::TOOLBAR_HEIGHT + board_panel::GAP + inspector::INSPECTOR_HEIGHT;
     /// A stat card's width and height.
     const CARD: (f32, f32) = (118.0, 51.0);
     /// The stack of stats beside the board, and the gap between them.
     const STACK: f32 = CARD.0 + 16.0;
-    let height = window_height - BOTH_EDGES - ABOVE;
+    let height = window_height - BOTH_EDGES - BOARD_CHROME;
     // A row of stats under the board, and the gap over it; two rows when one does not
     // fit across, as `BoardLayout::stats_columns` decides.
     // Include a gap between adjacent cards, with no trailing gap.

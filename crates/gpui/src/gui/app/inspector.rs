@@ -1,20 +1,29 @@
 //! Board controls and a live readout. Coordinates are one-based from the top left.
 
+mod controls;
+
 use std::rc::Rc;
 
-use gpui::{Context, Div, Pixels, Stateful, div, point, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Pixels, div, point, prelude::*, px, rgb};
 use n_queens_problem::run::Progress;
 
-use super::NQueensApp;
+use super::{NQueensApp, toolbar::TOOLBAR_HEIGHT};
 use crate::gui::{
     board::{self, Viewport, threats},
     theme::Theme,
-    widgets::{board_size, compact, compact_button, option_button, tip},
+    widgets::{board_size, tip},
 };
 
 /// The controls and readout always take the same space so selecting a queen
 /// never moves the square under the pointer.
-pub(super) const INSPECTOR_HEIGHT: f32 = 54.0;
+pub(super) const INSPECTOR_HEIGHT: f32 = 8.0 + TOOLBAR_HEIGHT + 4.0 + 22.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Density {
+    Narrow,
+    Compact,
+    Wide,
+}
 
 impl NQueensApp {
     pub(super) fn has_conflicts(&self) -> bool {
@@ -79,133 +88,6 @@ impl NQueensApp {
         cx.notify();
     }
 
-    fn zoom_button(
-        &self,
-        zoom_in: bool,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let (id, icon, hint, enabled) = if zoom_in {
-            (
-                "zoom-in",
-                "+",
-                "Zoom in on the selected queen or the center (⌘=)",
-                self.can_zoom_in(),
-            )
-        } else {
-            ("zoom-out", "−", "Zoom out (⌘−)", !self.viewport().is_full())
-        };
-        compact_button(theme, id, icon, enabled)
-            .debug_selector(|| id.to_owned())
-            .tooltip(tip(theme, hint))
-            .when(enabled, |button| {
-                button.on_click(cx.listener(move |this, _, _, cx| {
-                    this.zoom_board(zoom_in, cx);
-                }))
-            })
-    }
-
-    fn board_controls(&self, narrow: bool, theme: &'static Theme, cx: &Context<Self>) -> Div {
-        let view = self.viewport();
-        let zoom = f32::from(view.size) / view.span;
-        let conflicts = self.has_conflicts();
-        let next = if narrow { "Next" } else { "Next conflict" };
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .ml_auto()
-            .child(
-                compact_button(theme, "next-conflict", next, conflicts)
-                    .when(narrow, Styled::px_1)
-                    .debug_selector(|| "next-conflict".to_owned())
-                    .tooltip(tip(
-                        theme,
-                        if conflicts {
-                            "Inspect the next attacked queen (Tab)"
-                        } else {
-                            "No attacked queens to inspect"
-                        },
-                    ))
-                    .when(conflicts, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.select_attacked_queen(true, cx);
-                        }))
-                    }),
-            )
-            .child(
-                self.zoom_button(false, theme, cx)
-                    .when(narrow, Styled::px_1)
-                    .ml_1(),
-            )
-            .child(div().w(px(48.0)).text_center().child(format!("{zoom:.1}×")))
-            .child(self.zoom_button(true, theme, cx).when(narrow, Styled::px_1))
-            .child(
-                compact_button(theme, "fit-board", "Fit", !view.is_full())
-                    .when(narrow, Styled::px_1)
-                    .debug_selector(|| "fit-board".to_owned())
-                    .tooltip(tip(theme, "Show the whole board (⌘0 or double-click)"))
-                    .when(!view.is_full(), |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.show_whole_board(cx);
-                        }))
-                    }),
-            )
-    }
-
-    fn connections_toggle(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
-        let enabled = self.config.size <= board::MAX_CONNECTION_SIZE;
-        let button = compact(option_button(
-            theme,
-            "all-conflicts",
-            "All lines",
-            enabled && self.overlays.all_conflicts,
-            enabled,
-        ))
-        .debug_selector(|| "all-conflicts".to_owned())
-        .text_xs()
-        .flex_shrink_0();
-        if enabled {
-            button
-                .tooltip(tip(
-                    theme,
-                    "Show or hide lines between all attacking queens",
-                ))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.overlays.all_conflicts = !this.overlays.all_conflicts;
-                    cx.notify();
-                }))
-        } else {
-            let max = board_size(board::MAX_CONNECTION_SIZE);
-            button.tooltip(tip(
-                theme,
-                format!("All lines are available up to {max}. Select a queen to see its lines."),
-            ))
-        }
-    }
-
-    fn threats_toggle(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
-        compact(option_button(
-            theme,
-            "show-threats",
-            "Threats",
-            self.overlays.threats,
-            true,
-        ))
-        .debug_selector(|| "show-threats".to_owned())
-        .text_xs()
-        .flex_shrink_0()
-        .tooltip(tip(
-            theme,
-            "Shade squares by how many queens attack them along rows, columns and diagonals. \
-             Hover for the exact count. A queen never counts itself.",
-        ))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.overlays.threats = !this.overlays.threats;
-            cx.notify();
-        }))
-    }
-
     fn threat_key(&self) -> Div {
         if !threats::visible(self.viewport()) {
             return div().child("Zoom in for colors");
@@ -246,94 +128,116 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        // At minimum width the hover readout takes the legend's place.
-        let narrow = side.is_none_or(|width| width < px(620.0));
-        let legend = |color, name: &'static str| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .child(
+        let width = side.unwrap_or_default();
+        let density = if width >= px(680.0) {
+            Density::Wide
+        } else if width >= px(540.0) {
+            Density::Compact
+        } else {
+            Density::Narrow
+        };
+        let narrow = density == Density::Narrow;
+        let selected = self.selected_square();
+        let line = div()
+            .debug_selector(|| "inspection-status".to_owned())
+            .flex()
+            .items_center()
+            .h(px(22.0))
+            .gap_2()
+            .px_1()
+            .text_xs()
+            .text_color(rgb(theme.muted_text))
+            .whitespace_nowrap()
+            .when(
+                self.overlays.threats && !(narrow && selected.is_some() && hovered.is_some()),
+                |line| line.child(self.threat_key().debug_selector(|| "threat-key".to_owned())),
+            )
+            .when(!self.overlays.threats && selected.is_none(), |line| {
+                let legend = |color, name: &'static str| {
                     div()
-                        .size(px(10.0))
-                        .rounded_full()
-                        .bg(rgb(color))
-                        .border_1()
-                        .border_color(rgb(self.board_theme.colors().light)),
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .size(px(10.0))
+                                .rounded_full()
+                                .bg(rgb(color))
+                                .border_1()
+                                .border_color(rgb(self.board_theme.colors().light)),
+                        )
+                        .child(name)
+                };
+                line.child(legend(theme.queen, "Safe"))
+                    .child(legend(theme.attacked_queen, "Attacked"))
+            })
+            .when_some(selected, |line, (column, row)| {
+                line.child(self.selection_line(column, row, attackers, narrow, theme, cx))
+            })
+            .when_some(hovered, |line, (col, row)| {
+                line.child(
+                    div()
+                        .debug_selector(|| "hover-readout".to_owned())
+                        .text_color(rgb(theme.text))
+                        .child(self.square_readout(col, row, narrow)),
                 )
-                .child(name)
+            })
+            .when(selected.is_none() && hovered.is_none(), |line| {
+                line.child(
+                    div()
+                        .text_color(rgb(theme.text))
+                        .child(board_size(self.config.size)),
+                )
+            });
+        let hint = if selected.is_some() {
+            if narrow || hovered.is_some() {
+                None
+            } else if self.timeline.inspecting() {
+                Some("Esc to latest")
+            } else if self.is_idle() {
+                Some("Esc to clear")
+            } else {
+                Some("Click queen to clear")
+            }
+        } else if !self.viewport().is_full() {
+            Some(if narrow {
+                "Drag to pan"
+            } else {
+                "Drag to pan · Double-click to fit"
+            })
+        } else if self.displayed().is_none() {
+            Some(if narrow {
+                "Step to begin"
+            } else {
+                "Step to see the starting board"
+            })
+        } else if narrow || !self.has_conflicts() {
+            Some("Click a queen")
+        } else {
+            Some("Click a queen to inspect · Tab cycles conflicts")
         };
         div()
             .h(px(INSPECTOR_HEIGHT))
             .flex_shrink_0()
-            .pt_2()
+            .pt(px(8.0))
+            .gap(px(4.0))
             .flex()
             .flex_col()
-            .justify_between()
-            .text_xs()
-            .text_color(rgb(theme.muted_text))
-            .whitespace_nowrap()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .when(narrow, Styled::gap_1)
-                    .when(!narrow || hovered.is_none(), |row| {
-                        if self.overlays.threats {
-                            row.child(self.threat_key())
-                        } else {
-                            row.child(legend(theme.queen, "Safe"))
-                                .child(legend(theme.attacked_queen, "Attacked"))
-                        }
-                    })
-                    .when(!narrow || hovered.is_some(), |row| {
-                        let location = hovered.map_or_else(
-                            || board_size(self.config.size),
-                            |(col, row)| self.square_readout(col, row, narrow),
-                        );
-                        row.child(div().text_color(rgb(theme.text)).child(location))
-                    })
-                    .child(self.board_controls(narrow, theme, cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(narrow, Styled::gap_1)
-                    .child(
-                        self.connections_toggle(theme, cx)
-                            .when(narrow, Styled::px_1),
-                    )
-                    .child(self.threats_toggle(theme, cx).when(narrow, Styled::px_1))
-                    .child(self.inspection_line(attackers, narrow, theme, cx)),
-            )
+            .child(self.inspection_toolbar(density, theme, cx))
+            .child(line.when_some(hint, |line, text| {
+                line.child(div().ml_auto().min_w_0().truncate().child(text))
+            }))
     }
 
-    fn inspection_line(
+    fn selection_line(
         &self,
+        column: usize,
+        row: usize,
         attackers: &[usize],
         narrow: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        let Some((column, row)) = self.selected_square() else {
-            let hint = if narrow {
-                if self.progress.is_none() {
-                    "Step to start · Click a queen to inspect"
-                } else {
-                    "Click a queen · Tab cycles conflicts"
-                }
-            } else if self.progress.is_none() {
-                "Step shows the starting board · Click a queen to inspect it"
-            } else if self.can_zoom_in() || !self.viewport().is_full() {
-                "Click a queen to inspect · Tab cycles conflicts · Scroll to zoom · Drag to pan"
-            } else {
-                "Click a queen to inspect · Tab and Shift-Tab cycle conflicts"
-            };
-            return div().child(hint);
-        };
         let positions = self.positions();
         let count = attackers.len();
         let status = match count {
@@ -342,9 +246,9 @@ impl NQueensApp {
             _ => format!("{count} attackers"),
         };
         let queen = if narrow {
-            format!("C{} · R{} · {status}", column + 1, row + 1)
+            format!("C{} · R{}", column + 1, row + 1)
         } else {
-            format!("Queen · Col {} · Row {}  ·  {status}", column + 1, row + 1)
+            format!("Queen · Col {} · Row {}", column + 1, row + 1)
         };
         // Keep the inspected queen visible even when the list scrolls.
         div()
@@ -356,8 +260,19 @@ impl NQueensApp {
             .child(
                 div()
                     .flex_shrink_0()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(theme.text))
                     .child(queen),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(rgb(if count == 0 {
+                        theme.solved
+                    } else {
+                        theme.error
+                    }))
+                    .child(status),
             )
             .child(
                 div()
@@ -375,11 +290,13 @@ impl NQueensApp {
                                 link.debug_selector(|| "first-attacker".to_owned())
                             })
                             .flex_shrink_0()
-                            .rounded_sm()
-                            .px_1()
+                            .rounded_md()
+                            .px(px(6.0))
                             .cursor_pointer()
-                            .text_color(rgb(theme.error))
-                            .bg(rgb(theme.button))
+                            .text_color(rgb(theme.text))
+                            .bg(rgb(theme.panel))
+                            .border_1()
+                            .border_color(rgb(theme.button))
                             .hover(move |style| style.bg(rgb(theme.button_hover)))
                             .tooltip(tip(theme, "Inspect this attacker"))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -392,14 +309,5 @@ impl NQueensApp {
                             })
                     })),
             )
-            .when(!narrow, |line| {
-                line.child(if self.timeline.inspecting() {
-                    "Esc to latest"
-                } else if self.is_idle() {
-                    "Esc to clear"
-                } else {
-                    "Click queen to clear"
-                })
-            })
     }
 }

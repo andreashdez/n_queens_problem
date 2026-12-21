@@ -56,15 +56,15 @@ The legend below the board distinguishes safe queens from attacked ones. Hover o
 
 Click a queen to see its position, how many queens attack it, and their coordinates. Scroll horizontally through a long list of attackers. A blue tint and inset outline mark the selected queen. Soft blue highlights trace its diagonals and red outlines mark its attackers. The selection follows the column as the solver runs. A zoomed view follows the selected queen if it moves off-screen, unless you pan away. Click the queen again or click an empty square to clear the selection. Esc also clears it when the run is over.
 
-Lines connect a selected queen to its attackers. Click an attacker's coordinates to select it and bring it into view. On boards up to 64×64, turn on **All lines** to see every attacking pair, even without a selection.
+Lines connect a selected queen to its attackers. Click an attacker's coordinates to select it and bring it into view. On boards up to 64×64, turn on **Lines** to see every attacking pair, even without a selection. **Lines** and **Threats** can be used together. On narrow boards, hover over the icons for their labels.
 
 **Threats** shades each square by the number of queens attacking it along its row, column and diagonals. A queen never counts itself. The color key runs from 0 to 5 or more. Hover for an exact count, even on a large board. Zoom in to 96 squares across or fewer to see the colors.
 
 During **Step** and **10/s** playback, queens glide between rows and flash green briefly when they become safe. Faster speeds and dense boards update the pieces instantly. The frame pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
 
-Use **Next conflict** or **Tab** to inspect the next attacked queen, and **Shift-Tab** to go back. When zoomed in, the view moves to the inspected queen.
+The red badge counts **attacked queens** on the displayed board, not pairs. A green check marks a solution. Use the arrows around the badge or **Tab** and **Shift-Tab** to inspect the next or previous attacked queen. When zoomed in, the view moves to the inspected queen.
 
-Use **+** and **−** below the board to zoom around the selected queen or the center. Scrolling over the board zooms around the pointer. The closest view shows eight squares across, so smaller boards already fit at maximum detail. Drag to pan and use **Fit** or double-click to return to the whole board.
+Use **+** and **−** below the board to zoom around the selected queen or the center. Scrolling over the board zooms around the pointer. The closest view shows eight squares across, so smaller boards already fit at maximum detail. Drag to pan. Click the magnification or **Fit**, or double-click the board, to return to the whole board.
 
 When zoomed in, a minimap beside the board shows the entire position. The blue outline marks the current view. Click elsewhere on the map to jump there, or drag the outline to pan without changing the zoom or selected queen.
 

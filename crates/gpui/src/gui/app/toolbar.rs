@@ -1,7 +1,7 @@
 //! One row above the board. Only secondary actions change presentation as the
 //! board narrows; the playback controls never wrap.
 
-mod icons;
+pub(super) mod icons;
 mod playback;
 
 use std::{io, path::Path};
@@ -237,16 +237,8 @@ impl NQueensApp {
         } else {
             icons::FOCUS
         };
-        let row = div()
+        let row = toolbar_row(theme)
             .debug_selector(|| "toolbar".to_owned())
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .w_full()
-            .p(px(6.0))
-            .gap(px(3.0))
-            .rounded_lg()
-            .bg(rgb(theme.panel))
             .child(self.playback_controls(wide, theme, cx))
             .child(div().flex_1())
             .when(!self.focus_mode, |row| {
@@ -331,7 +323,23 @@ impl NQueensApp {
     }
 }
 
-fn separator(theme: &Theme) -> Div {
+const BUTTON_HEIGHT: f32 = 30.0;
+const BAR_PADDING: f32 = 6.0;
+pub(super) const TOOLBAR_HEIGHT: f32 = BUTTON_HEIGHT + 2.0 * BAR_PADDING;
+
+pub(super) fn toolbar_row(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .w_full()
+        .p(px(BAR_PADDING))
+        .gap(px(3.0))
+        .rounded_lg()
+        .bg(rgb(theme.panel))
+}
+
+pub(super) fn separator(theme: &Theme) -> Div {
     div()
         .w(px(1.0))
         .h(px(18.0))
@@ -339,7 +347,7 @@ fn separator(theme: &Theme) -> Div {
         .bg(rgb(theme.button_hover))
 }
 
-fn button_base(id: &'static str) -> Stateful<Div> {
+pub(super) fn button_base(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(move || id.to_owned())
@@ -348,13 +356,13 @@ fn button_base(id: &'static str) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .gap_1()
-        .h(px(30.0))
+        .h(px(BUTTON_HEIGHT))
         .rounded_md()
         .text_sm()
         .whitespace_nowrap()
 }
 
-fn tool_button(
+pub(super) fn tool_button(
     theme: &'static Theme,
     id: &'static str,
     icon: icons::Icon,
@@ -371,7 +379,7 @@ fn tool_button(
     button_base(id)
         .px(px(7.0))
         .text_color(rgb(color))
-        .when(active, |button| button.bg(rgb(theme.button)))
+        .when(active, |button| button.bg(rgb(theme.accent).alpha(0.14)))
         .when(enabled, |button| {
             button
                 .cursor_pointer()

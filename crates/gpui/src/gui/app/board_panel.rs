@@ -27,7 +27,7 @@ const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
 /// The gap between the stats stack and the board beside it.
 const STACK_GAP: f32 = 16.0;
 /// The gap between the control bar, the board, and a stats row under it.
-const GAP: f32 = 16.0;
+pub(super) const GAP: f32 = 16.0;
 /// The gap between stat cards.
 pub(super) const STATS_GAP: f32 = 8.0;
 /// How far the pointer may move with the button down and still click a square.
