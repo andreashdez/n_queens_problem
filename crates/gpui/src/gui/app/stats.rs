@@ -4,7 +4,8 @@
 mod motion;
 
 use gpui::{
-    Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px, relative, rgb,
+    Context, Div, FontWeight, Rgba, SharedString, Stateful, Window, div, prelude::*, px, relative,
+    rgb,
 };
 use n_queens_problem::Solver;
 
@@ -25,6 +26,24 @@ const CELL_WIDTH: f32 = 126.0;
 const CELL_HEIGHT: f32 = 70.0;
 const ESSENTIAL: u16 = 3;
 const ALL: u16 = 6;
+
+pub(super) fn status_badge(status: &'static str, color: Rgba, marker: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .gap_1()
+        .h(px(26.0))
+        .px_2()
+        .rounded_full()
+        .bg(color.alpha(0.13))
+        .text_color(color)
+        .text_size(px(13.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(marker)
+        .child(status)
+}
 
 struct Panel {
     theme: &'static Theme,
@@ -127,22 +146,11 @@ impl Panel {
             label,
             "State of the live run, even while previewing or pinning a different step",
         )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap_1()
-                .h(px(26.0))
-                .px_2()
-                .rounded_full()
-                .bg(color.alpha(0.13))
-                .text_color(color)
-                .text_size(px(13.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(div().size(px(7.0)).rounded_full().bg(color))
-                .child(status),
-        )
+        .child(status_badge(
+            status,
+            color,
+            div().size(px(7.0)).rounded_full().bg(color),
+        ))
     }
 
     fn iteration(&self, app: &NQueensApp, animated: Option<f32>) -> Stateful<Div> {

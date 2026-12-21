@@ -45,7 +45,6 @@ impl NQueensApp {
         self.show_result = false;
         self.side_scroll = ScrollHandle::new();
         self.show_side_tab(SideTab::History, cx);
-        self.shown_runs = [true; 2];
         for (slot, id) in Slot::BOTH.into_iter().zip(pair) {
             // pick toggles a slot already holding its target.
             if self.runs.picked(slot) != Some(id) {

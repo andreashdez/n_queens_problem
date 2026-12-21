@@ -14,6 +14,7 @@ use n_queens_problem::ga::SelectionStrategy;
 use super::{
     NQueensApp,
     driver::Speed,
+    history_panel::HistoryAction,
     keys::{
         DROPDOWN_CONTEXT,
         actions::{
@@ -35,6 +36,7 @@ const CHECK_WIDTH: f32 = 16.0;
 pub(super) enum Dropdown {
     Presets,
     ManagePreset(usize),
+    History(u32),
     Strategy,
     Speed,
     Tools(Menu),
@@ -45,6 +47,7 @@ impl Dropdown {
         match self {
             Self::Presets => Preset::ALL.len() + app.custom_presets.len(),
             Self::ManagePreset(_) => 2,
+            Self::History(_) => HistoryAction::ALL.len(),
             Self::Strategy => SelectionStrategy::ALL.len(),
             Self::Speed => Speed::ALL.len(),
             Self::Tools(menu) => menu.items().len(),
@@ -55,7 +58,7 @@ impl Dropdown {
     fn current(self, app: &NQueensApp) -> Option<usize> {
         match self {
             Self::Presets => app.matching_preset_row(),
-            Self::ManagePreset(_) => None,
+            Self::ManagePreset(_) | Self::History(_) => None,
             Self::Strategy => SelectionStrategy::ALL
                 .iter()
                 .position(|strategy| *strategy == app.config.ga.selection_strategy),
@@ -77,8 +80,14 @@ impl Dropdown {
         }
     }
 
-    /// Whether `row` can be picked now: Export CSV only while there is a run to export.
+    /// Recheck at selection time: a run can finish while a menu is open.
     fn row_enabled(self, app: &NQueensApp, row: usize) -> bool {
+        if let Self::History(id) = self {
+            return app
+                .runs
+                .get(id)
+                .is_some_and(|entry| HistoryAction::ALL[row].enabled(app, entry));
+        }
         self.tool(row).is_none_or(|tool| tool.enabled(app))
     }
 
@@ -86,7 +95,7 @@ impl Dropdown {
     const fn enabled(self, app: &NQueensApp) -> bool {
         match self {
             Self::Presets | Self::ManagePreset(_) | Self::Strategy => app.is_idle(),
-            Self::Speed | Self::Tools(_) => true,
+            Self::Speed | Self::Tools(_) | Self::History(_) => true,
         }
     }
 }
@@ -180,6 +189,7 @@ impl NQueensApp {
             Dropdown::Speed => self.select_speed(Speed::ALL[row], cx),
             Dropdown::Tools(menu) => menu.items()[row].pick(self, window, cx),
             Dropdown::ManagePreset(index) => self.manage_preset(index, row, window, cx),
+            Dropdown::History(id) => HistoryAction::ALL[row].pick(id, self, window, cx),
             Dropdown::Strategy => self.select_strategy(SelectionStrategy::ALL[row], cx),
         }
     }
@@ -262,6 +272,12 @@ impl NQueensApp {
                             | Tool::Board(BoardTheme::Walnut)
                     )
                 );
+            let starts_group = starts_group
+                || (matches!(which, Dropdown::History(_))
+                    && matches!(
+                        HistoryAction::ALL[index],
+                        HistoryAction::Seed | HistoryAction::Delete
+                    ));
             let row_div = div()
                 .id(("dropdown-row", index))
                 .debug_selector(move || match which {
@@ -293,7 +309,9 @@ impl NQueensApp {
                         .when(
                             !matches!(
                                 which,
-                                Dropdown::Tools(Menu::Export) | Dropdown::ManagePreset(_)
+                                Dropdown::Tools(Menu::Export)
+                                    | Dropdown::ManagePreset(_)
+                                    | Dropdown::History(_)
                             ),
                             |label| {
                                 label.child(div().w(px(CHECK_WIDTH)).child(if checked {
@@ -349,6 +367,7 @@ impl NQueensApp {
                 Dropdown::Presets if index == 0 => Some(SharedString::from("Built-in")),
                 Dropdown::Presets if index == Preset::ALL.len() => Some("My presets".into()),
                 Dropdown::ManagePreset(item) if index == 0 => Some(self.preset_name(item)),
+                Dropdown::History(id) if index == 0 => Some(format!("Run #{id}").into()),
                 _ => None,
             };
             if let Some(title) = heading {
@@ -391,6 +410,9 @@ impl NQueensApp {
             })
             .when(matches!(which, Dropdown::ManagePreset(_)), |list| {
                 list.w(px(240.0))
+            })
+            .when(matches!(which, Dropdown::History(_)), |list| {
+                list.w(px(190.0))
             })
             .track_focus(&self.dropdown_focus)
             .key_context(DROPDOWN_CONTEXT)

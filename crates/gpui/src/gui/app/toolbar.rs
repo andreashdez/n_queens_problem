@@ -155,12 +155,22 @@ impl NQueensApp {
         if !self.can_export() {
             return;
         }
-        // The CSV is written on a worker thread, which cannot share the app's `Rc`.
-        let Some(progress) = self.progress.as_deref().cloned() else {
-            return;
-        };
-        let config = self.config;
-        let samples = self.history.to_vec();
+        if let Some(progress) = self.progress.as_deref() {
+            Self::save_run_csv(self.config, progress, &self.history, window, cx);
+        }
+    }
+
+    /// Take a snapshot before opening the dialog: the run can be replaced or deleted
+    /// before the background writer starts.
+    pub(super) fn save_run_csv(
+        config: n_queens_problem::run::RunConfig,
+        progress: &n_queens_problem::run::Progress,
+        samples: &[n_queens_problem::run::Sample],
+        window: &Window,
+        cx: &Context<Self>,
+    ) {
+        let progress = progress.clone();
+        let samples = samples.to_vec();
         Self::save_csv(&export::file_name(&config), window, cx, move |path| {
             export::write_csv(path, &config, &progress, &samples)
         });

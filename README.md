@@ -97,7 +97,11 @@ The app caches changes to the best board within an 8 MiB budget. Runs reopened f
 
 ### Run history
 
-The **History** tab keeps the last 10 finished or stopped runs with their settings, outcome, best board, and up to 1,024 chart samples, and they are still there after a restart. Click a run to put it back on the board with its settings, or **Rerun** it. Pick one run as **A** and another as **B** to plot their best conflicts together under **Compare A/B**. The comparison notes whether the seeds match and warns when board sizes or solvers differ. The table below the chart shows the solver settings that differ, with one column for each run. A dash marks a setting that does not apply to that run. Scroll the table to see additional rows. **Clear** forgets the saved runs.
+**History** saves the last 10 finished or stopped runs, including their settings, best board and up to 1,024 chart samples each. The highlighted row is the run on the board. Click a row to show it or use **Rerun** to repeat its search. Each miniature chart shows how best conflicts changed, scaled to that run. Hover for the starting and final counts.
+
+Pick **A** on one run and **B** on another to open **Compare A/B**. The strip above the list stays visible as you scroll. Click a filled slot to remove it, swap the two runs, or reset both picks. The comparison notes whether the seeds match and warns when board sizes or solvers differ. Scroll the table below the chart to see which settings differ. A dash means a setting does not apply.
+
+The **…** menu on a row lets you copy its full seed or CLI command, export its saved samples as CSV, or delete that run without replacing the board. **Clear** removes all saved runs. Both deletion and clearing ask for confirmation and leave the board intact.
 
 Changing the solver, size, seed, preset, or a setting clears the board until you run again.
 

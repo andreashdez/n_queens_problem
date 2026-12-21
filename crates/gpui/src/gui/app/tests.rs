@@ -641,7 +641,12 @@ fn controls_fit_the_active_tab_and_scroll_before_squeezing_the_charts(cx: &mut T
     assert!(history.size.height < controls.size.height);
     app.update(cx, |app, cx| app.show_side_tab(SideTab::Batch, cx));
     settle(cx);
-    assert!(cx.debug_bounds("controls-panel").unwrap().size.height > history.size.height);
+    let batch = cx.debug_bounds("controls-panel").unwrap();
+    assert!(batch.bottom() < cx.debug_bounds("charts-panel").unwrap().top());
+    assert_eq!(
+        app.read_with(cx, |app, _| app.side_scroll.max_offset().y),
+        px(0.0)
+    );
 
     app.update(cx, |app, cx| {
         app.expanded_sections
@@ -1378,11 +1383,183 @@ fn finished_runs_are_saved_and_load_in_the_next_window(cx: &mut TestAppContext) 
         assert_eq!(entry.progress.board.get_positions(), positions);
     });
 
-    reopened.update(window_cx, NQueensApp::clear_history);
+    window_cx.update(|window, cx| {
+        reopened.update(cx, |app, cx| app.confirm_history_removal(None, window, cx));
+    });
+    window_cx.simulate_prompt_answer("Clear history");
+    window_cx.run_until_parked();
     let (cleared, window_cx) = open_with_store(cx, &path);
     let runs = cleared.read_with(window_cx, |app, _| app.runs.len());
     let _ = std::fs::remove_dir_all(&directory);
     assert_eq!(runs, 0, "clearing the history clears the file");
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn history_actions_target_the_row_without_replacing_the_board(cx: &mut TestAppContext) {
+    use crate::gui::export;
+
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        cx.set_reduce_motion(true);
+    });
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let mut saved = Saved::default();
+        saved.panels.sidebar_width = Some(360.0);
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1160.0), px(1000.0)));
+    app.update(cx, |app, cx| {
+        app.speed = Speed::Max;
+        app.show_side_tab(SideTab::History, cx);
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("empty-history").is_some());
+    assert!(cx.debug_bounds("comparison-strip").is_none());
+    let first = RunConfig::new(Solver::MinConflicts, 12, u64::MAX);
+    for seed in [first.seed, 42] {
+        app.update(cx, |app, cx| {
+            app.config = RunConfig { seed, ..first };
+            app.run(cx);
+        });
+        settle(cx);
+    }
+    let click = |name, cx: &mut VisualTestContext| {
+        let target = cx.debug_bounds(name).expect(name).center();
+        cx.simulate_click(target, Modifiers::none());
+        settle(cx);
+    };
+    let board = app.read_with(cx, |app, _| app.progress.clone().unwrap());
+    click("hide-charts", cx);
+    click("pick-A-1", cx);
+    assert!(cx.debug_bounds("charts-panel").is_none());
+    click("pick-B-2", cx);
+    assert!(cx.debug_bounds("charts-panel").is_some());
+    click("swap-comparison", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.runs.pair().unwrap().map(|entry| entry.id), [2, 1]);
+        assert_eq!(app.chart_tab, ChartTab::Compare);
+    });
+    click("compare-A", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.runs.picked(Slot::A), None);
+        assert_eq!(app.runs.picked(Slot::B), Some(1));
+        assert_eq!(app.chart_tab, ChartTab::Run);
+    });
+    click("reset-comparison", cx);
+    assert_eq!(app.read_with(cx, |app, _| app.runs.picked(Slot::B)), None);
+
+    let clipboard = |cx: &VisualTestContext| cx.read_from_clipboard().unwrap().text().unwrap();
+    click("more-1", cx);
+    click("dropdown-row-2", cx);
+    assert_eq!(clipboard(cx), u64::MAX.to_string());
+    click("more-1", cx);
+    click("dropdown-row-3", cx);
+    assert_eq!(clipboard(cx), export::cli_command(&first));
+    click("more-1", cx);
+    click("dropdown-row-4", cx);
+    let path = std::env::temp_dir().join(format!(
+        "n_queens_history_export_{}.csv",
+        std::process::id()
+    ));
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    settle(cx);
+    let csv = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(
+        csv.lines().nth(1).unwrap().split(',').nth(1),
+        Some("18446744073709551615")
+    );
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.shown_entry, Some(2));
+        assert!(Rc::ptr_eq(app.progress.as_ref().unwrap(), &board));
+    });
+
+    click("pick-A-1", cx);
+    click("pick-B-2", cx);
+    click("more-2", cx);
+    click("dropdown-row-5", cx);
+    cx.simulate_prompt_answer("Cancel");
+    settle(cx);
+    assert_eq!(app.read_with(cx, |app, _| app.runs.len()), 2);
+    click("more-2", cx);
+    click("dropdown-row-5", cx);
+    cx.simulate_prompt_answer("Delete");
+    settle(cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.shown_entry, None);
+        assert!(Rc::ptr_eq(app.progress.as_ref().unwrap(), &board));
+        assert_eq!(app.runs.picked(Slot::A), Some(1));
+        assert_eq!(app.runs.picked(Slot::B), None);
+        assert_eq!(app.chart_tab, ChartTab::Run);
+    });
+
+    click("more-1", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(app.read_with(cx, |app, _| app.config), first);
+    click("clear-history", cx);
+    cx.simulate_prompt_answer("Cancel");
+    settle(cx);
+    assert_eq!(app.read_with(cx, |app, _| app.runs.len()), 1);
+    click("clear-history", cx);
+    // A run finishing after the question was asked must not get deleted.
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    cx.simulate_prompt_answer("Clear history");
+    settle(cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.runs.len(), 1);
+        assert!(app.runs.get(1).is_none());
+        assert_eq!(app.shown_entry, Some(3));
+    });
+    click("rerun-3", cx);
+    assert_eq!(app.read_with(cx, |app, _| app.shown_entry), Some(4));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn history_keeps_comparison_visible_while_runs_scroll(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let mut saved = Saved::default();
+        saved.panels.sidebar_width = Some(360.0);
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+    app.update(cx, |app, cx| {
+        app.show_side_tab(SideTab::History, cx);
+        app.speed = Speed::Max;
+        app.config = RunConfig::new(Solver::MinConflicts, 12, u64::MAX);
+    });
+    for _ in 0..10 {
+        app.update(cx, NQueensApp::run);
+        cx.run_until_parked();
+    }
+    settle(cx);
+    let strip = cx.debug_bounds("comparison-strip").unwrap();
+    let panel = cx.debug_bounds("controls-panel").unwrap();
+    let row = cx.debug_bounds("history-run-10").unwrap();
+    assert!(strip.bottom() <= row.top());
+    assert!(cx.debug_bounds("reset-comparison").unwrap().right() <= strip.right());
+    assert!(cx.debug_bounds("hide-controls").unwrap().right() <= panel.right());
+    for name in ["sparkline-10", "more-10"] {
+        let bounds = cx.debug_bounds(name).unwrap();
+        assert!(bounds.left() >= row.left() && bounds.right() <= row.right());
+    }
+    app.update(cx, |app, cx| {
+        let max = app.side_scroll.max_offset().y;
+        assert!(max > px(0.0));
+        app.side_scroll.set_offset(point(px(0.0), -max));
+        cx.notify();
+    });
+    settle(cx);
+    assert_eq!(cx.debug_bounds("comparison-strip"), Some(strip));
+    let last = cx.debug_bounds("history-run-1").unwrap();
+    assert!(last.top() >= strip.bottom() && last.bottom() <= panel.bottom());
+    cx.simulate_click(last.center(), Modifiers::none());
+    settle(cx);
+    assert_eq!(app.read_with(cx, |app, _| app.shown_entry), Some(1));
 }
 
 /// Lets a batch's driver poll until the batch ends.

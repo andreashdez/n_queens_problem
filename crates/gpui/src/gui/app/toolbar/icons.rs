@@ -79,6 +79,16 @@ icon!(
 icon!(PREVIOUS, r#"<path d="m15 5-7 7 7 7"/>"#);
 icon!(NEXT, r#"<path d="m9 5 7 7-7 7"/>"#);
 icon!(CHECK, r#"<path d="m4 12 5 5L20 6"/>"#);
+icon!(
+    TRASH,
+    r#"<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>"#
+);
+icon!(SWAP, r#"<path d="M3 7h18l-4-4M21 17H3l4 4"/>"#);
+icon!(CLOSE, r#"<path d="m6 6 12 12M6 18 18 6"/>"#);
+icon!(
+    HISTORY,
+    r#"<path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.8 8M12 7v5l4 2"/>"#
+);
 icon!(MINUS, r#"<path d="M4 12h16"/>"#);
 icon!(PLUS, r#"<path d="M4 12h16M12 4v16"/>"#);
 icon!(

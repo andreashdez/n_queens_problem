@@ -99,9 +99,20 @@ impl RunHistory {
         self.entries.is_empty()
     }
 
-    pub fn clear(&mut self) {
-        self.entries.clear();
+    /// Delete only the runs named by the confirmation, not runs completed since.
+    pub fn remove(&mut self, ids: &[u32]) {
+        self.entries.retain(|entry| !ids.contains(&entry.id));
+        for &id in ids {
+            self.unpick(id);
+        }
+    }
+
+    pub fn reset_comparison(&mut self) {
         self.picked = [None; 2];
+    }
+
+    pub fn swap_comparison(&mut self) {
+        self.picked.swap(0, 1);
     }
 
     pub const fn picked(&self, slot: Slot) -> Option<u32> {

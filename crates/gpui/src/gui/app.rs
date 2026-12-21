@@ -17,6 +17,7 @@ mod custom_presets;
 mod driver;
 mod dropdown;
 mod field;
+mod history_panel;
 mod inspector;
 mod keys;
 mod minimap;
@@ -427,20 +428,15 @@ impl NQueensApp {
         self.differences_scroll = ScrollHandle::new();
         self.chart_span = None;
         self.chart_tab = if self.runs.pair().is_some() {
+            self.shown_runs = [true; 2];
+            if self.panels.charts_hidden {
+                self.panels.charts_hidden = false;
+                self.panels_changed(cx);
+            }
             ChartTab::Compare
         } else {
             ChartTab::Run
         };
-        cx.notify();
-    }
-
-    fn clear_history(&mut self, cx: &mut Context<Self>) {
-        self.return_to_latest();
-        self.runs.clear();
-        self.write_history();
-        self.shown_entry = None;
-        self.chart_tab = ChartTab::Run;
-        self.chart_span = None;
         cx.notify();
     }
 
