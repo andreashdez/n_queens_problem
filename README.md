@@ -23,7 +23,13 @@ Usable on macOS, the only platform CI builds the app on. In the **Settings** tab
 - **Playback** starts at 10 steps per second on first launch. You can raise the limit to 100 or 1,000, or choose **Max** for full speed. The app remembers your choice. The **Epochs/s** or **Passes/s** stat measures actual solver throughput, excluding playback delays and time spent paused.
 - **Stop** cancels a run and keeps its board. **Reset** clears the board; a run it ends is kept in the history as stopped.
 
+### Run statistics
+
+The statistics panel sits beside or below the board, whichever leaves more room for the board. Hover over a statistic for its meaning. **Status** describes the run even when you preview or pin an earlier board. During inspection, **Latest** values show where the live run has reached.
+
 **Best conflicts** shows the drop from the starting board next to the count. **Flat** counts epochs or passes since the last improvement. In a saved run with gaps between samples, **≥** or **≤** marks a bound rather than an exact count.
+
+The bar under **Epoch** or **Pass** shows the share of the step limit used by the displayed board. It stays partly filled for an early solution. Improvements flash green, and the bar moves smoothly at **10/s**. **Max** speed and **Reduce Motion** disable both effects.
 
 When a run ends, a summary above the board shows the outcome, final epoch or pass and solver time. **Replay** watches the same search again. **Run new seed** starts a fresh search with the same settings. If the run reached its limit and a higher setting is available, **Retry** instead raises the limit to the number shown and reruns the same seed. **Compare** opens History with this result as B and an earlier run as A, preferring the same board size and solver. **×** dismisses the summary without clearing the board.
 

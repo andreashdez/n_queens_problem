@@ -7,9 +7,9 @@ use std::{
 };
 
 use gpui::{
-    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, FontFeatures, FontWeight, Rgba,
-    ScrollHandle, SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb,
-    size, transparent_black,
+    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, FontFeatures, ScrollHandle,
+    SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    transparent_black,
 };
 
 use super::theme::Theme;
@@ -297,63 +297,6 @@ pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// The value every stat card is at least as wide as: an Epoch or Pass card's at a
-/// 50 000 limit, so the cards share one width in a row and a stack alike.
-const STAT_WIDEST: &str = "50\u{202f}000 / 50\u{202f}000";
-
-#[derive(Clone, Copy)]
-pub enum StatStyle {
-    Primary(Rgba),
-    Secondary,
-    Tertiary,
-}
-
-/// Keep a common footprint for the stack and grid. The value never wraps.
-/// Add a `reserve_width` child for a longer value the stat can show.
-pub fn stat(
-    theme: &Theme,
-    name: &'static str,
-    value: impl Into<SharedString>,
-    style: StatStyle,
-) -> Div {
-    let value = div()
-        .whitespace_nowrap()
-        .line_height(px(24.0))
-        .map(|line| match style {
-            StatStyle::Primary(color) => line
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color),
-            StatStyle::Secondary => line.text_color(rgb(theme.text)),
-            StatStyle::Tertiary => line.text_color(rgb(theme.muted_text)),
-        })
-        .child(value.into());
-    stat_card(theme, name)
-        .when(!matches!(style, StatStyle::Tertiary), |card| {
-            card.bg(rgb(theme.panel))
-        })
-        .child(value)
-}
-
-pub(super) fn stat_card(theme: &Theme, name: &'static str) -> Div {
-    div()
-        .debug_selector(|| name.to_owned())
-        .flex()
-        .flex_col()
-        .items_center()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .text_sm()
-        .child(reserve_width(STAT_WIDEST))
-        .child(
-            div()
-                .text_xs()
-                .text_color(rgb(theme.muted_text))
-                .child(name),
-        )
-}
-
 /// Formats a number with narrow no-break spaces between thousands, such as `5 000` or
 /// `3 234.9`, so a wrapping line never splits it. Only the whole part is grouped.
 pub fn group_digits(value: impl Display) -> String {
@@ -376,15 +319,19 @@ pub fn board_size(size: u16) -> String {
     format!("{dimension}×{dimension}")
 }
 
-pub fn format_elapsed(elapsed: Duration) -> String {
+pub fn elapsed_parts(elapsed: Duration) -> (String, &'static str) {
     if elapsed < Duration::from_secs(1) {
-        format!("{} ms", elapsed.as_millis())
+        (elapsed.as_millis().to_string(), "ms")
     } else {
-        format!(
-            "{} s",
-            group_digits(format!("{:.2}", elapsed.as_secs_f64()))
-        )
+        (group_digits(format!("{:.2}", elapsed.as_secs_f64())), "s")
     }
+}
+
+pub fn format_elapsed(elapsed: Duration) -> String {
+    let (mut value, unit) = elapsed_parts(elapsed);
+    value.push(' ');
+    value.push_str(unit);
+    value
 }
 
 #[cfg(test)]

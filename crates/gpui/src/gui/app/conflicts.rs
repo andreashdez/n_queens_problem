@@ -2,19 +2,14 @@
 
 use std::ops::RangeInclusive;
 
-use gpui::{FontWeight, SharedString, div, prelude::*, px, rgb};
+use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, rgb};
 use n_queens_problem::Solver;
 
-use super::NQueensApp;
-use crate::gui::{
-    theme::Theme,
-    widgets::{group_digits, stat_card, tip},
-};
-
-pub(super) const CAPTION_HEIGHT: f32 = 16.0;
+use super::{NQueensApp, toolbar::icons};
+use crate::gui::{theme::Theme, widgets::group_digits};
 
 impl NQueensApp {
-    pub(super) fn conflict_stat(&self, theme: &'static Theme) -> impl IntoElement {
+    pub(super) fn conflict_stat(&self, theme: &Theme, flash: f32) -> Div {
         // A preview's board may still be loading, or cached at an earlier
         // iteration on the same plateau. The cursor knows both values already.
         let best = self
@@ -25,10 +20,10 @@ impl NQueensApp {
                 self.displayed()
                     .map(|progress| progress.board.get_conflicts_sum())
             });
-        let color = if best == Some(0) {
-            theme.solved
-        } else {
-            theme.text
+        let color = match best {
+            None => theme.disabled_text,
+            Some(0) => theme.solved,
+            Some(_) => theme.text,
         };
         let decrease = self.history.first().zip(best).and_then(|(start, best)| {
             // Old saved runs may start after iteration zero.
@@ -47,19 +42,29 @@ impl NQueensApp {
                 .unchanged_at(iteration, best)
                 .map_or_else(|| "—".into(), |age| plateau_text(self.config.solver, age)),
         };
-        stat_card(theme, "Best conflicts")
-            .bg(rgb(theme.panel))
-            .whitespace_nowrap()
+        // Leave room for both numbers on unusually dense starting boards.
+        let large = best.is_some_and(|count| count >= 10_000) && decrease.is_some();
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .h(px(24.0))
+                    .h(px(26.0))
+                    .rounded_md()
+                    .when(flash > 0.0, |row| {
+                        row.bg(rgb(theme.solved).alpha(0.22 * flash))
+                    })
+                    .when(best == Some(0), |row| {
+                        row.child(icons::CHECK.paint(theme.solved))
+                    })
                     .child(
                         div()
-                            .text_xl()
-                            .line_height(px(24.0))
+                            .text_size(px(if large { 14.0 } else { 21.0 }))
+                            .line_height(px(26.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgb(color))
                             .child(best.map_or_else(|| "—".to_owned(), group_digits)),
@@ -67,7 +72,7 @@ impl NQueensApp {
                     .when_some(decrease, |row, decrease| {
                         row.child(
                             div()
-                                .text_xs()
+                                .text_size(px(if large { 10.0 } else { 12.0 }))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme.solved))
                                 .child(decrease),
@@ -76,18 +81,11 @@ impl NQueensApp {
             )
             .child(
                 div()
-                    .h(px(CAPTION_HEIGHT))
-                    .line_height(px(CAPTION_HEIGHT))
-                    .text_size(px(11.0))
+                    .line_height(px(16.0))
+                    .text_size(px(if caption.len() > 20 { 10.0 } else { 11.0 }))
                     .text_color(rgb(theme.muted_text))
                     .child(caption),
             )
-            .id("conflict-stat")
-            .tooltip(tip(
-                theme,
-                "↓ shows the decrease from the starting board. Flat counts epochs or passes \
-                 without a new best. ≥ and ≤ mark bounds when history skips steps.",
-            ))
     }
 }
 

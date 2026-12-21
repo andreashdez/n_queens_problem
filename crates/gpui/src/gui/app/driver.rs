@@ -16,7 +16,7 @@ use n_queens_problem::{
     run::{Progress, Run, RunConfig, Sample},
 };
 
-use super::{BoardMotion, ChartTab, NQueensApp, Samples, Timeline};
+use super::{ChartTab, NQueensApp, Samples, Timeline};
 
 /// Solver time per slice; about one frame, so progress redraws at roughly display rate.
 const SLICE_BUDGET: Duration = Duration::from_millis(16);
@@ -224,7 +224,7 @@ impl NQueensApp {
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
         self.return_to_latest();
         if self.replay.is_some() {
-            self.board_motion = BoardMotion::default();
+            self.reset_motion();
             self.end_replay();
             cx.notify();
             return;
@@ -285,7 +285,7 @@ impl NQueensApp {
 
     /// Forgets what the board and charts show about the last run.
     fn clear_shown_run(&mut self) {
-        self.board_motion = BoardMotion::default();
+        self.reset_motion();
         self.timeline = Timeline::default();
         self.chart_hover = None;
         self.history.clear();
@@ -377,7 +377,7 @@ impl NQueensApp {
     }
 
     fn fail(&mut self, message: String, cx: &mut Context<Self>) {
-        self.board_motion = BoardMotion::default();
+        self.reset_motion();
         self.phase = Phase::Idle;
         self.request = None;
         self.end_replay();

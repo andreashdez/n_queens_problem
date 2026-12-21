@@ -321,6 +321,111 @@ fn settings_sections_follow_the_solver_and_keep_their_state(cx: &mut TestAppCont
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn statistics_share_a_surface_and_leave_only_essential_metrics_in_focus(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        cx.set_reduce_motion(true);
+    });
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    let check = |columns: usize, focus: bool, cx: &mut VisualTestContext| {
+        let panel = cx.debug_bounds("statistics").unwrap();
+        let first = cx.debug_bounds("Status").unwrap();
+        for (index, label) in [
+            "Status",
+            "Best conflicts",
+            "Epoch",
+            "Solver time",
+            "Restarts",
+            "Epochs/s",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if focus && index >= 3 {
+                assert!(cx.debug_bounds(label).is_none());
+                continue;
+            }
+            let cell = cx.debug_bounds(label).expect(label);
+            assert_eq!(cell.size, first.size);
+            assert_eq!(
+                cell.left(),
+                panel.left() + first.size.width * (index % columns) as f32
+            );
+            assert_eq!(
+                cell.top(),
+                panel.top() + first.size.height * (index / columns) as f32
+            );
+            assert!(cell.right() <= panel.right() && cell.bottom() <= panel.bottom());
+        }
+    };
+    for (width, height, columns) in [(1160.0, 700.0, 1), (1160.0, 1100.0, 3), (1220.0, 920.0, 6)] {
+        cx.simulate_resize(gpui::size(px(width), px(height)));
+        settle(cx);
+        check(columns, false, cx);
+    }
+    app.update(cx, NQueensApp::step);
+    settle(cx);
+    check(6, false, cx);
+    cx.simulate_keystrokes("f");
+    settle(cx);
+    check(1, true, cx);
+    cx.simulate_resize(gpui::size(px(1160.0), px(1350.0)));
+    settle(cx);
+    check(3, true, cx);
+    cx.simulate_keystrokes("cmd-=");
+    settle(cx);
+    check(1, true, cx);
+    assert!(cx.debug_bounds("minimap").is_some());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn pinned_budget_and_live_run_details_stay_distinct_after_an_early_solution(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let saved = Saved {
+            speed: "max".into(),
+            ..Saved::default()
+        };
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1220.0), px(920.0)));
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    let used = cx.debug_bounds("budget-used").unwrap().size.width;
+    let track = cx.debug_bounds("budget-track").unwrap().size.width;
+    app.read_with(cx, |app, _| {
+        let progress = app.progress.as_ref().unwrap();
+        assert_eq!(progress.stop_reason, Some(StopReason::Solved));
+        assert!(progress.iteration < progress.iteration_limit);
+    });
+    assert!(used < track);
+    app.update(cx, |app, cx| {
+        let sample = app.history[0];
+        app.timeline.pin = Some(sample);
+        app.inspect_sample(Some(sample), cx);
+    });
+    settle(cx);
+    for label in [
+        "Run status",
+        "Pinned epoch",
+        "Best conflicts",
+        "Latest epoch",
+        "Latest best",
+        "Run time",
+    ] {
+        assert!(cx.debug_bounds(label).is_some(), "{label}");
+    }
+    assert_eq!(cx.debug_bounds("budget-used").unwrap().size.width, px(0.0));
+    assert!(cx.debug_bounds("Restarts").is_none());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn budget_bar_tracks_iterations_in_both_stats_layouts(cx: &mut TestAppContext) {
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())

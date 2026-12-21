@@ -7,7 +7,7 @@ use std::{collections::VecDeque, rc::Rc, time::Duration};
 use gpui::{Context, Task};
 use n_queens_problem::run::{Progress, Run, Sample};
 
-use super::{BoardMotion, NQueensApp};
+use super::NQueensApp;
 
 /// Bound the active run's snapshots, including lazily calculated conflicts.
 const CACHE_BYTES: usize = 8 * 1024 * 1024;
@@ -107,7 +107,7 @@ impl NQueensApp {
         self.timeline.unavailable = false;
         self.timeline.preview = None;
         if let Some(target) = target {
-            self.board_motion = BoardMotion::default();
+            self.reset_motion();
             self.timeline.preview = self.timeline.lookup(target);
             if self.timeline.preview.is_none() {
                 self.rebuild_missing_boards(cx);

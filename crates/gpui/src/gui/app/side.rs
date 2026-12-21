@@ -1,7 +1,7 @@
 //! The side panel: presets, the solver, board size, seed, and solver settings; the
 //! run history; or batch runs.
 
-use gpui::{Context, Div, FontWeight, Pixels, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
 use super::{
@@ -18,12 +18,10 @@ use crate::gui::{
     },
 };
 
-impl NQueensApp {
-    /// A stat card's width, which the side panel's value fields take, once measured.
-    fn card_width(&self) -> Option<Pixels> {
-        self.board_layout.get().card_width
-    }
+/// Keep the value column stable when the statistics change layout.
+const FIELD_WIDTH: f32 = 118.0;
 
+impl NQueensApp {
     /// `toggle`, a dropdown's button, as wide as a stepper's `−`, value, and `+`, so
     /// the side panel's dropdowns and steppers form one column, once it is measured.
     fn span_steppers(&self, toggle: Stateful<Div>) -> Stateful<Div> {
@@ -319,17 +317,12 @@ impl NQueensApp {
             theme,
             cx,
         );
-        // At least as wide as a stat card, as is the board size, and wider for a seed
-        // too long for it; until the cards are measured, the row's free width.
-        let card_width = self.card_width();
+        // A long seed can take more space than the other values.
         let seed_row = setting_row(theme, "Seed").child(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
-                .when(card_width.is_none(), |controls| {
-                    controls.flex_1().min_w(px(0.0))
-                })
                 .child(
                     self.render_field(
                         Field::Seed,
@@ -340,10 +333,7 @@ impl NQueensApp {
                     )
                     .justify_center()
                     .overflow_hidden()
-                    .map(|field| match card_width {
-                        Some(width) => field.min_w(width),
-                        None => field.flex_1().min_w(px(0.0)),
-                    }),
+                    .min_w(px(FIELD_WIDTH)),
                 )
                 .child(
                     icon_button(theme, "new-seed", NEW_SEED_ICON, idle)
@@ -409,7 +399,7 @@ impl NQueensApp {
                 )
                 .child(
                     self.render_field(Field::Size, board_size(size), theme.text, theme, cx)
-                        .w(self.card_width().unwrap_or(px(104.0)))
+                        .w(px(FIELD_WIDTH))
                         .justify_center(),
                 )
                 .child(
@@ -464,8 +454,7 @@ impl NQueensApp {
                 .child(
                     self.render_field(field, setting.value(config), value_color, theme, cx)
                         .debug_selector(|| setting.label().to_owned())
-                        // As wide as a stat card, as are the board size and seed.
-                        .w(self.card_width().unwrap_or(px(72.0)))
+                        .w(px(FIELD_WIDTH))
                         .justify_center(),
                 )
                 .child(icon_button(theme, ("setting-up", id), "+", can_raise).when(

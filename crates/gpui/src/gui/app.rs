@@ -22,6 +22,7 @@ mod keys;
 mod minimap;
 mod panels;
 mod side;
+mod stats;
 mod tabs;
 mod timeline;
 mod toolbar;
@@ -29,8 +30,8 @@ mod toolbar;
 use std::{cell::Cell, collections::HashSet, rc::Rc, time::Duration};
 
 use gpui::{
-    Bounds, Context, Div, Entity, FocusHandle, Focusable, MouseButton, Pixels, Rgba, ScrollHandle,
-    SharedString, Size, Subscription, Task, Window, div, prelude::*, px, relative, rgb,
+    Bounds, Context, Entity, FocusHandle, Focusable, MouseButton, Pixels, Rgba, ScrollHandle,
+    SharedString, Size, Subscription, Task, Window, div, prelude::*, px, rgb,
 };
 use n_queens_problem::{
     Solver,
@@ -41,7 +42,7 @@ use n_queens_problem::{
 pub use self::keys::{Quit, key_bindings, menus};
 use self::{
     batch_panel::Batch,
-    board_panel::{BoardDrag, BoardLayout, STATS_GAP, Stats, measure},
+    board_panel::{BoardDrag, BoardLayout},
     driver::{Phase, Replay, Request, Speed},
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
@@ -58,15 +59,9 @@ use super::{
     settings::{Direction, Section, Setting},
     store::{PanelPreferences, Saved, SavedConfig, Store},
     theme::{BoardTheme, Theme, ThemeChoice},
-    widgets::{
-        StatStyle, compact_button, format_elapsed, group_digits, reserve_width, stat,
-        tabular_figures, tip,
-    },
+    widgets::{compact_button, format_elapsed, group_digits, tabular_figures, tip},
 };
 
-/// Status, best conflicts and iteration. Outside Focus mode, also time, restarts and rate.
-const ESSENTIAL_CARDS: u16 = 3;
-const STAT_CARDS: u16 = 6;
 const MIN_BOARD_SIZE: u16 = 4;
 const MAX_BOARD_SIZE: u16 = 5_000;
 /// How long a settings change waits before it is written, so a burst of changes,
@@ -147,6 +142,7 @@ pub struct NQueensApp {
     selected_queen: Option<usize>,
     overlays: Overlays,
     board_motion: BoardMotion,
+    stat_motion: stats::Motion,
     /// The board square under the pointer, as `(column, row)`.
     hovered_square: Option<(usize, usize)>,
     /// Where the board was last painted, to map the pointer to a square.
@@ -286,6 +282,7 @@ impl NQueensApp {
             selected_queen: None,
             overlays: Overlays::default(),
             board_motion: BoardMotion::default(),
+            stat_motion: stats::Motion::default(),
             hovered_square: None,
             board_bounds: Rc::default(),
             board_layout: Rc::default(),
@@ -391,11 +388,11 @@ impl NQueensApp {
         self.chart_hover = None;
         self.chart_drag = None;
         self.config = entry.config;
-        self.board_motion = BoardMotion::default();
         let progress = Rc::new(entry.progress.clone());
         self.timeline.remember(Rc::clone(&progress));
         self.progress = Some(progress);
         self.history.replace(&entry.samples);
+        self.reset_motion();
         self.error = None;
         self.selected_queen = None;
         self.shown_entry = Some(id);
@@ -502,11 +499,17 @@ impl NQueensApp {
         self.update_config(|config| *config = preset.config(config.seed), cx);
     }
 
+    fn reset_motion(&mut self) {
+        self.board_motion = BoardMotion::default();
+        self.stat_motion = stats::Motion::default();
+    }
+
     fn select_speed(&mut self, speed: Speed, cx: &mut Context<Self>) {
         // Speed only paces the driver, so a run in progress keeps going at the new pace.
         self.speed = speed;
         if speed != Speed::Slow {
             self.board_motion.stop_pieces();
+            self.stat_motion = stats::Motion::default();
         }
         if let Some(replay) = &mut self.replay {
             replay.speed = speed;
@@ -530,7 +533,7 @@ impl NQueensApp {
             None => {}
         }
         if self.is_paused() {
-            return ("Paused", rgb(theme.text));
+            return ("Paused", rgb(theme.warning));
         }
         match self.progress.as_ref().map(|progress| progress.stop_reason) {
             None if self.is_idle() => ("Ready", rgb(theme.muted_text)),
@@ -558,174 +561,6 @@ impl NQueensApp {
         }
     }
 
-    /// The bar shows the share of the iteration budget used, even if a run solves early.
-    fn iteration_stat(&self, theme: &'static Theme) -> impl IntoElement {
-        let progress = self.displayed().map(Rc::as_ref);
-        let limit = group_digits(progress.map_or_else(
-            || self.config.iteration_limit(),
-            |progress| progress.iteration_limit,
-        ));
-        let iteration = self.displayed_iteration();
-        let count = iteration.map_or_else(
-            || "—".to_owned(),
-            |iteration| format!("{} / {limit}", group_digits(iteration)),
-        );
-        stat(theme, self.iteration_label(), count, StatStyle::Secondary)
-            .relative()
-            // With tabular figures no count is wider than its limit.
-            .child(reserve_width(format!("{limit} / {limit}")))
-            .child(measure(&self.board_layout, |layout, bounds| {
-                layout.card_width = Some(bounds.size.width);
-            }))
-            .when_some(progress, |card, progress| {
-                #[allow(
-                    clippy::cast_precision_loss,
-                    reason = "The fraction only sizes a small bar."
-                )]
-                let used =
-                    iteration.unwrap_or_default() as f32 / progress.iteration_limit.max(1) as f32;
-                card.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left_2()
-                        .right_2()
-                        .h(px(3.0))
-                        .rounded_full()
-                        .bg(rgb(theme.button))
-                        .debug_selector(|| "budget-track".to_owned())
-                        .child(
-                            div()
-                                .h_full()
-                                .w(relative(used.min(1.0)))
-                                .rounded_full()
-                                .bg(rgb(theme.running))
-                                .debug_selector(|| "budget-used".to_owned()),
-                        ),
-                )
-            })
-            .id("iteration-stat")
-            .tooltip(tip(
-                theme,
-                "Steps taken out of the allowed maximum. A solution can be found at any step.",
-            ))
-    }
-
-    const fn stat_count(&self) -> u16 {
-        if self.focus_mode {
-            ESSENTIAL_CARDS
-        } else {
-            STAT_CARDS
-        }
-    }
-
-    /// The stats as a column when `stacked`, else as a row of equal cards, in two
-    /// rows of three when the area is too narrow for one.
-    fn render_stats(&self, stacked: bool, theme: &'static Theme) -> impl IntoElement {
-        let (status, status_color) = self.status(theme);
-
-        div()
-            .flex()
-            .flex_col()
-            .when(!stacked, Styled::items_center)
-            .gap_2()
-            .child(
-                div()
-                    .map(|cards| {
-                        if stacked {
-                            cards.flex().flex_col()
-                        } else {
-                            let columns = self.board_layout.get().stats_columns(self.stat_count());
-                            cards.grid().grid_cols_min_content(columns)
-                        }
-                    })
-                    .gap(px(STATS_GAP))
-                    .child(stat(
-                        theme,
-                        if self.timeline.inspecting() {
-                            "Run status"
-                        } else {
-                            "Status"
-                        },
-                        status,
-                        StatStyle::Primary(status_color),
-                    ))
-                    .child(self.conflict_stat(theme))
-                    .child(self.iteration_stat(theme))
-                    .when(!self.focus_mode, |cards| self.add_run_stats(cards, theme)),
-            )
-            .when_some(self.error.clone(), |stats, error| {
-                stats.child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(theme.error))
-                        // In a stack, the message wraps to the cards' width, not widens it.
-                        .when(stacked, |message| message.w_0().min_w_full())
-                        .child(error),
-                )
-            })
-    }
-
-    fn add_run_stats(&self, cards: Div, theme: &'static Theme) -> Div {
-        let show = |format: fn(&Progress) -> String| {
-            self.progress
-                .as_deref()
-                .map_or_else(|| "—".to_owned(), format)
-        };
-        if self.timeline.inspecting() {
-            // These are the latest values, not measurements of the pinned board.
-            let name = match self.config.solver {
-                Solver::Ga => "Latest epoch",
-                Solver::MinConflicts => "Latest pass",
-            };
-            return cards
-                .child(stat(
-                    theme,
-                    name,
-                    show(|p| group_digits(p.iteration)),
-                    StatStyle::Secondary,
-                ))
-                .child(stat(
-                    theme,
-                    "Latest best",
-                    show(|p| group_digits(p.board.get_conflicts_sum())),
-                    StatStyle::Tertiary,
-                ))
-                .child(stat(
-                    theme,
-                    "Run time",
-                    show(|p| format_elapsed(p.elapsed)),
-                    StatStyle::Tertiary,
-                ));
-        }
-        cards
-            .child(stat(
-                theme,
-                "Solver time",
-                show(|p| format_elapsed(p.elapsed)),
-                StatStyle::Secondary,
-            ))
-            .child(stat(
-                theme,
-                "Restarts",
-                show(|p| group_digits(p.restarts)),
-                StatStyle::Tertiary,
-            ))
-            .child(
-                stat(
-                    theme,
-                    rate_label(self.config.solver),
-                    show(iteration_rate),
-                    StatStyle::Tertiary,
-                )
-                .id("solver-rate")
-                .tooltip(tip(
-                    theme,
-                    "Average steps per second of solver time, excluding pauses and playback delays",
-                )),
-            )
-    }
-
     fn toggle_focus_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_mode = !self.focus_mode;
         self.layout_changed(window, cx);
@@ -751,10 +586,7 @@ impl Render for NQueensApp {
         let board_width = f32::from(viewport.width)
             - BOTH_EDGES
             - sidebar.map_or(0.0, |width| width + SIDEBAR_GAP);
-        // The navigator belongs beside the board, never over a playable square.
-        let zoomed = !self.viewport().is_full();
-        let stacked =
-            zoomed || stats_beside(board_width, f32::from(viewport.height), self.stat_count());
+        let stats = self.render_stats(board_width, theme, window, cx);
         self.bind_actions(div(), cx)
             .font_features(tabular_figures())
             .key_context(KEY_CONTEXT)
@@ -782,23 +614,7 @@ impl Render for NQueensApp {
                     .items_center()
                     .justify_center()
                     .gap_4()
-                    .child(self.render_board(
-                        if stacked {
-                            Stats::Beside(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(self.render_stats(true, theme))
-                                    .when(zoomed, |stack| stack.child(self.minimap(theme, cx))),
-                            )
-                        } else {
-                            Stats::Below(div().child(self.render_stats(false, theme)))
-                        },
-                        theme,
-                        cx,
-                    )),
+                    .child(self.render_board(stats, theme, cx)),
             )
             .when_some(sidebar, |root, width| {
                 root.child(self.divider(theme, cx))
@@ -810,34 +626,6 @@ impl Render for NQueensApp {
             })
             .children(self.preset_dialog(theme, cx))
     }
-}
-
-/// Whether the stats stand beside the board rather than under it: beside
-/// when that leaves the board at least as large, as in a window wider than it is
-/// tall. The heights and width here are the layout's, rounded.
-fn stats_beside(width: f32, window_height: f32, cards: u16) -> bool {
-    /// Space reserved for both toolbars, their gaps and the inspection readout.
-    const BOARD_CHROME: f32 =
-        toolbar::TOOLBAR_HEIGHT + board_panel::GAP + inspector::INSPECTOR_HEIGHT;
-    /// A stat card's width and height.
-    const CARD: (f32, f32) = (118.0, 51.0);
-    /// The stack of stats beside the board, and the gap between them.
-    const STACK: f32 = CARD.0 + 16.0;
-    let height = window_height - BOTH_EDGES - BOARD_CHROME;
-    // A row of stats under the board, and the gap over it; two rows when one does not
-    // fit across, as `BoardLayout::stats_columns` decides.
-    // Include a gap between adjacent cards, with no trailing gap.
-    let extent = |count: f32, length: f32| count.mul_add(length + STATS_GAP, -STATS_GAP);
-    let rows = if width >= extent(f32::from(cards), CARD.0) {
-        1.0
-    } else {
-        2.0
-    };
-    // Only the row containing Best conflicts has an extra line.
-    let under_stats = 16.0 + extent(rows, CARD.1) + conflicts::CAPTION_HEIGHT;
-    let beside = (width - STACK).min(height);
-    let under = width.min(height - under_stats);
-    beside >= under
 }
 
 const fn strategy_label(strategy: SelectionStrategy) -> &'static str {
@@ -863,13 +651,9 @@ const fn rate_label(solver: Solver) -> &'static str {
 }
 
 /// Epochs or passes per second of solver time.
-fn iteration_rate(progress: &Progress) -> String {
+fn iteration_rate(progress: &Progress) -> Option<String> {
     let seconds = progress.elapsed.as_secs_f64();
-    if seconds > 0.0 {
-        group_digits(format!("{:.0}", f64::from(progress.iteration) / seconds))
-    } else {
-        "—".to_owned()
-    }
+    (seconds > 0.0).then(|| group_digits(format!("{:.0}", f64::from(progress.iteration) / seconds)))
 }
 
 /// How a run ended, as a label and its color.
