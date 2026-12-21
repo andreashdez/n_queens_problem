@@ -10,15 +10,12 @@ use gpui::{
 };
 use n_queens_problem::{Solver, run::Sample};
 
-use super::{ChartDrag, ChartTab, NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL, outcome};
+use super::{ChartDrag, ChartTab, NQueensApp, Panel, SCROLL_LINE, ZOOM_PER_PIXEL, outcome};
 use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
     theme::Theme,
-    widgets::{
-        accent_button, beside_segmented, board_size, compact_button, group_digits, join_parts,
-        label, tip,
-    },
+    widgets::{accent_button, board_size, compact_button, group_digits, join_parts, label, tip},
 };
 
 const AXIS_LABEL_WIDTH: f32 = 36.0;
@@ -401,9 +398,13 @@ impl NQueensApp {
             )
             .flex_1()
         });
-        // The panel takes the height the side panel leaves, and the plots grow into it.
+        // Reserve room for the plots, allowing taller legends and comparison
+        // notes to increase the intrinsic minimum before Controls start scrolling.
         div()
+            .debug_selector(|| "charts-panel".to_owned())
             .flex_1()
+            .flex_basis(px(360.0))
+            .flex_shrink_0()
             .flex()
             .flex_col()
             .gap_2()
@@ -540,28 +541,23 @@ impl NQueensApp {
 
     /// The Progress and Compare A/B tabs, and the log-scale switch.
     fn render_chart_header(&self, theme: &'static Theme, cx: &Context<Self>) -> gpui::Div {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(self.render_chart_tabs(theme, cx))
-            .child(
-                beside_segmented(accent_button(
-                    theme,
-                    "log-scale",
-                    "Log scale",
-                    self.log_scale,
-                ))
-                .tooltip(tip(
-                    theme,
-                    "A logarithmic conflicts axis keeps small counts readable",
-                ))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.log_scale = !this.log_scale;
-                    this.persist(cx);
-                    cx.notify();
-                })),
-            )
+        let log_scale = accent_button(theme, "log-scale", "Log scale", self.log_scale)
+            .tooltip(tip(
+                theme,
+                "A logarithmic conflicts axis keeps small counts readable",
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.log_scale = !this.log_scale;
+                this.persist(cx);
+                cx.notify();
+            }));
+        self.panel_header(
+            Panel::Charts,
+            self.render_chart_tabs(theme, cx),
+            log_scale,
+            theme,
+            cx,
+        )
     }
 
     /// The area holding the plots, which takes the pointer for hover, zoom, and pan.

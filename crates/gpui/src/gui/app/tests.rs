@@ -416,40 +416,135 @@ fn focus_mode_preserves_board_inspection_and_playback(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
-fn splitters_fit_the_window_restore_and_reset_independently(cx: &mut TestAppContext) {
+fn controls_fit_the_active_tab_and_scroll_before_squeezing_the_charts(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.simulate_resize(gpui::size(px(1220.0), px(1100.0)));
+    settle(cx);
+    let controls = cx.debug_bounds("controls-panel").unwrap();
+    let charts = cx.debug_bounds("charts-panel").unwrap();
+    let general = cx.debug_bounds("General").unwrap();
+    cx.simulate_click(general.center(), Modifiers::none());
+    settle(cx);
+    assert!(cx.debug_bounds("controls-panel").unwrap().bottom() < controls.bottom());
+    assert!(cx.debug_bounds("charts-panel").unwrap().top() < charts.top());
+    assert_eq!(
+        cx.debug_bounds("charts-panel").unwrap().bottom(),
+        charts.bottom()
+    );
+
+    app.update(cx, |app, cx| app.show_side_tab(SideTab::History, cx));
+    settle(cx);
+    let history = cx.debug_bounds("controls-panel").unwrap();
+    assert!(history.size.height < controls.size.height);
+    app.update(cx, |app, cx| app.show_side_tab(SideTab::Batch, cx));
+    settle(cx);
+    assert!(cx.debug_bounds("controls-panel").unwrap().size.height > history.size.height);
+
+    app.update(cx, |app, cx| {
+        app.expanded_sections
+            .extend(Section::for_solver(Solver::Ga));
+        app.show_side_tab(SideTab::Settings, cx);
+    });
+    cx.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+    settle(cx);
+    let charts = cx.debug_bounds("charts-panel").unwrap();
+    assert!(charts.size.height >= px(360.0));
+    assert!(charts.top() > cx.debug_bounds("controls-panel").unwrap().bottom());
+    assert_eq!(charts.bottom(), px(700.0 - PADDING));
+    assert!(app.read_with(cx, |app, _| app.side_scroll.max_offset().y > px(0.0)));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn panels_toggle_independently_and_focus_temporarily_hides_the_layout(cx: &mut TestAppContext) {
+    use super::keys::actions::{ToggleCharts, ToggleControls};
+
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.simulate_resize(gpui::size(px(1220.0), px(920.0)));
+    settle(cx);
+    let click = |name, cx: &mut VisualTestContext| {
+        let position = cx.debug_bounds(name).expect(name).center();
+        cx.simulate_click(position, Modifiers::none());
+        settle(cx);
+    };
+    let initial = app.read_with(cx, |app, _| app.board_bounds.get().unwrap());
+    let controls = cx.debug_bounds("controls-panel").unwrap();
+    let charts = cx.debug_bounds("charts-panel").unwrap();
+    click("hide-controls", cx);
+    assert!(cx.debug_bounds("controls-panel").is_none());
+    let full = cx.debug_bounds("charts-panel").unwrap();
+    assert_eq!(full.top(), controls.top());
+    assert_eq!(full.bottom(), charts.bottom());
+    cx.simulate_keystrokes("f");
+    settle(cx);
+    assert!(cx.debug_bounds("sidebar-resize").is_none());
+    assert!(cx.debug_bounds("show-controls").is_none());
+    assert!(app.read_with(cx, |app, _| app.saved().panels.controls_hidden));
+    cx.simulate_keystrokes("f");
+    settle(cx);
+    assert!(cx.debug_bounds("controls-panel").is_none());
+    assert_eq!(cx.debug_bounds("charts-panel"), Some(full));
+
+    click("hide-charts", cx);
+    assert!(cx.debug_bounds("sidebar-resize").is_none());
+    assert!(cx.debug_bounds("Solver time").is_some());
+    assert!(
+        app.read_with(cx, |app, _| app.board_bounds.get().unwrap().size.width
+            > initial.size.width)
+    );
+    click("show-controls", cx);
+    assert_eq!(cx.debug_bounds("controls-panel"), Some(controls));
+    assert!(cx.debug_bounds("charts-panel").is_none());
+    click("show-charts", cx);
+    assert_eq!(cx.debug_bounds("charts-panel"), Some(charts));
+    cx.dispatch_action(ToggleCharts);
+    settle(cx);
+    assert!(cx.debug_bounds("charts-panel").is_none());
+    cx.dispatch_action(ToggleControls);
+    settle(cx);
+    assert!(cx.debug_bounds("sidebar-resize").is_none());
+    cx.dispatch_action(ToggleCharts);
+    settle(cx);
+    assert_eq!(cx.debug_bounds("charts-panel"), Some(full));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn shared_width_fits_the_window_restores_and_resets(cx: &mut TestAppContext) {
     let (app, view) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
     let large = gpui::size(px(1400.0), px(1000.0));
     view.simulate_resize(large);
     view.run_until_parked();
-    let drag = |id, end, cx: &mut VisualTestContext| {
-        let handle = cx.debug_bounds(id).unwrap().center();
-        cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
-        cx.run_until_parked();
-    };
-    let vertical = "sidebar-resize";
-    let horizontal = "charts-resize";
-    let initial = view.debug_bounds(vertical).unwrap().center();
+    let handle = "sidebar-resize";
+    let initial = view.debug_bounds(handle).unwrap().center();
     let wide = initial.x - px(144.0);
-    drag(vertical, point(wide, initial.y), view);
-    let split = px(488.0);
-    drag(horizontal, point(px(1200.0), split), view);
-    assert_eq!(view.debug_bounds(vertical).unwrap().center().x, wide);
-    assert_eq!(view.debug_bounds(horizontal).unwrap().center().y, split);
+    let end = point(wide, initial.y + px(120.0));
+    view.simulate_mouse_down(initial, MouseButton::Left, Modifiers::none());
+    view.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    view.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    settle(view);
+    assert_eq!(view.debug_bounds(handle).unwrap().center().x, wide);
+    view.dispatch_action(super::keys::actions::ToggleCharts);
+    settle(view);
+    assert_eq!(view.debug_bounds(handle).unwrap().center().x, wide);
     let saved = app.read_with(view, |app, _| app.saved());
     let (_, restored) =
         cx.add_window_view(move |window, cx| NQueensApp::new_in_window(window, cx, None, &saved));
     restored.simulate_resize(gpui::size(px(1160.0), px(700.0)));
-    restored.run_until_parked();
-    assert!(restored.debug_bounds(horizontal).unwrap().center().y < split);
+    settle(restored);
+    assert!(restored.debug_bounds("charts-panel").is_none());
+    assert!(restored.debug_bounds("controls-panel").unwrap().size.width < px(544.0));
     restored.simulate_resize(large);
-    restored.run_until_parked();
-    assert_eq!(restored.debug_bounds(vertical).unwrap().center().x, wide);
-    assert_eq!(restored.debug_bounds(horizontal).unwrap().center().y, split);
-    let position = restored.debug_bounds(vertical).unwrap().center();
+    settle(restored);
+    let position = restored.debug_bounds(handle).unwrap().center();
+    assert_eq!(position.x, wide);
     restored.simulate_event(gpui::MouseDownEvent {
         position,
         modifiers: Modifiers::none(),
@@ -458,8 +553,9 @@ fn splitters_fit_the_window_restore_and_reset_independently(cx: &mut TestAppCont
         first_mouse: false,
     });
     restored.simulate_mouse_up(position, MouseButton::Left, Modifiers::none());
-    assert_eq!(restored.debug_bounds(vertical).unwrap().center(), initial);
-    assert_eq!(restored.debug_bounds(horizontal).unwrap().center().y, split);
+    settle(restored);
+    assert_eq!(restored.debug_bounds(handle).unwrap().center(), initial);
+    assert!(restored.debug_bounds("charts-panel").is_none());
 }
 
 #[gpui::test]
@@ -1409,8 +1505,12 @@ fn result_actions_retry_compare_and_dismiss_without_losing_history(cx: &mut Test
         app.pick_run(Slot::A, first, cx);
         app.shown_runs = [false; 2];
     });
+    click("hide-controls", cx);
+    click("hide-charts", cx);
     click("focus-mode", cx);
     click("compare-result", cx);
+    assert!(cx.debug_bounds("controls-panel").is_some());
+    assert!(cx.debug_bounds("charts-panel").is_some());
     app.read_with(cx, |app, _| {
         assert_eq!(app.side_tab, SideTab::History);
         assert_eq!(app.chart_tab, ChartTab::Compare);

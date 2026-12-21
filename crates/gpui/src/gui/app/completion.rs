@@ -37,6 +37,11 @@ impl NQueensApp {
 
     fn compare_result(&mut self, pair: [u32; 2], cx: &mut Context<Self>) {
         self.focus_mode = false;
+        if self.panels.controls_hidden || self.panels.charts_hidden {
+            self.panels.controls_hidden = false;
+            self.panels.charts_hidden = false;
+            self.panels_changed(cx);
+        }
         self.show_result = false;
         self.side_scroll = ScrollHandle::new();
         self.show_side_tab(SideTab::History, cx);

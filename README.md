@@ -30,7 +30,9 @@ When a run ends, a summary above the board shows the outcome, final epoch or pas
 ### Window layout
 
 - Click **Focus** or press **F** to hide the sidebar and keep the board, playback controls, inspector, status, best conflicts and epoch or pass. Click **Exit focus** or press **F** again to restore the layout. Switching views keeps the run, zoom, selection and pinned sample.
-- Drag the divider beside the board to resize the sidebar. Drag the divider above the charts to give more space to the charts or the tabs above them. The app remembers both sizes and fits them to the window. Double-click either divider to reset it independently.
+- Use **View → Show Controls** and **View → Show Charts** to choose which panels are visible. You can also click **×** on either panel and bring it back with **Controls** or **Charts** beside **Focus**. Hide both to give the board the full width without hiding detailed statistics.
+- **Controls** fits the active Settings, History or Batch tab. Long lists scroll beneath the tabs. **Charts** fills the remaining height.
+- Drag the divider beside the board to change the shared sidebar width. Double-click to reset it. The app remembers the width and which panels you left visible.
 
 ### Settings
 

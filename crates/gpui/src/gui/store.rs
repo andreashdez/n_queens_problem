@@ -40,7 +40,7 @@ pub struct Saved {
     /// The window's size in logical pixels, if it was ever recorded.
     pub window_width: Option<f32>,
     pub window_height: Option<f32>,
-    pub panels: PanelSizes,
+    pub panels: PanelPreferences,
     pub custom_presets: Vec<SavedPreset>,
 }
 
@@ -51,12 +51,14 @@ pub struct SavedPreset {
     pub config: SavedConfig,
 }
 
-/// Preferred sizes in logical pixels, before fitting the current window.
+/// Both panels start visible, including when loading a saved layout from before
+/// the panels could be hidden independently.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct PanelSizes {
+pub struct PanelPreferences {
     pub sidebar_width: Option<f32>,
-    pub settings_height: Option<f32>,
+    pub controls_hidden: bool,
+    pub charts_hidden: bool,
 }
 
 impl Default for Saved {
@@ -69,7 +71,7 @@ impl Default for Saved {
             log_scale: true,
             window_width: None,
             window_height: None,
-            panels: PanelSizes::default(),
+            panels: PanelPreferences::default(),
             custom_presets: Vec::new(),
         }
     }
@@ -308,7 +310,8 @@ mod tests {
         saved.window_width = Some(1_300.0);
         saved.window_height = Some(900.0);
         saved.panels.sidebar_width = Some(480.0);
-        saved.panels.settings_height = Some(320.0);
+        saved.panels.controls_hidden = true;
+        saved.panels.charts_hidden = true;
         saved.custom_presets.push(SavedPreset {
             name: "Fast search".to_owned(),
             config: SavedConfig::from(&Preset::Demo.config(77)),
@@ -318,6 +321,16 @@ mod tests {
         let loaded = temp.store.load();
         assert_eq!(loaded, saved);
         assert_eq!(loaded.run.config(SIZES), config);
+    }
+
+    #[test]
+    fn old_split_layout_keeps_the_width_and_shows_both_panels() {
+        let saved: Saved =
+            serde_json::from_str(r#"{"panels":{"sidebar_width":460,"settings_height":325}}"#)
+                .unwrap();
+        assert_eq!(saved.panels.sidebar_width, Some(460.0));
+        assert!(!saved.panels.controls_hidden);
+        assert!(!saved.panels.charts_hidden);
     }
 
     #[test]

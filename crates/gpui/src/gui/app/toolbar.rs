@@ -109,14 +109,14 @@ impl NQueensApp {
 
     pub(super) fn select_theme(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
         self.theme_choice = choice;
-        keys::check_appearance(choice, self.board_theme);
+        keys::check_view_menu(self);
         self.persist(cx);
         cx.notify();
     }
 
     pub(super) fn select_board_theme(&mut self, choice: BoardTheme, cx: &mut Context<Self>) {
         self.board_theme = choice;
-        keys::check_appearance(self.theme_choice, choice);
+        keys::check_view_menu(self);
         self.persist(cx);
         cx.notify();
     }

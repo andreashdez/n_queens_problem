@@ -6,7 +6,7 @@
 use gpui::{Context, KeyBinding, Menu, MenuItem, prelude::*};
 use n_queens_problem::Solver;
 
-use super::{NQueensApp, driver::Speed};
+use super::{NQueensApp, Panel, driver::Speed};
 use crate::gui::{
     number_input,
     presets::Preset,
@@ -48,6 +48,8 @@ pub(super) mod actions {
             ZoomOut,
             ShowWholeBoard,
             ToggleFocusMode,
+            ToggleControls,
+            ToggleCharts,
             ExportCsv,
             CopyCliCommand,
             ThemeSystem,
@@ -88,7 +90,7 @@ use actions::{
     PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousTab, ReplayRun,
     ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast,
     SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem,
-    ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
+    ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
@@ -185,6 +187,8 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action("Cancel Batch", CancelBatch),
         ]),
         Menu::new(VIEW_MENU).items([
+            MenuItem::action(SHOW_CONTROLS, ToggleControls),
+            MenuItem::action(SHOW_CHARTS, ToggleCharts),
             MenuItem::action("Toggle Focus Mode", ToggleFocusMode),
             MenuItem::separator(),
             MenuItem::action("Next Attacked Queen", NextAttackedQueen),
@@ -205,6 +209,8 @@ pub fn menus() -> Vec<Menu> {
 }
 
 const VIEW_MENU: &str = "View";
+const SHOW_CONTROLS: &str = "Show Controls";
+const SHOW_CHARTS: &str = "Show Charts";
 
 /// A theme's item in the View menu.
 const fn theme_item(choice: ThemeChoice) -> &'static str {
@@ -223,12 +229,12 @@ const fn board_item(choice: BoardTheme) -> &'static str {
     }
 }
 
-/// Checks the active window and board themes in the View menu.
+/// Checks the preferred panels and active themes in the View menu.
 /// gpui's menus have no checked state, so this sets it on the native menu items,
 /// which gpui builds once and leaves alone. Off the main thread, as in tests, there
 /// is no menu to mark.
 #[cfg(target_os = "macos")]
-pub(super) fn check_appearance(choice: ThemeChoice, board: BoardTheme) {
+pub(super) fn check_view_menu(app: &NQueensApp) {
     use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn};
     use objc2_foundation::{MainThreadMarker, NSString};
 
@@ -242,9 +248,13 @@ pub(super) fn check_appearance(choice: ThemeChoice, board: BoardTheme) {
     else {
         return;
     };
-    let themes = ThemeChoice::ALL.map(|theme| (theme_item(theme), theme == choice));
-    let boards = BoardTheme::ALL.map(|theme| (board_item(theme), theme == board));
-    for (name, checked) in themes.into_iter().chain(boards) {
+    let panels = [
+        (SHOW_CONTROLS, !app.panels.controls_hidden),
+        (SHOW_CHARTS, !app.panels.charts_hidden),
+    ];
+    let themes = ThemeChoice::ALL.map(|theme| (theme_item(theme), theme == app.theme_choice));
+    let boards = BoardTheme::ALL.map(|theme| (board_item(theme), theme == app.board_theme));
+    for (name, checked) in panels.into_iter().chain(themes).chain(boards) {
         if let Some(item) = view.itemWithTitle(&NSString::from_str(name)) {
             item.setState(if checked {
                 NSControlStateValueOn
@@ -257,7 +267,7 @@ pub(super) fn check_appearance(choice: ThemeChoice, board: BoardTheme) {
 
 /// Other platforms show no menu bar.
 #[cfg(not(target_os = "macos"))]
-pub(super) const fn check_appearance(_: ThemeChoice, _: BoardTheme) {}
+pub(super) const fn check_view_menu(_: &NQueensApp) {}
 
 impl NQueensApp {
     /// Handles the actions that apply now.
@@ -271,6 +281,14 @@ impl NQueensApp {
             .on_action(cx.listener(|this, _: &ToggleFocusMode, window, cx| {
                 this.toggle_focus_mode(window, cx);
             }))
+            .when(!self.focus_mode, |root| {
+                root.on_action(cx.listener(|this, _: &ToggleControls, window, cx| {
+                    this.toggle_panel(Panel::Controls, window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ToggleCharts, window, cx| {
+                    this.toggle_panel(Panel::Charts, window, cx);
+                }))
+            })
             .when(self.can_step(), |root| {
                 root.on_action(cx.listener(|this, _: &StepOnce, _, cx| this.step(cx)))
             })

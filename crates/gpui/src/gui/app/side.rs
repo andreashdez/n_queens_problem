@@ -5,7 +5,7 @@ use gpui::{Context, Div, FontWeight, Pixels, Stateful, div, prelude::*, px, rgb}
 use n_queens_problem::{Solver, ga::SelectionStrategy};
 
 use super::{
-    Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row, SideTab,
+    Dropdown, LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Panel, Row, SideTab,
     board_panel::measure, field::Field, outcome, solver_label, strategy_label,
 };
 use crate::gui::{
@@ -13,9 +13,8 @@ use crate::gui::{
     settings::{Direction, Section, Setting},
     theme::Theme,
     widgets::{
-        NEW_SEED_ICON, accent_button, beside_segmented, board_size, button, compact,
-        compact_button, fit_labels, format_elapsed, group_digits, icon_button, join_parts, label,
-        scroll_indicator, tip,
+        NEW_SEED_ICON, accent_button, board_size, button, compact, compact_button, fit_labels,
+        format_elapsed, group_digits, icon_button, join_parts, label, scroll_indicator, tip,
     },
 };
 
@@ -35,8 +34,6 @@ impl NQueensApp {
     }
 
     pub(super) fn render_side_panel(&self, theme: &'static Theme, cx: &Context<Self>) -> Div {
-        let action = self.render_side_action(theme, cx);
-
         // The panel takes the height its tab needs, leaving the rest to the charts;
         // past what the window allows, the tab's contents scroll under the tabs.
         let body = div()
@@ -54,6 +51,7 @@ impl NQueensApp {
             });
 
         div()
+            .debug_selector(|| "controls-panel".to_owned())
             .flex_shrink_1()
             .min_h(px(0.0))
             .flex()
@@ -62,14 +60,13 @@ impl NQueensApp {
             .p_4()
             .rounded_lg()
             .bg(rgb(theme.panel))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(self.render_side_tabs(theme, cx))
-                    .child(beside_segmented(action)),
-            )
+            .child(self.panel_header(
+                Panel::Controls,
+                self.render_side_tabs(theme, cx),
+                self.render_side_action(theme, cx),
+                theme,
+                cx,
+            ))
             .child(
                 div()
                     .relative()

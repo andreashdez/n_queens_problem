@@ -46,7 +46,7 @@ use self::{
     dropdown::{Dropdown, OpenDropdown, Row},
     field::{Field, MAX_DIGITS},
     keys::KEY_CONTEXT,
-    panels::{BOTH_EDGES, Divider, PADDING, SIDEBAR_GAP},
+    panels::{BOTH_EDGES, PADDING, Panel, SIDEBAR_GAP},
     timeline::Timeline,
 };
 use super::{
@@ -56,7 +56,7 @@ use super::{
     number_input::NumberInput,
     presets::Preset,
     settings::{Direction, Section, Setting},
-    store::{PanelSizes, Saved, SavedConfig, Store},
+    store::{PanelPreferences, Saved, SavedConfig, Store},
     theme::{BoardTheme, Theme, ThemeChoice},
     widgets::{
         StatStyle, accent_button, button, compact, compact_button, fit_labels, format_elapsed,
@@ -177,8 +177,8 @@ pub struct NQueensApp {
     show_result: bool,
     side_tab: SideTab,
     focus_mode: bool,
-    panels: PanelSizes,
-    resizing: Option<Divider>,
+    panels: PanelPreferences,
+    resizing: bool,
     /// Disclosure state survives tab, solver, and preset changes in this window.
     expanded_sections: HashSet<Section>,
     /// Where the side panel's tab is scrolled to, for its scroll indicator.
@@ -232,7 +232,7 @@ impl NQueensApp {
     ) -> Self {
         let app = Self::from_saved(cx, saved);
         app.focus_handle.focus(window, cx);
-        keys::check_appearance(app.theme_choice, app.board_theme);
+        keys::check_view_menu(&app);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
         let subscriptions = vec![
@@ -305,7 +305,7 @@ impl NQueensApp {
             side_tab: SideTab::Settings,
             focus_mode: false,
             panels: saved.panels,
-            resizing: None,
+            resizing: false,
             expanded_sections: HashSet::from([Section::General, Section::Algorithm]),
             side_scroll: ScrollHandle::new(),
             differences_scroll: ScrollHandle::new(),
@@ -730,9 +730,13 @@ impl NQueensApp {
     }
 
     fn toggle_focus_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_handle.focus(window, cx);
         self.focus_mode = !self.focus_mode;
-        self.resizing = None;
+        self.layout_changed(window, cx);
+    }
+
+    fn layout_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_handle.focus(window, cx);
+        self.resizing = false;
         self.map_drag = None;
         self.hovered_square = None;
         self.chart_drag = None;
@@ -757,6 +761,12 @@ impl NQueensApp {
                     .gap_2()
                     .when(!self.focus_mode, |bar| {
                         bar.child(self.render_toolbar(theme, cx))
+                            .when(self.panels.controls_hidden, |bar| {
+                                bar.child(self.show_panel_button(Panel::Controls, theme, cx))
+                            })
+                            .when(self.panels.charts_hidden, |bar| {
+                                bar.child(self.show_panel_button(Panel::Charts, theme, cx))
+                            })
                     })
                     .child(
                         compact_button(
@@ -932,10 +942,10 @@ impl Render for NQueensApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme_choice.resolve(window.appearance());
         let viewport = window.viewport_size();
-        let sidebar = (!self.focus_mode).then(|| self.panels.fitted(viewport));
+        let sidebar = self.sidebar_width(viewport);
         let board_width = f32::from(viewport.width)
             - BOTH_EDGES
-            - sidebar.map_or(0.0, |panel| panel.width + SIDEBAR_GAP);
+            - sidebar.map_or(0.0, |width| width + SIDEBAR_GAP);
         // The navigator belongs beside the board, never over a playable square.
         let zoomed = !self.viewport().is_full();
         let stacked =
@@ -986,13 +996,11 @@ impl Render for NQueensApp {
                         cx,
                     )),
             )
-            .when_some(sidebar, |root, panel| {
-                root.child(self.divider(Divider::Sidebar, theme, cx))
-                    .child(self.render_sidebar(panel, theme, cx))
+            .when_some(sidebar, |root, width| {
+                root.child(self.divider(theme, cx))
+                    .child(self.render_sidebar(width, theme, cx))
             })
-            .when_some(self.resizing, |root, divider| {
-                root.child(Self::resize_overlay(divider, cx))
-            })
+            .when(self.resizing, |root| root.child(Self::resize_overlay(cx)))
             .when_some(self.map_drag, |root, drag| {
                 root.child(Self::map_overlay(drag, cx))
             })
