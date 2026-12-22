@@ -372,34 +372,34 @@ impl NQueensApp {
                 root.on_action(cx.listener(|this, _: &CancelBatch, _, cx| this.cancel_batch(cx)))
             })
             .on_action(cx.listener(|this, _: &CopyCliCommand, _, cx| this.copy_cli_command(cx)))
-            .on_action(cx.listener(|this, _: &ThemeSystem, _, cx| {
-                this.select_theme(ThemeChoice::System, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ThemeDark, _, cx| {
-                this.select_theme(ThemeChoice::Dark, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ThemeLight, _, cx| {
-                this.select_theme(ThemeChoice::Light, cx);
-            }))
-            .on_action(cx.listener(|this, _: &BoardWalnut, _, cx| {
-                this.select_board_theme(BoardTheme::Walnut, cx);
-            }))
-            .on_action(cx.listener(|this, _: &BoardSage, _, cx| {
-                this.select_board_theme(BoardTheme::Sage, cx);
-            }))
-            .on_action(cx.listener(|this, _: &BoardSlate, _, cx| {
-                this.select_board_theme(BoardTheme::Slate, cx);
-            }))
-            .on_action(cx.listener(|this, _: &BoardMaple, _, cx| {
-                this.select_board_theme(BoardTheme::Maple, cx);
-            }))
-            .on_action(cx.listener(|this, _: &BoardGraphite, _, cx| {
-                this.select_board_theme(BoardTheme::Graphite, cx);
-            }))
-            .on_action(cx.listener(|this, _: &BoardMidnight, _, cx| {
-                this.select_board_theme(BoardTheme::Midnight, cx);
-            }))
+            .map(|root| on_theme::<ThemeSystem>(root, ThemeChoice::System, cx))
+            .map(|root| on_theme::<ThemeDark>(root, ThemeChoice::Dark, cx))
+            .map(|root| on_theme::<ThemeLight>(root, ThemeChoice::Light, cx))
+            .map(|root| on_board::<BoardWalnut>(root, BoardTheme::Walnut, cx))
+            .map(|root| on_board::<BoardSage>(root, BoardTheme::Sage, cx))
+            .map(|root| on_board::<BoardSlate>(root, BoardTheme::Slate, cx))
+            .map(|root| on_board::<BoardMaple>(root, BoardTheme::Maple, cx))
+            .map(|root| on_board::<BoardGraphite>(root, BoardTheme::Graphite, cx))
+            .map(|root| on_board::<BoardMidnight>(root, BoardTheme::Midnight, cx))
     }
+}
+
+/// Selects the window's `theme` when action `A` fires.
+fn on_theme<A: gpui::Action>(
+    root: gpui::Div,
+    theme: ThemeChoice,
+    cx: &Context<NQueensApp>,
+) -> gpui::Div {
+    root.on_action(cx.listener(move |this, _: &A, _, cx| this.select_theme(theme, cx)))
+}
+
+/// Selects the board's `theme` when action `A` fires.
+fn on_board<A: gpui::Action>(
+    root: gpui::Div,
+    theme: BoardTheme,
+    cx: &Context<NQueensApp>,
+) -> gpui::Div {
+    root.on_action(cx.listener(move |this, _: &A, _, cx| this.select_board_theme(theme, cx)))
 }
 
 /// Applies `preset` when action `A` fires.

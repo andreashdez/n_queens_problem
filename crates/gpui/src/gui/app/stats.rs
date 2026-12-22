@@ -10,7 +10,7 @@ use gpui::{
 use n_queens_problem::Solver;
 
 use super::{
-    NQueensApp,
+    NQueensApp, Span,
     board_panel::{GAP, STACK_GAP, Stats},
     inspector::INSPECTOR_HEIGHT,
     iteration_rate, rate_label,
@@ -61,7 +61,7 @@ impl Panel {
         } else {
             ESSENTIAL
         };
-        let under = width.min(height - GAP - CELL_HEIGHT * f32::from(count / columns));
+        let under = width.min(CELL_HEIGHT.mul_add(-f32::from(count / columns), height - GAP));
         let beside = height.min(width - CELL_WIDTH - STACK_GAP);
         if zoomed || beside >= under {
             Self {
@@ -263,7 +263,7 @@ impl Panel {
 }
 
 fn fraction(iteration: u32, limit: u32) -> f32 {
-    (f64::from(iteration.min(limit)) / f64::from(limit.max(1))) as f32
+    Span::full(limit).fraction(iteration.min(limit))
 }
 
 impl NQueensApp {
@@ -271,7 +271,7 @@ impl NQueensApp {
         &mut self,
         width: f32,
         theme: &'static Theme,
-        window: &mut Window,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Stats {
         let zoomed = !self.viewport().is_full();

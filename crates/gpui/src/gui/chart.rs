@@ -230,11 +230,12 @@ pub struct Plot {
     pub theme: &'static Theme,
 }
 
-/// Which conflict series a run's chart draws.
+/// What a run's charts draw: the two conflict series, and the restarts both plots mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shown {
     pub best: bool,
     pub average: bool,
+    pub restarts: bool,
 }
 
 /// A run's best and average conflicts. `buckets` is the run merged for `span`,
@@ -402,18 +403,18 @@ pub fn visible(samples: &[Sample], span: Span) -> &[Sample] {
 /// span reuse the buckets. Samples only change through methods that drop them.
 #[derive(Debug, Default)]
 pub struct Samples {
-    samples: Vec<Sample>,
+    all: Vec<Sample>,
     restarts: Vec<u32>,
     buckets: RefCell<Option<(Span, Rc<[Sample]>)>>,
 }
 
 impl Samples {
     pub fn extend(&mut self, samples: impl IntoIterator<Item = Sample>) {
-        let before = self.samples.len();
-        self.samples.extend(samples);
-        if self.samples.len() != before {
+        let before = self.all.len();
+        self.all.extend(samples);
+        if self.all.len() != before {
             self.restarts.extend(
-                self.samples[before..]
+                self.all[before..]
                     .iter()
                     .filter_map(|sample| sample.restarted.then_some(sample.iteration)),
             );
@@ -422,7 +423,7 @@ impl Samples {
     }
 
     pub fn clear(&mut self) {
-        self.samples.clear();
+        self.all.clear();
         self.restarts.clear();
         self.buckets.get_mut().take();
     }
@@ -454,7 +455,7 @@ impl Samples {
         {
             return Rc::clone(buckets);
         }
-        let buckets: Rc<[Sample]> = downsample(visible(&self.samples, span), BUCKETS).into();
+        let buckets: Rc<[Sample]> = downsample(visible(&self.all, span), BUCKETS).into();
         *self.buckets.borrow_mut() = Some((span, Rc::clone(&buckets)));
         buckets
     }
@@ -464,7 +465,7 @@ impl Deref for Samples {
     type Target = [Sample];
 
     fn deref(&self) -> &[Sample] {
-        &self.samples
+        &self.all
     }
 }
 
@@ -583,8 +584,18 @@ pub fn sample_near(samples: &[Sample], iteration: f64) -> Option<Sample> {
     clippy::cast_precision_loss,
     reason = "Iterations and conflict counts only position marks on screen."
 )]
-const fn as_f32(value: u32) -> f32 {
+pub const fn as_f32(value: u32) -> f32 {
     value as f32
+}
+
+/// The iteration at `position`, a whole point on a [`Span`].
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "A span lies within its runs' iterations, which fit u32."
+)]
+pub const fn iteration(position: f64) -> u32 {
+    position.max(0.0) as u32
 }
 
 #[cfg(test)]
@@ -616,6 +627,7 @@ mod tests {
     const SHOW_BOTH: Shown = Shown {
         best: true,
         average: true,
+        restarts: false,
     };
 
     #[test]
@@ -848,6 +860,7 @@ mod tests {
         let hidden = Shown {
             best: false,
             average: false,
+            restarts: false,
         };
         let samples = [sample(0, 300, 400.0)];
         let plot = conflicts_plot(&samples, Span::full(1), None, hidden, true, &Theme::DARK);
@@ -869,8 +882,8 @@ mod tests {
         assert_eq!(plot.lines.len(), 2);
 
         let best_only = Shown {
-            best: true,
             average: false,
+            ..SHOW_BOTH
         };
         let plot = conflicts_plot(
             &samples,
@@ -915,7 +928,7 @@ mod tests {
         samples.replace(&[restart(1), sample(9, 0, 1.0)]);
         assert_eq!(samples.restarts(), &[1]);
         samples.clear();
-        assert!(samples.restarts().is_empty());
+        assert_eq!(samples.restarts(), [0_u32; 0]);
     }
 
     #[test]

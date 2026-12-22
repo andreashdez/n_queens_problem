@@ -231,6 +231,19 @@ pub fn scroll_indicator(handle: ScrollHandle, theme: &'static Theme) -> impl Int
     .w(px(THUMB_WIDTH))
 }
 
+/// The accent bar along the left edge of the list row shown on the board. The row
+/// must be positioned, as by `.relative()`.
+pub fn selection_bar(theme: &Theme) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top_1()
+        .bottom_1()
+        .w(px(3.0))
+        .rounded_full()
+        .bg(rgb(theme.accent))
+}
+
 pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
     div()
         .text_sm()

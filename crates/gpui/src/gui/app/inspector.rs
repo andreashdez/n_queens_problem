@@ -120,6 +120,37 @@ impl NQueensApp {
         }
     }
 
+    /// What the pointer or a key can do next, at the end of the line.
+    fn inspection_hint(&self, selected: bool, hovered: bool, narrow: bool) -> Option<&'static str> {
+        if selected {
+            if narrow || hovered {
+                None
+            } else if self.timeline.inspecting() {
+                Some("Esc to latest")
+            } else if self.is_idle() {
+                Some("Esc to clear")
+            } else {
+                Some("Click queen to clear")
+            }
+        } else if !self.viewport().is_full() {
+            Some(if narrow {
+                "Drag to pan"
+            } else {
+                "Drag to pan · Double-click to fit"
+            })
+        } else if self.displayed().is_none() {
+            Some(if narrow {
+                "Step to begin"
+            } else {
+                "Step to see the starting board"
+            })
+        } else if narrow || !self.has_conflicts() {
+            Some("Click a queen")
+        } else {
+            Some("Click a queen to inspect · Tab cycles conflicts")
+        }
+    }
+
     pub(super) fn render_inspector(
         &self,
         hovered: Option<(usize, usize)>,
@@ -199,32 +230,8 @@ impl NQueensApp {
             });
         let hint = if result.is_some() {
             None
-        } else if selected.is_some() {
-            if narrow || hovered.is_some() {
-                None
-            } else if self.timeline.inspecting() {
-                Some("Esc to latest")
-            } else if self.is_idle() {
-                Some("Esc to clear")
-            } else {
-                Some("Click queen to clear")
-            }
-        } else if !self.viewport().is_full() {
-            Some(if narrow {
-                "Drag to pan"
-            } else {
-                "Drag to pan · Double-click to fit"
-            })
-        } else if self.displayed().is_none() {
-            Some(if narrow {
-                "Step to begin"
-            } else {
-                "Step to see the starting board"
-            })
-        } else if narrow || !self.has_conflicts() {
-            Some("Click a queen")
         } else {
-            Some("Click a queen to inspect · Tab cycles conflicts")
+            self.inspection_hint(selected.is_some(), hovered.is_some(), narrow)
         };
         div()
             .h(px(INSPECTOR_HEIGHT))

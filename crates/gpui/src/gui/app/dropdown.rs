@@ -68,7 +68,6 @@ impl Dropdown {
     fn current(self, app: &NQueensApp) -> Option<usize> {
         match self {
             Self::Presets => app.matching_preset_row(),
-            Self::ManagePreset(_) | Self::History(_) | Self::Batch(_) => None,
             Self::Strategy => SelectionStrategy::ALL
                 .iter()
                 .position(|strategy| *strategy == app.config.ga.selection_strategy),
@@ -79,14 +78,27 @@ impl Dropdown {
                 .items()
                 .iter()
                 .position(|tool| tool.checked(app)),
-            Self::Tools(_) => None,
+            Self::Tools(_) | Self::ManagePreset(_) | Self::History(_) | Self::Batch(_) => None,
         }
     }
 
-    fn tool(self, row: usize) -> Option<Tool> {
+    const fn tool(self, row: usize) -> Option<Tool> {
         match self {
             Self::Tools(menu) => Some(menu.items()[row]),
             _ => None,
+        }
+    }
+
+    /// Whether a line separates `row` from the one above it.
+    const fn starts_group(self, row: usize) -> bool {
+        match self {
+            Self::Tools(menu) => row > 0 && matches!(menu.items()[row], Tool::Controls),
+            Self::History(_) => matches!(
+                HistoryAction::ALL[row],
+                HistoryAction::Seed | HistoryAction::Delete
+            ),
+            Self::Batch(_) => matches!(BatchAction::ALL[row], BatchAction::Seed),
+            _ => false,
         }
     }
 
@@ -256,6 +268,18 @@ impl NQueensApp {
             })
     }
 
+    /// The title above `row`, if it starts a titled group.
+    fn group_title(&self, which: Dropdown, row: usize) -> Option<SharedString> {
+        match which {
+            Dropdown::Presets if row == 0 => Some("Built-in".into()),
+            Dropdown::Presets if row == Preset::ALL.len() => Some("My presets".into()),
+            Dropdown::ManagePreset(item) if row == 0 => Some(self.preset_name(item)),
+            Dropdown::History(id) if row == 0 => Some(format!("Run #{id}").into()),
+            Dropdown::Batch(seed) if row == 0 => Some(format!("Seed {seed}").into()),
+            _ => None,
+        }
+    }
+
     /// The open list: a check mark beside the choice in effect, the highlighted row in
     /// the accent color, rows that cannot be picked now dimmed, and each row's shortcut
     /// on the right.
@@ -280,17 +304,9 @@ impl NQueensApp {
                 return appearance::control(item, self, tool, row.label, highlighted, theme)
                     .into_any_element();
             }
-            let checked = tool.map_or(current == Some(index), |item| item.checked(self));
-            let starts_group = (index > 0 && matches!(tool, Some(Tool::Controls)))
-                || (matches!(which, Dropdown::History(_))
-                    && matches!(
-                        HistoryAction::ALL[index],
-                        HistoryAction::Seed | HistoryAction::Delete
-                    ))
-                || (matches!(which, Dropdown::Batch(_))
-                    && matches!(BatchAction::ALL[index], BatchAction::Seed));
+            let checked = tool.map_or_else(|| current == Some(index), |item| item.checked(self));
             let row_div = item
-                .when(starts_group, |row| {
+                .when(which.starts_group(index), |row| {
                     row.mt_1().border_t_1().border_color(rgb(theme.button))
                 })
                 .flex()
@@ -347,15 +363,7 @@ impl NQueensApp {
                         .child(key)
                 }));
             // Wrap a group title with its first item so scroll_to_item still uses row indices.
-            let heading = match which {
-                Dropdown::Presets if index == 0 => Some(SharedString::from("Built-in")),
-                Dropdown::Presets if index == Preset::ALL.len() => Some("My presets".into()),
-                Dropdown::ManagePreset(item) if index == 0 => Some(self.preset_name(item)),
-                Dropdown::History(id) if index == 0 => Some(format!("Run #{id}").into()),
-                Dropdown::Batch(seed) if index == 0 => Some(format!("Seed {seed}").into()),
-                _ => None,
-            };
-            if let Some(title) = heading {
+            if let Some(title) = self.group_title(which, index) {
                 div()
                     .flex()
                     .flex_col()

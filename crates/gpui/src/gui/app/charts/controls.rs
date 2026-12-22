@@ -146,7 +146,7 @@ fn legend(
         .active(move |style| style.bg(rgb(theme.button_active)))
         .tooltip(tip(theme, hint))
         .child(div().w(px(14.0)).h(px(2.0)).rounded_full().bg(rgb(swatch)))
-        .child(div().when(!shown, |label| label.line_through()).child(name))
+        .child(div().when(!shown, gpui::Styled::line_through).child(name))
 }
 
 impl NQueensApp {
@@ -156,22 +156,28 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        let log = tool_button(theme, "log-scale", icons::LOG, true, self.log_scale)
-            .child(if width >= 420.0 { "Log scale" } else { "Log" })
-            .tooltip(tip(
-                theme,
-                if self.log_scale {
-                    "Logarithmic conflicts · Click for a linear axis"
-                } else {
-                    "Linear conflicts · Click for a logarithmic axis"
-                },
-            ))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.log_scale = !this.log_scale;
-                this.persist(cx);
-                cx.notify();
-            }));
-        self.panel_header(
+        let log = tool_button(
+            theme,
+            "log-scale",
+            icons::LOG,
+            true,
+            self.chart_view.log_scale,
+        )
+        .child(if width >= 420.0 { "Log scale" } else { "Log" })
+        .tooltip(tip(
+            theme,
+            if self.chart_view.log_scale {
+                "Logarithmic conflicts · Click for a linear axis"
+            } else {
+                "Linear conflicts · Click for a logarithmic axis"
+            },
+        ))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.chart_view.log_scale = !this.chart_view.log_scale;
+            this.persist(cx);
+            cx.notify();
+        }));
+        Self::panel_header(
             Panel::Charts,
             self.render_chart_tabs(theme, cx),
             log,
@@ -213,12 +219,12 @@ impl NQueensApp {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (id, name, color, hint))| {
-                    legend(theme, id, name, color, self.shown_runs[i], hint).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.shown_runs[i] = !this.shown_runs[i];
+                    legend(theme, id, name, color, self.chart_view.shown_runs[i], hint).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.chart_view.shown_runs[i] = !this.chart_view.shown_runs[i];
                             cx.notify();
-                        },
-                    ))
+                        }),
+                    )
                 }),
             );
         }
@@ -231,7 +237,7 @@ impl NQueensApp {
             "chart-restarts",
             icons::RESTARTS,
             true,
-            self.show_restarts,
+            self.chart_view.shown.restarts,
         )
         .h_full()
         .px_1()
@@ -242,7 +248,7 @@ impl NQueensApp {
             "Toggle restart markers · Saved samples can combine several restarts",
         ))
         .on_click(cx.listener(|this, _, _, cx| {
-            this.show_restarts = !this.show_restarts;
+            this.chart_view.shown.restarts = !this.chart_view.shown.restarts;
             cx.notify();
         }));
         row.child(
@@ -251,11 +257,11 @@ impl NQueensApp {
                 "legend-best",
                 "Best",
                 theme.series_best,
-                self.shown_series.best,
+                self.chart_view.shown.best,
                 "Fewest attacking pairs found so far",
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.shown_series.best = !this.shown_series.best;
+                this.chart_view.shown.best = !this.chart_view.shown.best;
                 cx.notify();
             })),
         )
@@ -265,11 +271,11 @@ impl NQueensApp {
                 "legend-average",
                 second,
                 theme.series_average,
-                self.shown_series.average,
+                self.chart_view.shown.average,
                 hint,
             )
             .on_click(cx.listener(|this, _, _, cx| {
-                this.shown_series.average = !this.shown_series.average;
+                this.chart_view.shown.average = !this.chart_view.shown.average;
                 cx.notify();
             })),
         )
@@ -281,7 +287,7 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let collapsed = self.diversity_collapsed;
+        let collapsed = self.chart_view.diversity_collapsed;
         let icon = if collapsed { icons::NEXT } else { icons::DOWN };
         heading()
             .id("diversity-toggle")
@@ -295,7 +301,7 @@ impl NQueensApp {
                 "Share of distinct boards in the population · Click to expand or collapse",
             ))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.diversity_collapsed = !this.diversity_collapsed;
+                this.chart_view.diversity_collapsed = !this.chart_view.diversity_collapsed;
                 cx.notify();
             }))
             .child(icon.paint(theme.muted_text))

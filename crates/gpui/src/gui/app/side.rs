@@ -29,7 +29,7 @@ impl NQueensApp {
             .p_4()
             .rounded_lg()
             .bg(rgb(theme.panel))
-            .child(self.panel_header(
+            .child(Self::panel_header(
                 Panel::Controls,
                 self.render_side_tabs(theme, cx),
                 self.render_side_action(width >= 440.0, theme, cx),
@@ -125,7 +125,7 @@ impl NQueensApp {
                     ))
                     .when(can_clear, |button| {
                         button.on_click(cx.listener(|this, _, window, cx| {
-                            this.confirm_history_removal(None, window, cx)
+                            this.confirm_history_removal(None, window, cx);
                         }))
                     })
             }

@@ -107,11 +107,11 @@ impl RunHistory {
         }
     }
 
-    pub fn reset_comparison(&mut self) {
+    pub const fn reset_comparison(&mut self) {
         self.picked = [None; 2];
     }
 
-    pub fn swap_comparison(&mut self) {
+    pub const fn swap_comparison(&mut self) {
         self.picked.swap(0, 1);
     }
 

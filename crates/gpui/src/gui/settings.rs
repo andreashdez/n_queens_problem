@@ -165,7 +165,7 @@ impl Setting {
             Self::MinDiversityRatio => ga.min_diversity_ratio = defaults.ga.min_diversity_ratio,
             Self::LocalSearchRate => ga.local_search_rate = defaults.ga.local_search_rate,
             Self::LocalSearchAttempts => {
-                ga.local_search_attempts = defaults.ga.local_search_attempts
+                ga.local_search_attempts = defaults.ga.local_search_attempts;
             }
             Self::MaxPasses => config.max_passes = defaults.max_passes,
         }

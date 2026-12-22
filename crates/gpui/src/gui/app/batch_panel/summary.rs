@@ -1,12 +1,14 @@
 //! The summary always describes the whole batch, even when the table is filtered.
 
-use gpui::{Context, Div, ElementId, FontWeight, SharedString, div, prelude::*, px, relative, rgb};
+use gpui::{
+    Context, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px, relative, rgb,
+};
 use n_queens_problem::Solver;
 
-use super::{Filter, NQueensApp, Summary, Theme};
+use super::{Filter, NQueensApp, Summary, Theme, run_count};
 use crate::gui::{
     app::{solver_label, toolbar::icons},
-    batch,
+    batch::{self, Bin},
     widgets::{board_size, elapsed_parts, group_digits, tip},
 };
 
@@ -130,131 +132,148 @@ impl NQueensApp {
 
     fn batch_bars(&self, title: &'static str, theme: &'static Theme, cx: &Context<Self>) -> Div {
         let summary = &self.batch.summary;
-        let total = u16::try_from(summary.runs).expect("a batch has at most 100 runs");
         let bins = &summary.solved_distribution;
-        // Reserve the same space for every range, including the two grouped endpoints.
-        let range_width = match bins.last().map_or(0, |bin| bin.last) {
-            0..=9_999 => 76.0,
-            10_000..=999_999 => 104.0,
-            1_000_000..=99_999_999 => 136.0,
-            _ => 172.0,
-        };
-        let bar = |index: usize, filter: Filter, label: SharedString, count: u16| {
-            let unsolved = filter == Filter::Unsolved;
-            let selected = self.batch.filter == filter;
-            let color = if unsolved {
-                theme.warning
-            } else {
-                theme.series_best
-            };
-            let action = if selected {
-                "show all runs"
-            } else {
-                "filter results"
-            };
-            let (id, heading, separator) = if unsolved {
-                (ElementId::from("batch-bin-unsolved"), "", "")
-            } else {
-                (ElementId::from(("batch-bin", index)), title, ": ")
-            };
-            let hint = format!(
-                "{heading}{separator}{label} · {count} of {total} completed. Click to {action}."
-            );
-            div()
-                .id(id)
-                .debug_selector(move || {
-                    if unsolved {
-                        "batch-bin-unsolved".to_owned()
-                    } else {
-                        format!("batch-bin-{index}")
-                    }
-                })
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_1()
-                .h(px(20.0))
-                .rounded_md()
-                .cursor_pointer()
-                .when(selected, |row| {
-                    row.bg(rgb(color).alpha(0.16))
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .hover(move |style| style.bg(rgb(color).alpha(if selected { 0.24 } else { 0.10 })))
-                .tooltip(tip(theme, hint))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.filter_batch(
-                        if this.batch.filter == filter {
-                            Filter::All
-                        } else {
-                            filter
-                        },
-                        cx,
-                    );
-                }))
-                .child(
-                    div()
-                        .w(px(range_width))
-                        .truncate()
-                        .text_color(rgb(if unsolved {
-                            theme.warning
-                        } else if selected {
-                            theme.changed_text
-                        } else {
-                            theme.muted_text
-                        }))
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .h(px(8.0))
-                        .rounded_full()
-                        .bg(rgb(theme.chart_grid))
-                        .when(count > 0, |track| {
-                            track.child(
-                                div()
-                                    .h_full()
-                                    .w(relative(f32::from(count) / f32::from(total)))
-                                    .rounded_full()
-                                    .bg(rgb(color)),
-                            )
-                        }),
-                )
-                .child(div().w(px(26.0)).text_right().child(count.to_string()))
-                .child(
-                    div()
-                        .w(px(38.0))
-                        .text_right()
-                        .text_color(rgb(theme.muted_text))
-                        .child(percentage(usize::from(count), summary.runs)),
-                )
-        };
         div()
             .debug_selector(|| "batch-distribution".to_owned())
-            .children(bins.iter().enumerate().map(|(index, bin)| {
+            .children(
+                bins.iter()
+                    .enumerate()
+                    .map(|bin| self.batch_bar(Some(bin), title, theme, cx)),
+            )
+            .when(summary.solved < summary.runs, |chart| {
+                chart
+                    .when(!bins.is_empty(), |chart| {
+                        chart.child(div().my(px(2.0)).h(px(1.0)).bg(rgb(theme.button)))
+                    })
+                    .child(self.batch_bar(None, title, theme, cx))
+            })
+    }
+
+    /// The runs solved in the range of `bin`, the one at an index, or the unsolved
+    /// runs for `None`. Clicking it filters the table.
+    fn batch_bar(
+        &self,
+        bin: Option<(usize, &Bin)>,
+        title: &'static str,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let summary = &self.batch.summary;
+        let total = summary.runs;
+        let (filter, label, count) = bin.map_or_else(
+            || {
+                let unsolved = total - summary.solved;
+                (Filter::Unsolved, "Unsolved".to_owned(), unsolved)
+            },
+            |(_, bin)| {
                 let range = if bin.first == bin.last {
                     group_digits(bin.first)
                 } else {
                     format!("{}–{}", group_digits(bin.first), group_digits(bin.last))
                 };
-                bar(
-                    index,
-                    Filter::Range(bin.first, bin.last),
-                    range.into(),
-                    bin.count,
+                let filter = Filter::Range(bin.first, bin.last);
+                (filter, range, usize::from(bin.count))
+            },
+        );
+        let index = bin.map(|(index, _)| index);
+        let selected = self.batch.filter == filter;
+        let (color, text_color) = if index.is_none() {
+            (theme.warning, theme.warning)
+        } else if selected {
+            (theme.series_best, theme.changed_text)
+        } else {
+            (theme.series_best, theme.muted_text)
+        };
+        let action = if selected {
+            "show all runs"
+        } else {
+            "filter results"
+        };
+        let (heading, separator) = index.map_or(("", ""), |_| (title, ": "));
+        let hint = format!(
+            "{heading}{separator}{label} · {count} of {total} completed. Click to {action}."
+        );
+        let last = summary.solved_distribution.last().map_or(0, |bin| bin.last);
+        div()
+            .id(index.map_or_else(
+                || ElementId::from("batch-bin-unsolved"),
+                |index| ("batch-bin", index).into(),
+            ))
+            .debug_selector(move || {
+                index.map_or_else(
+                    || "batch-bin-unsolved".to_owned(),
+                    |index| format!("batch-bin-{index}"),
                 )
-            }))
-            .when(summary.solved < summary.runs, |chart| {
-                let count =
-                    u16::try_from(summary.runs - summary.solved).expect("a subset of the runs");
-                chart
-                    .when(!bins.is_empty(), |chart| {
-                        chart.child(div().my(px(2.0)).h(px(1.0)).bg(rgb(theme.button)))
-                    })
-                    .child(bar(bins.len(), Filter::Unsolved, "Unsolved".into(), count))
             })
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_1()
+            .h(px(20.0))
+            .rounded_md()
+            .cursor_pointer()
+            .when(selected, |row| {
+                row.bg(rgb(color).alpha(0.16))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .hover(move |style| style.bg(rgb(color).alpha(if selected { 0.24 } else { 0.10 })))
+            .tooltip(tip(theme, hint))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.filter_batch(
+                    if this.batch.filter == filter {
+                        Filter::All
+                    } else {
+                        filter
+                    },
+                    cx,
+                );
+            }))
+            .child(
+                div()
+                    .w(px(range_width(last)))
+                    .truncate()
+                    .text_color(rgb(text_color))
+                    .child(label),
+            )
+            .child(share_track(count, total, color, theme))
+            .child(div().w(px(26.0)).text_right().child(count.to_string()))
+            .child(
+                div()
+                    .w(px(38.0))
+                    .text_right()
+                    .text_color(rgb(theme.muted_text))
+                    .child(percentage(count, total)),
+            )
     }
+}
+
+/// Reserve the same space for every range, including the two grouped endpoints of
+/// the widest, which ends at `last`.
+const fn range_width(last: u32) -> f32 {
+    match last {
+        0..=9_999 => 76.0,
+        10_000..=999_999 => 104.0,
+        1_000_000..=99_999_999 => 136.0,
+        _ => 172.0,
+    }
+}
+
+/// A track filled to the share `count` is of `total`.
+fn share_track(count: usize, total: usize, color: u32, theme: &Theme) -> Div {
+    div()
+        .flex_1()
+        .h(px(8.0))
+        .rounded_full()
+        .bg(rgb(theme.chart_grid))
+        .when(count > 0, |track| {
+            track.child(
+                div()
+                    .h_full()
+                    .w(relative(run_count(count) / run_count(total)))
+                    .rounded_full()
+                    .bg(rgb(color)),
+            )
+        })
 }
 
 fn percentage(count: usize, total: usize) -> SharedString {
@@ -263,44 +282,44 @@ fn percentage(count: usize, total: usize) -> SharedString {
         .map_or_else(|| "—".into(), |percent| format!("{percent}%").into())
 }
 
+/// A statistic over its `detail`, with its value and unit in `value`. A long value
+/// takes a smaller size than `size`.
+fn stat_cell(
+    label: &'static str,
+    (value, unit): (SharedString, &'static str),
+    detail: SharedString,
+    size: f32,
+    color: u32,
+) -> Div {
+    let size = if value.len() > 10 { 13.0 } else { size };
+    div()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .whitespace_nowrap()
+        .child(label)
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap_1()
+                .line_height(px(24.0))
+                .child(
+                    div()
+                        .text_size(px(size))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(color))
+                        .child(value),
+                )
+                .when(!unit.is_empty(), |row| row.child(unit)),
+        )
+        .child(detail)
+}
+
 fn stats(summary: &Summary, median: &'static str, width: f32, theme: &'static Theme) -> Div {
-    let cell = |label: &'static str,
-                value: SharedString,
-                unit: &'static str,
-                detail: SharedString,
-                color| {
-        let size = if value.len() > 10 {
-            13.0
-        } else if width < 400.0 {
-            17.0
-        } else {
-            19.0
-        };
-        div()
-            .flex_1()
-            .min_w(px(0.0))
-            .flex()
-            .flex_col()
-            .items_center()
-            .whitespace_nowrap()
-            .child(label)
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap_1()
-                    .line_height(px(24.0))
-                    .child(
-                        div()
-                            .text_size(px(size))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(color))
-                            .child(value),
-                    )
-                    .when(!unit.is_empty(), |row| row.child(unit)),
-            )
-            .child(detail)
-    };
+    let size = if width < 400.0 { 17.0 } else { 19.0 };
     let divider = || div().w(px(1.0)).my_1().bg(rgb(theme.button));
     let (elapsed, unit) = match summary.median_elapsed {
         Some(time) if time.as_millis() == 0 => (time.as_micros().to_string(), "µs"),
@@ -330,11 +349,11 @@ fn stats(summary: &Summary, median: &'static str, width: f32, theme: &'static Th
                 .py_1()
                 .bg(rgb(theme.background))
                 .rounded_md()
-                .child(cell(
+                .child(stat_cell(
                     "Solved",
-                    percentage(summary.solved, summary.runs),
-                    "",
+                    (percentage(summary.solved, summary.runs), ""),
                     solved,
+                    size,
                     if summary.solved == 0 {
                         theme.text
                     } else {
@@ -342,21 +361,24 @@ fn stats(summary: &Summary, median: &'static str, width: f32, theme: &'static Th
                     },
                 ))
                 .child(divider())
-                .child(cell(
+                .child(stat_cell(
                     "Median time",
-                    elapsed.into(),
-                    unit,
+                    (elapsed.into(), unit),
                     "All runs".into(),
+                    size,
                     theme.text,
                 ))
                 .child(divider())
-                .child(cell(
+                .child(stat_cell(
                     median,
-                    summary
-                        .median_solved_iteration
-                        .map_or_else(|| "—".into(), |steps| group_digits(steps).into()),
-                    "",
+                    (
+                        summary
+                            .median_solved_iteration
+                            .map_or_else(|| "—".into(), |steps| group_digits(steps).into()),
+                        "",
+                    ),
                     "Solved runs".into(),
+                    size,
                     theme.text,
                 )),
         )

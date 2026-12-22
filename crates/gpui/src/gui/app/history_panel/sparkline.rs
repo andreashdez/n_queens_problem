@@ -7,6 +7,7 @@ use gpui::{
 use n_queens_problem::run::Sample;
 
 use super::{Entry, NQueensApp, Theme, group_digits, tip};
+use crate::gui::chart::as_f32;
 
 pub(super) fn sparkline(
     entry: &Entry,
@@ -16,9 +17,9 @@ pub(super) fn sparkline(
     cx: &Context<NQueensApp>,
 ) -> impl IntoElement {
     let id = entry.id;
-    let hint = match entry.samples.first() {
-        None => "No saved conflict samples".to_owned(),
-        Some(first) => {
+    let hint = entry.samples.first().map_or_else(
+        || "No saved conflict samples".to_owned(),
+        |first| {
             let start = if first.iteration == 0 {
                 "Start"
             } else {
@@ -29,8 +30,8 @@ pub(super) fn sparkline(
                 group_digits(first.best_conflicts),
                 group_digits(entry.progress.board.get_conflicts_sum())
             )
-        }
-    };
+        },
+    );
     // Borrow the samples at paint time instead of copying each run on every frame.
     let app = cx.entity();
     div()
@@ -61,7 +62,7 @@ fn paint(samples: &[Sample], bounds: Bounds<Pixels>, color: Rgba, window: &mut W
     let span = last.iteration.saturating_sub(first.iteration);
     let y = |count: u32| {
         area.bottom()
-            - area.size.height * (count as f32 / first.best_conflicts.max(1) as f32).min(1.0)
+            - area.size.height * (as_f32(count) / as_f32(first.best_conflicts.max(1))).min(1.0)
     };
     let mut previous = y(first.best_conflicts);
     if span > 0 {
@@ -72,7 +73,7 @@ fn paint(samples: &[Sample], bounds: Bounds<Pixels>, color: Rgba, window: &mut W
             // Skip plateaus, retaining the exact end of the run and its final drop.
             if next != previous {
                 let offset = sample.iteration.saturating_sub(first.iteration).min(span);
-                let x = area.left() + area.size.width * (offset as f32 / span as f32);
+                let x = area.left() + area.size.width * (as_f32(offset) / as_f32(span));
                 path.line_to(point(x, previous));
                 path.line_to(point(x, next));
                 previous = next;

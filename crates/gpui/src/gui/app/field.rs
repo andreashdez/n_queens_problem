@@ -3,7 +3,8 @@
 //! and Esc cancels.
 
 use gpui::{
-    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Window, div, prelude::*, px, rgb,
+    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Stateful, Window, div, prelude::*,
+    px, rgb,
 };
 use n_queens_problem::run::RunConfig;
 
@@ -38,6 +39,32 @@ impl Field {
             Self::Size => "size".into(),
             Self::Setting(setting) => ("setting", setting as usize).into(),
         }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Seed => "Seed",
+            Self::Size => "Board size",
+            Self::Setting(setting) => setting.label(),
+        }
+    }
+
+    /// What clicking the value does, and what it takes.
+    fn hint(self, config: &RunConfig) -> String {
+        let mut hint = match self {
+            Self::Seed => "Click to type a seed; the same seed gives the same run".to_owned(),
+            Self::Size => format!(
+                "Click to type a size, {MIN_BOARD_SIZE}–{}",
+                group_digits(MAX_BOARD_SIZE)
+            ),
+            Self::Setting(setting) => format!(
+                "Click to type a value, {} · default {}",
+                setting.range(),
+                setting.value(&RunConfig::new(config.solver, config.size, config.seed))
+            ),
+        };
+        hint.push_str(" · ↑ ↓ step it while typing · changing it clears the board");
+        hint
     }
 
     pub(super) fn disabled_reason(self, app: &NQueensApp) -> Option<&'static str> {
@@ -180,102 +207,21 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        let name = match field {
-            Field::Seed => "Seed",
-            Field::Size => "Board size",
-            Field::Setting(setting) => setting.label(),
-        };
-        // Reserve room for all 20 seed digits and the grouping spaces at minimum width.
-        let long_seed = field == Field::Seed && shown.len() > 19;
         if !self.is_idle() {
-            return read_only(shown, color)
-                .when(long_seed, |value| value.text_size(px(12.0)))
-                .debug_selector(move || name.to_owned());
+            return read_only(shown.clone(), color)
+                .when(is_long_seed(field, &shown), |value| {
+                    value.text_size(px(12.0))
+                })
+                .debug_selector(move || field.name().to_owned());
         }
-        let editing = self.editing == Some(field);
-        let border = if !editing {
+        let border = if self.editing != Some(field) {
             theme.button
         } else if self.field_input.read(cx).is_flagged() {
             theme.error
         } else {
             theme.accent
         };
-        let disabled = field.disabled_reason(self);
-        let element = div()
-            .id(field.id())
-            .debug_selector(move || name.to_owned())
-            .flex()
-            .flex_1()
-            .min_w(px(0.0))
-            .h_full()
-            .items_center()
-            .justify_center()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_sm()
-            .when(long_seed, |value| value.text_size(px(12.0)))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(if disabled.is_some() {
-                theme.disabled_text
-            } else {
-                color
-            }));
-        let element = if let Some(reason) = disabled {
-            element.tooltip(tip(theme, reason)).child(shown)
-        } else {
-            let mut hint = match field {
-                Field::Seed => "Click to type a seed; the same seed gives the same run".to_owned(),
-                Field::Size => format!(
-                    "Click to type a size, {MIN_BOARD_SIZE}–{}",
-                    group_digits(MAX_BOARD_SIZE)
-                ),
-                Field::Setting(setting) => format!(
-                    "Click to type a value, {} · default {}",
-                    setting.range(),
-                    setting.value(&RunConfig::new(
-                        self.config.solver,
-                        self.config.size,
-                        self.config.seed
-                    ))
-                ),
-            };
-            hint.push_str(" · ↑ ↓ step it while typing · changing it clears the board");
-            let element = element
-                .cursor_text()
-                .when(!editing, |value| {
-                    value.hover(move |style| style.bg(rgb(theme.button)))
-                })
-                .tooltip(tip(theme, hint))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.start_edit(field, window, cx)),
-                );
-            if editing {
-                element
-                    // A press anywhere in the box places the caret instead of ending the edit.
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event, window, cx| {
-                            this.field_input
-                                .update(cx, |input, cx| input.press(event, window, cx));
-                        }),
-                    )
-                    .on_action(
-                        cx.listener(|this, _: &Confirm, window, cx| this.commit_edit(window, cx)),
-                    )
-                    .on_action(
-                        cx.listener(|this, _: &Cancel, window, cx| this.cancel_edit(window, cx)),
-                    )
-                    .on_action(cx.listener(|this, _: &Increment, window, cx| {
-                        this.step_edit(Direction::Up, window, cx);
-                    }))
-                    .on_action(cx.listener(|this, _: &Decrement, window, cx| {
-                        this.step_edit(Direction::Down, window, cx);
-                    }))
-                    .child(NumberField::new(self.field_input.clone(), theme))
-            } else {
-                element.child(shown)
-            }
-        };
+        let value = self.field_value(field, shown, color, theme, cx);
         let group = div()
             .flex()
             .flex_1()
@@ -294,52 +240,131 @@ impl NQueensApp {
                 .bg(rgb(theme.button))
         };
         if field == Field::Seed {
-            return group.child(element).child(divider()).child(
+            return group.child(value).child(divider()).child(
                 tool_button(theme, "new-seed", icons::SHUFFLE, true, false)
                     .h_full()
                     .tooltip(tip(theme, "Pick a random seed (N)"))
                     .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
             );
         }
-
-        let step = |direction| {
-            let (id, icon, action) = match direction {
-                Direction::Down => ("decrease", icons::MINUS, "Decrease"),
-                Direction::Up => ("increase", icons::PLUS, "Increase"),
-            };
-            let enabled = disabled.is_none()
-                && match field {
-                    Field::Size => step_board_size(self.config.size, direction) != self.config.size,
-                    Field::Setting(setting) => setting.can_step(&self.config, direction),
-                    Field::Seed => unreachable!(),
-                };
-            let hint = match (disabled, enabled, field, direction) {
-                (Some(reason), ..) => reason.to_owned(),
-                (_, false, _, Direction::Down) => format!("{name} is at its minimum"),
-                (_, false, _, Direction::Up) => format!("{name} is at its maximum"),
-                (_, _, Field::Size, Direction::Down) => "Smaller board (↓ or −)".to_owned(),
-                (_, _, Field::Size, Direction::Up) => "Larger board (↑ or =)".to_owned(),
-                _ => format!("{action} {name}"),
-            };
-            tool_button(theme, id, icon, enabled, false)
-                .h_full()
-                .debug_selector(move || format!("{id}-{name}"))
-                .tooltip(tip(theme, hint))
-                .when(enabled, |button| {
-                    button.on_click(cx.listener(move |this, _, _, cx| match field {
-                        Field::Size => this.resize(direction, cx),
-                        Field::Setting(setting) => this.step_setting(setting, direction, cx),
-                        Field::Seed => unreachable!(),
-                    }))
-                })
-        };
         group
-            .child(step(Direction::Down))
+            .child(self.step_button(field, Direction::Down, theme, cx))
             .child(divider())
-            .child(element)
+            .child(value)
             .child(divider())
-            .child(step(Direction::Up))
+            .child(self.step_button(field, Direction::Up, theme, cx))
     }
+
+    /// The value, or the number input while it is being typed.
+    fn field_value(
+        &self,
+        field: Field,
+        shown: String,
+        color: u32,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let editing = self.editing == Some(field);
+        let disabled = field.disabled_reason(self);
+        let element = div()
+            .id(field.id())
+            .debug_selector(move || field.name().to_owned())
+            .flex()
+            .flex_1()
+            .min_w(px(0.0))
+            .h_full()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_sm()
+            .when(is_long_seed(field, &shown), |value| {
+                value.text_size(px(12.0))
+            })
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(rgb(if disabled.is_some() {
+                theme.disabled_text
+            } else {
+                color
+            }));
+        if let Some(reason) = disabled {
+            return element.tooltip(tip(theme, reason)).child(shown);
+        }
+        let element = element
+            .cursor_text()
+            .when(!editing, |value| {
+                value.hover(move |style| style.bg(rgb(theme.button)))
+            })
+            .tooltip(tip(theme, field.hint(&self.config)))
+            .on_click(cx.listener(move |this, _, window, cx| this.start_edit(field, window, cx)));
+        if !editing {
+            return element.child(shown);
+        }
+        element
+            // A press anywhere in the box places the caret instead of ending the edit.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event, window, cx| {
+                    this.field_input
+                        .update(cx, |input, cx| input.press(event, window, cx));
+                }),
+            )
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.commit_edit(window, cx)))
+            .on_action(cx.listener(|this, _: &Cancel, window, cx| this.cancel_edit(window, cx)))
+            .on_action(cx.listener(|this, _: &Increment, window, cx| {
+                this.step_edit(Direction::Up, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &Decrement, window, cx| {
+                this.step_edit(Direction::Down, window, cx);
+            }))
+            .child(NumberField::new(self.field_input.clone(), theme))
+    }
+
+    /// The `−` or `+` beside the board size or a setting. The seed has neither.
+    fn step_button(
+        &self,
+        field: Field,
+        direction: Direction,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let name = field.name();
+        let disabled = field.disabled_reason(self);
+        let (id, icon, action) = match direction {
+            Direction::Down => ("decrease", icons::MINUS, "Decrease"),
+            Direction::Up => ("increase", icons::PLUS, "Increase"),
+        };
+        let enabled = disabled.is_none()
+            && match field {
+                Field::Size => step_board_size(self.config.size, direction) != self.config.size,
+                Field::Setting(setting) => setting.can_step(&self.config, direction),
+                Field::Seed => unreachable!(),
+            };
+        let hint = match (disabled, enabled, field, direction) {
+            (Some(reason), ..) => reason.to_owned(),
+            (_, false, _, Direction::Down) => format!("{name} is at its minimum"),
+            (_, false, _, Direction::Up) => format!("{name} is at its maximum"),
+            (_, _, Field::Size, Direction::Down) => "Smaller board (↓ or −)".to_owned(),
+            (_, _, Field::Size, Direction::Up) => "Larger board (↑ or =)".to_owned(),
+            _ => format!("{action} {name}"),
+        };
+        tool_button(theme, id, icon, enabled, false)
+            .h_full()
+            .debug_selector(move || format!("{id}-{name}"))
+            .tooltip(tip(theme, hint))
+            .when(enabled, |button| {
+                button.on_click(cx.listener(move |this, _, _, cx| match field {
+                    Field::Size => this.resize(direction, cx),
+                    Field::Setting(setting) => this.step_setting(setting, direction, cx),
+                    Field::Seed => unreachable!(),
+                }))
+            })
+    }
+}
+
+/// Reserve room for all 20 seed digits and the grouping spaces at minimum width.
+fn is_long_seed(field: Field, shown: &str) -> bool {
+    field == Field::Seed && shown.len() > 19
 }
 
 #[cfg(test)]

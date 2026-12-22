@@ -14,7 +14,7 @@ use crate::gui::{
         toolbar::{icons, tool_button},
     },
     export,
-    widgets::{format_elapsed, group_digits, tip},
+    widgets::{format_elapsed, group_digits, selection_bar, tip},
 };
 
 const MORE_WIDTH: f32 = 28.0;
@@ -155,7 +155,7 @@ impl BatchAction {
                 cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(&RunConfig {
                     seed,
                     ..config
-                })))
+                })));
             }
         }
     }
@@ -340,16 +340,8 @@ impl NQueensApp {
             .border_b_1()
             .border_color(rgb(theme.chart_grid))
             .when(loaded, |row| {
-                row.bg(rgb(theme.accent).alpha(0.11)).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_1()
-                        .bottom_1()
-                        .w(px(3.0))
-                        .rounded_full()
-                        .bg(rgb(theme.accent)),
-                )
+                row.bg(rgb(theme.accent).alpha(0.11))
+                    .child(selection_bar(theme))
             })
             .when(idle, |row| {
                 row.hover(move |style| {

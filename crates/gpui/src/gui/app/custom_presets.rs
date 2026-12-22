@@ -268,13 +268,16 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> Div {
         let custom = index.checked_sub(Preset::ALL.len());
-        let (size, detail) = if let Some(index) = custom {
-            let config = &self.custom_presets.items[index].config;
-            (config.size, solver_label(config.solver))
-        } else {
-            let preset = Preset::ALL[index];
-            (preset.config(0).size, preset.description())
-        };
+        let (size, detail) = custom.map_or_else(
+            || {
+                let preset = Preset::ALL[index];
+                (preset.config(0).size, preset.description())
+            },
+            |index| {
+                let config = &self.custom_presets.items[index].config;
+                (config.size, solver_label(config.solver))
+            },
+        );
         let color = if highlighted {
             theme.on_accent
         } else {

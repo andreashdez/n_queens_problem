@@ -74,7 +74,6 @@ impl NQueensApp {
     }
 
     pub(super) fn panel_header(
-        &self,
         panel: Panel,
         tabs: Stateful<Div>,
         action: Stateful<Div>,

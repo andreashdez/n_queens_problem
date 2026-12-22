@@ -14,12 +14,12 @@ use super::{
 use crate::gui::{
     history::{CAPACITY, Entry, Slot},
     theme::Theme,
-    widgets::{board_size, format_elapsed, group_digits, tip},
+    widgets::{board_size, format_elapsed, group_digits, selection_bar, tip},
 };
 pub(super) use actions::HistoryAction;
 use sparkline::sparkline;
 
-fn slot_color(slot: Slot, theme: &Theme) -> u32 {
+const fn slot_color(slot: Slot, theme: &Theme) -> u32 {
     match slot {
         Slot::A => theme.series_best,
         Slot::B => theme.series_average,
@@ -54,6 +54,95 @@ fn value(id: &'static str, text: impl Into<SharedString>, theme: &'static Theme)
         .truncate()
         .tooltip(tip(theme, text.clone()))
         .child(text)
+}
+
+/// A run's number, board size, solver and outcome.
+fn title(entry: &Entry, badge: Div, width: f32, theme: &'static Theme) -> Div {
+    let config = &entry.config;
+    let solver = solver_label(config.solver);
+    let compact = width < 400.0 || (config.size >= 1000 && width < 450.0);
+    let short = match config.solver {
+        Solver::Ga => "GA",
+        Solver::MinConflicts => "MC",
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_xs()
+        .text_color(rgb(theme.muted_text))
+        .child(
+            value("run-number", format!("#{}", group_digits(entry.id)), theme)
+                .flex_none()
+                .max_w(px(61.0)),
+        )
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(theme.text))
+                .child(board_size(config.size)),
+        )
+        .child(
+            div()
+                .id("run-solver")
+                .flex_1()
+                .min_w(px(0.0))
+                .truncate()
+                .tooltip(tip(theme, solver))
+                .child(if compact { short } else { solver }),
+        )
+        .child(badge)
+}
+
+/// How long a run took, how far it got, and how it got there.
+fn metrics(
+    entry: &Entry,
+    color: Rgba,
+    width: f32,
+    theme: &'static Theme,
+    cx: &Context<NQueensApp>,
+) -> Div {
+    let progress = &entry.progress;
+    let unit = match (entry.config.solver, progress.iteration) {
+        (Solver::Ga, 1) => "epoch",
+        (Solver::Ga, _) => "epochs",
+        (Solver::MinConflicts, 1) => "pass",
+        (Solver::MinConflicts, _) => "passes",
+    };
+    let conflicts = progress.board.get_conflicts_sum();
+    let conflict_label = if conflicts == 1 {
+        "conflict"
+    } else {
+        "conflicts"
+    };
+    div()
+        .flex()
+        .gap_1()
+        .items_center()
+        .text_xs()
+        .text_color(rgb(theme.muted_text))
+        .child(value(
+            "run-iteration",
+            format!("{} {unit}", group_digits(progress.iteration)),
+            theme,
+        ))
+        .child(
+            value(
+                "run-conflicts",
+                format!("{} {conflict_label}", group_digits(conflicts)),
+                theme,
+            )
+            .when(conflicts > 0, |text| text.text_color(color)),
+        )
+        .child(value("run-time", format_elapsed(progress.elapsed), theme).max_w(px(72.0)))
+        .child(sparkline(
+            entry,
+            (width * 0.18).min(128.0),
+            color,
+            theme,
+            cx,
+        ))
 }
 
 impl NQueensApp {
@@ -207,85 +296,9 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let id = entry.id;
-        let config = &entry.config;
-        let progress = &entry.progress;
         let shown = self.shown_entry == Some(id);
         let (badge, color) = badge(entry, theme);
-        let solver = solver_label(config.solver);
-        let compact = width < 400.0 || (config.size >= 1000 && width < 450.0);
-        let short = match config.solver {
-            Solver::Ga => "GA",
-            Solver::MinConflicts => "MC",
-        };
-        let name = if compact { short } else { solver };
-        let title = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_xs()
-            .text_color(rgb(theme.muted_text))
-            .child(
-                value("run-number", format!("#{}", group_digits(id)), theme)
-                    .flex_none()
-                    .max_w(px(61.0)),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(theme.text))
-                    .child(board_size(config.size)),
-            )
-            .child(
-                div()
-                    .id("run-solver")
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .truncate()
-                    .tooltip(tip(theme, solver))
-                    .child(name),
-            )
-            .child(badge);
-        let unit = match (config.solver, progress.iteration) {
-            (Solver::Ga, 1) => "epoch",
-            (Solver::Ga, _) => "epochs",
-            (Solver::MinConflicts, 1) => "pass",
-            (Solver::MinConflicts, _) => "passes",
-        };
-        let conflicts = progress.board.get_conflicts_sum();
-        let conflict_label = if conflicts == 1 {
-            "conflict"
-        } else {
-            "conflicts"
-        };
-        let metrics = div()
-            .flex()
-            .gap_1()
-            .items_center()
-            .text_xs()
-            .text_color(rgb(theme.muted_text))
-            .child(value(
-                "run-iteration",
-                format!("{} {unit}", group_digits(progress.iteration)),
-                theme,
-            ))
-            .child(
-                value(
-                    "run-conflicts",
-                    format!("{} {conflict_label}", group_digits(conflicts)),
-                    theme,
-                )
-                .when(conflicts > 0, |text| text.text_color(color)),
-            )
-            .child(value("run-time", format_elapsed(progress.elapsed), theme).max_w(px(72.0)))
-            .child(sparkline(
-                entry,
-                (width * 0.18).min(128.0),
-                color,
-                theme,
-                cx,
-            ));
-        let seed = format!("Seed {}", group_digits(config.seed));
+        let seed = format!("Seed {}", group_digits(entry.config.seed));
         let footer = div()
             .flex()
             .items_center()
@@ -306,16 +319,8 @@ impl NQueensApp {
             .rounded_md()
             .whitespace_nowrap()
             .when(shown, |row| {
-                row.bg(rgb(theme.accent).alpha(0.11)).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_1()
-                        .bottom_1()
-                        .w(px(3.0))
-                        .rounded_full()
-                        .bg(rgb(theme.accent)),
-                )
+                row.bg(rgb(theme.accent).alpha(0.11))
+                    .child(selection_bar(theme))
             })
             .when(self.is_idle(), |row| {
                 row.cursor_pointer()
@@ -328,8 +333,8 @@ impl NQueensApp {
                     })
                     .on_click(cx.listener(move |this, _, _, cx| this.show_entry(id, cx)))
             })
-            .child(title)
-            .child(metrics)
+            .child(title(entry, badge, width, theme))
+            .child(metrics(entry, color, width, theme, cx))
             .child(footer)
     }
 

@@ -95,14 +95,17 @@ impl NQueensApp {
                     .text_color(color)
                     .child(format!("Best {best}"))
             } else {
-                let (label, tint) = progress
-                    .stop_reason
-                    .map_or(("Unfinished", rgb(theme.muted_text)), |reason| {
-                        outcome(reason, theme)
-                    });
+                let (label, tint) = progress.stop_reason.map_or_else(
+                    || ("Unfinished", rgb(theme.muted_text)),
+                    |reason| outcome(reason, theme),
+                );
                 status.text_color(tint).child(label)
             };
-            let tint = if self.shown_runs[index] { 0.1 } else { 0.04 };
+            let tint = if self.chart_view.shown_runs[index] {
+                0.1
+            } else {
+                0.04
+            };
             div()
                 .id(("comparison-card", index))
                 .debug_selector(move || format!("comparison-{name}"))
@@ -182,7 +185,7 @@ impl NQueensApp {
             );
         }
 
-        let collapsed = self.differences_collapsed;
+        let collapsed = self.chart_view.differences_collapsed;
         let chevron = if collapsed { icons::NEXT } else { icons::DOWN };
         let header = table_row()
             .id("comparison-disclosure")
@@ -201,7 +204,7 @@ impl NQueensApp {
                 },
             ))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.differences_collapsed = !this.differences_collapsed;
+                this.chart_view.differences_collapsed = !this.chart_view.differences_collapsed;
                 cx.notify();
             }))
             .child(chevron.paint(theme.muted_text))

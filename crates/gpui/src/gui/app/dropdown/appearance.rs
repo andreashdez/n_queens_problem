@@ -182,7 +182,7 @@ fn switch(on: bool, theme: &Theme) -> Div {
     div()
         .flex()
         .items_center()
-        .when(on, |track| track.justify_end())
+        .when(on, gpui::Styled::justify_end)
         .w(px(32.0))
         .h(px(18.0))
         .px(px(2.0))

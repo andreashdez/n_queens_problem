@@ -230,16 +230,7 @@ impl BoardView {
 
         window.paint_quad(fill(bounds, rgb(self.colors.light)));
         if side >= MIN_CHECKER_SQUARE {
-            let dark = rows.clone().flat_map(|row| {
-                columns
-                    .clone()
-                    .filter(move |column| (row + column) % 2 == 1)
-                    .map(move |column| square(column, row))
-            });
-            // Fade out the pattern before it competes with dots and markers.
-            let contrast =
-                (side / 18.0).min(1.0) * if self.progress.is_none() { 0.68 } else { 1.0 };
-            paint_rects(dark, rgb(self.colors.dark).alpha(contrast), window);
+            self.paint_checker(&columns, &rows, side, &square, window);
         }
 
         let positions = self.positions();
@@ -308,33 +299,73 @@ impl BoardView {
                 queens.push((column, piece(column, row), conflicts[column]));
             }
         }
-        if side >= MIN_QUEEN_SQUARE {
-            self.paint_queens(&queens, side, window, cx);
-        } else if side >= MIN_CHECKER_SQUARE {
-            self.paint_dots(&queens, px(side * DOT_SCALE), window);
-        } else if side >= MIN_MARKER_SQUARE {
-            self.paint_markers(&queens, window);
-        } else {
-            self.paint_heatmap(bounds, &queens, window);
-        }
-
+        self.paint_pieces(bounds, &queens, side, window, cx);
         if let Some((_, _, focus)) = focus {
             self.paint_rings(&queens, focus, side, window);
         }
         if self.options.badges && side >= MIN_BADGE_SQUARE {
-            let diameter = px((side * BADGE_SCALE).clamp(9.0, 30.0));
-            for &(column, square, conflicts) in &queens {
-                let (count, alpha) = self.animation.attack(column, conflicts);
-                if alpha > 0.0 {
-                    paint_badge(
-                        square,
-                        count,
-                        diameter,
-                        alpha * self.emphasis(column),
-                        window,
-                        cx,
-                    );
-                }
+            self.paint_badges(&queens, side, window, cx);
+        }
+    }
+
+    /// Draws the queens in as much detail as a square `side` pixels wide has room for.
+    fn paint_pieces(
+        &self,
+        bounds: Bounds<Pixels>,
+        queens: &[(usize, Bounds<Pixels>, u32)],
+        side: f32,
+        window: &mut Window,
+        cx: &App,
+    ) {
+        if side >= MIN_QUEEN_SQUARE {
+            self.paint_queens(queens, side, window, cx);
+        } else if side >= MIN_CHECKER_SQUARE {
+            self.paint_dots(queens, px(side * DOT_SCALE), window);
+        } else if side >= MIN_MARKER_SQUARE {
+            self.paint_markers(queens, window);
+        } else {
+            self.paint_heatmap(bounds, queens, window);
+        }
+    }
+
+    fn paint_checker(
+        &self,
+        columns: &Range<usize>,
+        rows: &Range<usize>,
+        side: f32,
+        square: &impl Fn(usize, usize) -> Bounds<Pixels>,
+        window: &mut Window,
+    ) {
+        let dark = rows.clone().flat_map(|row| {
+            columns
+                .clone()
+                .filter(move |column| (row + column) % 2 == 1)
+                .map(move |column| square(column, row))
+        });
+        // Fade out the pattern before it competes with dots and markers.
+        let contrast = (side / 18.0).min(1.0) * if self.progress.is_none() { 0.68 } else { 1.0 };
+        paint_rects(dark, rgb(self.colors.dark).alpha(contrast), window);
+    }
+
+    fn paint_badges(
+        &self,
+        queens: &[(usize, Bounds<Pixels>, u32)],
+        side: f32,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let diameter = px((side * BADGE_SCALE).clamp(9.0, 30.0));
+        for &(column, square, conflicts) in queens {
+            let (count, alpha) = self.animation.attack(column, conflicts);
+            if alpha > 0.0 {
+                paint_badge(
+                    square,
+                    count,
+                    diameter,
+                    alpha * self.emphasis(column),
+                    window,
+                    cx,
+                );
             }
         }
     }
@@ -387,7 +418,7 @@ impl BoardView {
         if self.selected.is_some_and(|x| x != column)
             && self.attackers.binary_search(&column).is_err()
         {
-            1.0 - 0.36 * self.animation.focus_alpha
+            0.36_f32.mul_add(-self.animation.focus_alpha, 1.0)
         } else {
             1.0
         }

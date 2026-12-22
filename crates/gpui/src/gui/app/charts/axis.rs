@@ -5,7 +5,7 @@ use n_queens_problem::Solver;
 
 use super::{Span, Theme};
 use crate::gui::{
-    chart::Scale,
+    chart::{self, Scale, as_f32},
     widgets::{group_digits, tip},
 };
 
@@ -117,7 +117,10 @@ impl Axis {
                 )
             };
             let iteration = group.first;
-            let left = self.span.fraction(iteration) * self.width - MARKER_GAP / 2.0;
+            let left = self
+                .span
+                .fraction(iteration)
+                .mul_add(self.width, -MARKER_GAP / 2.0);
             div()
                 .id((name, iteration as usize))
                 .debug_selector(move || format!("{name}-restart-{iteration}"))
@@ -140,10 +143,10 @@ impl Axis {
         pinned: bool,
     ) -> Div {
         let theme = self.theme;
-        let end = self.span.end.min(f64::from(last));
+        let end = chart::iteration(self.span.end).min(last);
         // Tabular digits plus narrow thousands separators and badge padding.
         let digits = last.max(1).ilog10() + 1;
-        let width = 10.0 + 7.0 * digits as f32;
+        let width = 7.0_f32.mul_add(as_f32(digits), 10.0);
         let step = tick_step(self.span.width(), self.width, width.max(40.0));
         let mut axis = div()
             .debug_selector(|| "chart-axis".to_owned())
@@ -162,16 +165,19 @@ impl Axis {
                     .child(if unit == "Epoch / pass" { "Step" } else { unit }),
             );
         let anchor = |fraction: f32, extent: f32| {
-            (LEFT + fraction * self.width - extent / 2.0)
+            (fraction.mul_add(self.width, LEFT) - extent / 2.0)
                 .clamp(LEFT - 6.0, LEFT + self.width + RIGHT - extent)
         };
-        let cursor = cursor.filter(|&i| (self.span.start..=end).contains(&f64::from(i)));
+        let cursor = cursor.filter(|&i| f64::from(i) >= self.span.start && i <= end);
         let selected = cursor.map(|i| anchor(self.span.fraction(i), width));
-        let mut tick = (self.span.start / step).ceil() * step;
+        let first = chart::iteration((self.span.start / f64::from(step)).ceil());
+        // Include the last recorded iteration when it fits after the round ticks.
+        let ticks = (first.saturating_mul(step)..=end)
+            .step_by(step as usize)
+            .chain((end == last).then_some(last));
         let mut right = 0.0;
-        while tick <= end {
-            let fraction = ((tick - self.span.start) / self.span.width()) as f32;
-            let left = anchor(fraction, width);
+        for tick in ticks {
+            let left = anchor(self.span.fraction(tick), width);
             if left >= right && selected.is_none_or(|x| (x - left).abs() >= width) {
                 right = left + width;
                 axis = axis.child(
@@ -184,15 +190,9 @@ impl Axis {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(group_digits(format!("{tick:.0}"))),
+                        .child(group_digits(tick)),
                 );
             }
-            // Include the last recorded iteration when it fits after the round ticks.
-            tick = if tick < end && end == f64::from(last) {
-                (tick + step).min(end)
-            } else {
-                tick + step
-            };
         }
         if let (Some(i), Some(left)) = (cursor, selected) {
             let color = if pinned {
@@ -226,14 +226,13 @@ impl Axis {
     }
 }
 
-fn tick_step(span: f64, pixels: f32, label: f32) -> f64 {
-    let target = (span / f64::from((pixels / (label + 8.0)).floor().max(1.0))).max(1.0);
-    let magnitude = 10.0_f64.powf(target.log10().floor());
-    [1.0, 2.0, 5.0, 10.0]
-        .into_iter()
-        .map(|n| n * magnitude)
-        .find(|&n| n >= target)
-        .unwrap_or(target)
+/// The smallest of 1, 2 and 5 times a power of ten whose labels have room.
+fn tick_step(span: f64, pixels: f32, label: f32) -> u32 {
+    let target = span / f64::from((pixels / (label + 8.0)).floor().max(1.0));
+    std::iter::successors(Some(1_u32), |power| power.checked_mul(10))
+        .flat_map(|power| [1, 2, 5].map(|step| power.saturating_mul(step)))
+        .find(|&step| f64::from(step) >= target)
+        .unwrap_or(u32::MAX)
 }
 
 fn compact(value: f32) -> String {

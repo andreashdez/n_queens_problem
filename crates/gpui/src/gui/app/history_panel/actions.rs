@@ -40,7 +40,7 @@ impl HistoryAction {
         }
     }
 
-    pub(in crate::gui::app) fn enabled(self, app: &NQueensApp, entry: &Entry) -> bool {
+    pub(in crate::gui::app) const fn enabled(self, app: &NQueensApp, entry: &Entry) -> bool {
         match self {
             Self::Show | Self::Rerun => app.is_idle(),
             Self::Csv => !entry.samples.is_empty(),
@@ -62,13 +62,13 @@ impl HistoryAction {
             Self::Show => app.show_entry(id, cx),
             Self::Rerun => app.rerun(id, cx),
             Self::Seed => {
-                cx.write_to_clipboard(ClipboardItem::new_string(entry.config.seed.to_string()))
+                cx.write_to_clipboard(ClipboardItem::new_string(entry.config.seed.to_string()));
             }
             Self::Command => cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(
                 &entry.config,
             ))),
             Self::Csv => {
-                NQueensApp::save_run_csv(entry.config, &entry.progress, &entry.samples, window, cx)
+                NQueensApp::save_run_csv(entry.config, &entry.progress, &entry.samples, window, cx);
             }
             Self::Delete => app.confirm_history_removal(Some(id), window, cx),
         }
@@ -83,18 +83,22 @@ impl NQueensApp {
         cx: &mut Context<Self>,
     ) {
         // A live search can finish while the native confirmation is open.
-        let (ids, question, action) = match id {
-            Some(id) => (
-                vec![id],
-                format!("Delete run #{id} from History?"),
-                "Delete",
-            ),
-            None => (
-                self.runs.entries().map(|entry| entry.id).collect(),
-                "Clear all saved runs?".to_owned(),
-                "Clear history",
-            ),
-        };
+        let (ids, question, action) = id.map_or_else(
+            || {
+                (
+                    self.runs.entries().map(|entry| entry.id).collect(),
+                    "Clear all saved runs?".to_owned(),
+                    "Clear history",
+                )
+            },
+            |id| {
+                (
+                    vec![id],
+                    format!("Delete run #{id} from History?"),
+                    "Delete",
+                )
+            },
+        );
         let confirmation = window.prompt(
             PromptLevel::Warning,
             &question,
@@ -103,7 +107,7 @@ impl NQueensApp {
             cx,
         );
         cx.spawn(async move |this, cx| {
-            if let Ok(1) = confirmation.await {
+            if confirmation.await == Ok(1) {
                 this.update(cx, |app, cx| {
                     app.runs.remove(&ids);
                     if app.shown_entry.is_some_and(|shown| ids.contains(&shown)) {

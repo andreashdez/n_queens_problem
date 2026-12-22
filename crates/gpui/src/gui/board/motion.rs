@@ -16,7 +16,7 @@ const FOCUS: Duration = Duration::from_millis(120);
 
 /// Zero velocity at both ends, including when a slide is played one step at a time.
 fn ease(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
+    t * t * 2.0_f32.mul_add(-t, 3.0)
 }
 
 struct Focus {

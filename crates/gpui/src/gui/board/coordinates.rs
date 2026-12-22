@@ -59,7 +59,7 @@ impl Axis {
         let visible = view.visible(self.start);
         let center = move |index| {
             let (low, high) = self.interval(index, side, length);
-            (low + high) / 2.0
+            f32::midpoint(low, high)
         };
         let margin = gap.min(length) / 2.0;
         let focus = |index| {

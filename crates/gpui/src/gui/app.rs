@@ -127,6 +127,16 @@ struct ChartDrag {
     moved: bool,
 }
 
+/// How the charts draw their runs. All but the log scale last only as long as the window.
+struct ChartView {
+    log_scale: bool,
+    diversity_collapsed: bool,
+    differences_collapsed: bool,
+    shown: Shown,
+    /// Whether runs A and B are drawn in the comparison.
+    shown_runs: [bool; 2],
+}
+
 pub struct NQueensApp {
     config: RunConfig,
     speed: Speed,
@@ -197,13 +207,7 @@ pub struct NQueensApp {
     /// The iterations the charts show when zoomed in; `None` follows the whole run.
     chart_span: Option<Span>,
     chart_drag: Option<ChartDrag>,
-    log_scale: bool,
-    show_restarts: bool,
-    diversity_collapsed: bool,
-    differences_collapsed: bool,
-    shown_series: Shown,
-    /// Whether runs A and B are drawn in the comparison.
-    shown_runs: [bool; 2],
+    chart_view: ChartView,
     /// Where the conflicts plot was last painted, to map the pointer to an iteration.
     plot_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 
@@ -322,15 +326,17 @@ impl NQueensApp {
             chart_hover: None,
             chart_span: None,
             chart_drag: None,
-            log_scale: saved.log_scale,
-            show_restarts: true,
-            diversity_collapsed: false,
-            differences_collapsed: false,
-            shown_series: Shown {
-                best: true,
-                average: true,
+            chart_view: ChartView {
+                log_scale: saved.log_scale,
+                diversity_collapsed: false,
+                differences_collapsed: false,
+                shown: Shown {
+                    best: true,
+                    average: true,
+                    restarts: true,
+                },
+                shown_runs: [true; 2],
             },
-            shown_runs: [true; 2],
             plot_bounds: Rc::default(),
             board_theme: BoardTheme::from_name(&saved.board_theme),
             board_options: saved.board_options,
@@ -351,7 +357,7 @@ impl NQueensApp {
             theme: self.theme_choice.name().to_owned(),
             board_theme: self.board_theme.label().to_ascii_lowercase(),
             board_options: self.board_options,
-            log_scale: self.log_scale,
+            log_scale: self.chart_view.log_scale,
             window_width: self.window_size.map(|size| size.width.into()),
             window_height: self.window_size.map(|size| size.height.into()),
             panels: self.panels,
@@ -442,7 +448,7 @@ impl NQueensApp {
         self.differences_scroll = ScrollHandle::new();
         self.chart_span = None;
         self.chart_tab = if self.runs.pair().is_some() {
-            self.shown_runs = [true; 2];
+            self.chart_view.shown_runs = [true; 2];
             if self.panels.charts_hidden {
                 self.panels.charts_hidden = false;
                 self.panels_changed(cx);

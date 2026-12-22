@@ -62,12 +62,7 @@ impl NQueensApp {
     fn hovered_iteration(&self, span: Span) -> Option<u32> {
         let fraction = self.chart_hover?;
         if self.compared().is_some() {
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "The span lies within the runs' iterations, which fit u32."
-            )]
-            Some(span.at(fraction).round().max(0.0) as u32)
+            Some(chart::iteration(span.at(fraction).round()))
         } else {
             chart::sample_at(&self.history, span, fraction).map(|sample| sample.iteration)
         }
@@ -220,10 +215,10 @@ impl NQueensApp {
             panel = panel.child(self.comparison_summary(pair, cursor, theme));
             conflicts = chart::compare_plot(
                 pair.map(|entry| entry.samples.as_slice()),
-                self.shown_runs,
+                self.chart_view.shown_runs,
                 span,
                 cursor,
-                self.log_scale,
+                self.chart_view.log_scale,
                 theme,
             );
         } else {
@@ -239,7 +234,7 @@ impl NQueensApp {
             let latest = *self.history.last().expect("nonempty progress");
             panel = panel.child(controls::readout(hovered.unwrap_or(latest), unit, theme));
             let buckets = self.history.buckets(span);
-            if self.show_restarts {
+            if self.chart_view.shown.restarts {
                 restarts = axis.restarts(self.history.restarts());
             }
             let mark = |mut plot: Plot| {
@@ -252,11 +247,11 @@ impl NQueensApp {
                 &buckets,
                 span,
                 hovered,
-                self.shown_series,
-                self.log_scale,
+                self.chart_view.shown,
+                self.chart_view.log_scale,
                 theme,
             ));
-            if self.config.solver == Solver::Ga && !self.diversity_collapsed {
+            if self.config.solver == Solver::Ga && !self.chart_view.diversity_collapsed {
                 diversity = Some(mark(chart::diversity_plot(&buckets, span, hovered, theme)));
             }
         }

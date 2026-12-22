@@ -342,7 +342,7 @@ impl NQueensApp {
 
 const BUTTON_HEIGHT: f32 = 30.0;
 const BAR_PADDING: f32 = 6.0;
-pub(super) const TOOLBAR_HEIGHT: f32 = BUTTON_HEIGHT + 2.0 * BAR_PADDING;
+pub(super) const TOOLBAR_HEIGHT: f32 = BAR_PADDING + BUTTON_HEIGHT + BAR_PADDING;
 
 pub(super) fn toolbar_row(theme: &Theme) -> Div {
     div()

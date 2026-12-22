@@ -17,7 +17,7 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> Div {
         let can_step = self.can_step();
-        let can_stop = !self.is_idle() && self.request != Some(Request::Stop);
+        let stoppable = !self.is_idle() && self.request != Some(Request::Stop);
         let can_reset = self.can_reset();
         let step_tip = if self.is_paused() {
             "Take one step (→)"
@@ -26,11 +26,11 @@ impl NQueensApp {
         } else {
             "Pause the run to step through it (→)"
         };
-        let stop_tip = if self.timeline.inspecting() && can_stop {
+        let stop_hint = if self.timeline.inspecting() && stoppable {
             "Stop playback. Esc returns to the latest board."
         } else if self.replay.is_some() {
             "End replay and return to the original result (Esc)"
-        } else if can_stop {
+        } else if stoppable {
             "Stop the run and keep its board (Esc)"
         } else if self.request == Some(Request::Stop) {
             "Stopping…"
@@ -53,10 +53,10 @@ impl NQueensApp {
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))
         } else {
-            tool_button(theme, "stop", icons::STOP, can_stop, false)
+            tool_button(theme, "stop", icons::STOP, stoppable, false)
                 .when(wide, |button| button.child("Stop"))
-                .tooltip(tip(theme, stop_tip))
-                .when(can_stop, |button| {
+                .tooltip(tip(theme, stop_hint))
+                .when(stoppable, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 })
         };

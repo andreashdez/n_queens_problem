@@ -116,9 +116,8 @@ impl NQueensApp {
         };
         let badge = div()
             .id("attacked-count")
-            .debug_selector(move || match count {
-                None => "no-board".to_owned(),
-                Some(n) => format!("attacked-{n}"),
+            .debug_selector(move || {
+                count.map_or_else(|| "no-board".to_owned(), |n| format!("attacked-{n}"))
             })
             .tooltip(tip(theme, hint))
             .flex()

@@ -106,6 +106,11 @@ impl Batch {
     }
 }
 
+/// A number of a batch's runs, to draw it to scale.
+fn run_count(runs: usize) -> f32 {
+    f32::from(u16::try_from(runs).expect("a batch has at most 100 runs"))
+}
+
 /// Stops a batch's workers when its driver is dropped, as when the window closes.
 struct CancelOnDrop(Arc<Shared>);
 
@@ -208,7 +213,7 @@ impl NQueensApp {
             cx,
         );
         self.batch.clear_prompt = Some(cx.spawn(async move |this, cx| {
-            if let Ok(1) = confirmation.await {
+            if confirmation.await == Ok(1) {
                 this.update(cx, |app, cx| {
                     app.batch.reset_results(None);
                     cx.notify();

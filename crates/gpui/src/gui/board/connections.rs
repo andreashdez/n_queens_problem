@@ -17,7 +17,7 @@ pub(super) fn paint(
     let side = f32::from(bounds.size.width) / board.viewport.span;
     let width = (side * 0.055).clamp(1.5, 2.5);
     let radius = if side >= MIN_QUEEN_SQUARE {
-        side * 0.48 + width / 2.0
+        side.mul_add(0.48, width / 2.0)
     } else {
         side * DOT_SCALE / 2.0
     };

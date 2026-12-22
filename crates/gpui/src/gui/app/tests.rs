@@ -445,13 +445,14 @@ fn statistics_share_a_surface_and_leave_only_essential_metrics_in_focus(cx: &mut
             }
             let cell = cx.debug_bounds(label).expect(label);
             assert_eq!(cell.size, first.size);
+            let cells = |count: usize| f32::from(u8::try_from(count).unwrap());
             assert_eq!(
                 cell.left(),
-                panel.left() + first.size.width * (index % columns) as f32
+                panel.left() + first.size.width * cells(index % columns)
             );
             assert_eq!(
                 cell.top(),
-                panel.top() + first.size.height * (index / columns) as f32
+                panel.top() + first.size.height * cells(index / columns)
             );
             assert!(cell.right() <= panel.right() && cell.bottom() <= panel.bottom());
         }
@@ -1220,36 +1221,15 @@ fn clicking_a_queen_inspects_it_and_escape_clears_it(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
-fn chart_readout_and_controls_fit_both_solvers_at_minimum_size(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.set_reduce_motion(true));
-    let (app, cx) = cx.add_window_view(|window, cx| {
-        let mut saved = Saved {
-            speed: "max".into(),
-            ..Saved::default()
-        };
-        saved.panels.sidebar_width = Some(360.0);
-        NQueensApp::new_in_window(window, cx, None, &saved)
-    });
-    cx.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+fn chart_readout_and_controls_fit_at_minimum_size(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
     cx.update(|window, _| window.activate_window());
     settle(cx);
-    let bounds =
-        |name: &'static str, view: &mut VisualTestContext| view.debug_bounds(name).expect(name);
-    let click = |name: &'static str, view: &mut VisualTestContext| {
-        let target = bounds(name, view).center();
-        view.simulate_click(target, Modifiers::none());
-        settle(view);
-    };
     assert!(cx.debug_bounds("charts-empty").is_some());
     assert!(cx.debug_bounds("chart-footer").is_none());
     app.update(cx, NQueensApp::run);
     settle(cx);
-    let (last, first_run) = app.read_with(cx, |app, _| {
-        (
-            app.history.last().unwrap().iteration,
-            app.shown_entry.unwrap(),
-        )
-    });
+    let last = app.read_with(cx, |app, _| app.history.last().unwrap().iteration);
     let panel = bounds("charts-panel", cx);
     let plot = bounds("chart-conflicts", cx);
     let lower = bounds("chart-diversity", cx);
@@ -1293,12 +1273,21 @@ fn chart_readout_and_controls_fit_both_solvers_at_minimum_size(cx: &mut TestAppC
     click("legend-average", cx);
     click("log-scale", cx);
     app.read_with(cx, |app, _| {
-        assert!(!app.shown_series.average && app.shown_series.best);
+        assert!(!app.chart_view.shown.average && app.chart_view.shown.best);
         assert!(!app.saved().log_scale);
     });
     click("diversity-toggle", cx);
     assert!(cx.debug_bounds("chart-diversity").is_none());
     assert!(bounds("chart-conflicts", cx).size.height > plot.size.height);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn min_conflicts_charts_and_their_comparison_fit_at_minimum_size(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    let first_run = app.read_with(cx, |app, _| app.shown_entry.unwrap());
     app.update(cx, |app, cx| {
         app.config = RunConfig::new(Solver::MinConflicts, 12, 72);
         app.run(cx);
@@ -1320,6 +1309,7 @@ fn chart_readout_and_controls_fit_both_solvers_at_minimum_size(cx: &mut TestAppC
     });
     settle(cx);
     let compare = bounds("chart-conflicts", cx);
+    let panel = bounds("charts-panel", cx);
     assert!(bounds("comparison-settings", cx).bottom() <= panel.bottom() - px(PADDING));
     assert!(cx.debug_bounds("comparison-size-warning").is_some());
     assert!(cx.debug_bounds("comparison-solver-warning").is_some());
@@ -1331,7 +1321,7 @@ fn chart_readout_and_controls_fit_both_solvers_at_minimum_size(cx: &mut TestAppC
     click("legend-a", cx);
     click("comparison-disclosure", cx);
     app.read_with(cx, |app, _| {
-        assert_eq!(app.shown_runs, [false, true]);
+        assert_eq!(app.chart_view.shown_runs, [false, true]);
         assert_eq!(app.shown_entry, Some(second));
         assert!(!app.timeline.inspecting());
     });
@@ -1516,7 +1506,7 @@ fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
 
     // Closing the window saves state that changed without saving at once.
     assert!(saved.log_scale);
-    app.update(cx, |app, _| app.log_scale = false);
+    app.update(cx, |app, _| app.chart_view.log_scale = false);
     // The window holds the only other handle, so closing it releases the app.
     drop(app);
     cx.update(|window, _| window.remove_window());
@@ -1581,36 +1571,12 @@ fn finished_runs_are_saved_and_load_in_the_next_window(cx: &mut TestAppContext) 
 fn history_actions_target_the_row_without_replacing_the_board(cx: &mut TestAppContext) {
     use crate::gui::export;
 
-    cx.update(|cx| {
-        cx.bind_keys(key_bindings());
-        cx.set_reduce_motion(true);
-    });
-    let (app, cx) = cx.add_window_view(|window, cx| {
-        let mut saved = Saved::default();
-        saved.panels.sidebar_width = Some(360.0);
-        NQueensApp::new_in_window(window, cx, None, &saved)
-    });
-    cx.simulate_resize(gpui::size(px(1160.0), px(1000.0)));
-    app.update(cx, |app, cx| {
-        app.speed = Speed::Max;
-        app.show_side_tab(SideTab::History, cx);
-    });
+    let (app, cx) = narrow_window(cx, 1000.0);
+    app.update(cx, |app, cx| app.show_side_tab(SideTab::History, cx));
     settle(cx);
     assert!(cx.debug_bounds("empty-history").is_some());
     assert!(cx.debug_bounds("comparison-strip").is_none());
-    let first = RunConfig::new(Solver::MinConflicts, 12, u64::MAX);
-    for seed in [first.seed, 42] {
-        app.update(cx, |app, cx| {
-            app.config = RunConfig { seed, ..first };
-            app.run(cx);
-        });
-        settle(cx);
-    }
-    let click = |name, cx: &mut VisualTestContext| {
-        let target = cx.debug_bounds(name).expect(name).center();
-        cx.simulate_click(target, Modifiers::none());
-        settle(cx);
-    };
+    let first = run_two_seeds(&app, cx);
     let board = app.read_with(cx, |app, _| app.progress.clone().unwrap());
     click("hide-charts", cx);
     click("pick-A-1", cx);
@@ -1656,7 +1622,15 @@ fn history_actions_target_the_row_without_replacing_the_board(cx: &mut TestAppCo
         assert_eq!(app.shown_entry, Some(2));
         assert!(Rc::ptr_eq(app.progress.as_ref().unwrap(), &board));
     });
+}
 
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn deleting_history_asks_first_and_keeps_the_board_and_newer_runs(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 1000.0);
+    app.update(cx, |app, cx| app.show_side_tab(SideTab::History, cx));
+    let first = run_two_seeds(&app, cx);
+    let board = app.read_with(cx, |app, _| app.progress.clone().unwrap());
     click("pick-A-1", cx);
     click("pick-B-2", cx);
     click("more-2", cx);
@@ -1738,10 +1712,60 @@ fn history_keeps_comparison_visible_while_runs_scroll(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(cx.debug_bounds("comparison-strip"), Some(strip));
     let last = cx.debug_bounds("history-run-1").unwrap();
-    assert!(last.top() >= strip.bottom() && last.bottom() <= panel.bottom());
+    assert!(last.top() >= strip.bottom());
+    assert!(last.bottom() <= panel.bottom());
     cx.simulate_click(last.center(), Modifiers::none());
     settle(cx);
     assert_eq!(app.read_with(cx, |app, _| app.shown_entry), Some(1));
+}
+
+/// The app at full speed in a window of the minimum width with its narrowest sidebar.
+#[cfg(debug_assertions)]
+fn narrow_window(
+    cx: &mut TestAppContext,
+    height: f32,
+) -> (Entity<NQueensApp>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        cx.set_reduce_motion(true);
+    });
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let mut saved = Saved {
+            speed: "max".into(),
+            ..Saved::default()
+        };
+        saved.panels.sidebar_width = Some(360.0);
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1160.0), px(height)));
+    settle(cx);
+    (app, cx)
+}
+
+#[cfg(debug_assertions)]
+fn bounds(name: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.debug_bounds(name).expect(name)
+}
+
+#[cfg(debug_assertions)]
+fn click(name: &'static str, cx: &mut VisualTestContext) {
+    let target = bounds(name, cx).center();
+    cx.simulate_click(target, Modifiers::none());
+    settle(cx);
+}
+
+/// Finishes runs 1 and 2, of the largest seed and 42, and returns the first's settings.
+#[cfg(debug_assertions)]
+fn run_two_seeds(app: &Entity<NQueensApp>, cx: &mut VisualTestContext) -> RunConfig {
+    let first = RunConfig::new(Solver::MinConflicts, 12, u64::MAX);
+    for seed in [first.seed, 42] {
+        app.update(cx, |app, cx| {
+            app.config = RunConfig { seed, ..first };
+            app.run(cx);
+        });
+        settle(cx);
+    }
+    first
 }
 
 /// Lets a batch's driver poll until the batch ends.
@@ -2322,7 +2346,7 @@ fn result_actions_retry_compare_and_dismiss_without_losing_history(cx: &mut Test
     });
     app.update(cx, |app, cx| {
         app.pick_run(Slot::A, first, cx);
-        app.shown_runs = [false; 2];
+        app.chart_view.shown_runs = [false; 2];
     });
     click("hide-controls", cx);
     click("hide-charts", cx);
@@ -2337,7 +2361,7 @@ fn result_actions_retry_compare_and_dismiss_without_losing_history(cx: &mut Test
             app.runs.pair().unwrap().map(|entry| entry.id),
             [first, second]
         );
-        assert_eq!(app.shown_runs, [true; 2]);
+        assert_eq!(app.chart_view.shown_runs, [true; 2]);
         assert!(!app.focus_mode);
     });
     assert!(cx.debug_bounds("run-result").is_none());

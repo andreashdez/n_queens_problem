@@ -2,9 +2,9 @@
 
 use std::{fs, time::Instant};
 
-use gpui::{Context, Div, FontWeight, Window, canvas, div, fill, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Stateful, Window, canvas, div, fill, prelude::*, px, rgb};
 
-use super::{BATCH_POLL, Batch, NQueensApp, Theme};
+use super::{BATCH_POLL, Batch, NQueensApp, Theme, run_count};
 use crate::gui::{
     app::{
         keys::actions::{NextTab, PreviousTab},
@@ -41,6 +41,8 @@ fn progress_track(
     color: u32,
     theme: &Theme,
 ) -> Div {
+    let (done, total) = (run_count(done), run_count(total));
+    let from = from.map(|(previous, start)| (run_count(previous), start));
     div()
         .h(px(5.0))
         .rounded_full()
@@ -49,18 +51,18 @@ fn progress_track(
             canvas(
                 |_, _, _| {},
                 move |mut bounds, (), window, cx| {
-                    let mut shown = done as f32;
+                    let mut shown = done;
                     if !cx.reduce_motion()
                         && let Some((previous, start)) = from
                     {
                         let elapsed = cx.background_executor().now().duration_since(start);
                         if elapsed < BATCH_POLL {
                             let t = gpui::ease_in_out(elapsed.div_duration_f32(BATCH_POLL));
-                            shown = ((done - previous) as f32).mul_add(t, previous as f32);
+                            shown = (done - previous).mul_add(t, previous);
                             window.request_animation_frame();
                         }
                     }
-                    bounds.size.width *= shown / total as f32;
+                    bounds.size.width *= shown / total;
                     if bounds.size.width > px(0.0) {
                         window.paint_quad(
                             fill(bounds, rgb(color)).corner_radii(bounds.size.height / 2.0),
@@ -191,16 +193,10 @@ impl NQueensApp {
         });
     }
 
-    pub(super) fn batch_execution(
-        &self,
-        width: f32,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> Div {
+    /// Cancel while a batch runs, or else run one.
+    fn batch_action(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
         let batch = &self.batch;
-        let running = batch.is_running();
-        let again = batch.shown == Some((self.config, batch.count));
-        let action = if running {
+        if batch.is_running() {
             let enabled = batch.can_cancel();
             let color = if enabled {
                 theme.error
@@ -222,6 +218,7 @@ impl NQueensApp {
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_batch(cx)))
                 })
         } else {
+            let again = batch.shown == Some((self.config, batch.count));
             let icon = if again { icons::REPLAY } else { icons::PLAY };
             let hint = if batch.shown.is_some() {
                 "Start a batch with the current settings, replacing these results"
@@ -240,14 +237,28 @@ impl NQueensApp {
                 .child(if again { "Run again" } else { "Run batch" })
                 .tooltip(tip(theme, hint))
                 .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
-        };
+        }
+    }
+
+    pub(super) fn batch_execution(
+        &self,
+        width: f32,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let batch = &self.batch;
+        let running = batch.is_running();
         let bar = div()
             .debug_selector(|| "batch-execution".to_owned())
             .flex()
             .flex_col()
             .gap_1()
             .flex_shrink_0();
-        let row = div().flex().items_center().gap_2().child(action);
+        let row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(self.batch_action(theme, cx));
         let Some((_, total)) = batch.shown else {
             return bar.child(
                 row.child(

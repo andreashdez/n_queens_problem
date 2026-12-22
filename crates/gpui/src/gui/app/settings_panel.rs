@@ -151,7 +151,7 @@ impl NQueensApp {
                         row.child(
                             reset_button(setting.label(), setting.value(&defaults), theme)
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.update_config(|config| setting.restore(config), cx)
+                                    this.update_config(|config| setting.restore(config), cx);
                                 })),
                         )
                     },
@@ -391,7 +391,7 @@ fn reset_button(
                 .size(px(6.0))
                 .rounded_full()
                 .bg(rgb(theme.changed_text))
-                .group_hover(name, |dot| dot.invisible()),
+                .group_hover(name, gpui::Styled::invisible),
         )
         .child(
             div()
@@ -399,7 +399,7 @@ fn reset_button(
                 .top(px(4.0))
                 .left(px(4.0))
                 .invisible()
-                .group_hover(name, |icon| icon.visible())
+                .group_hover(name, gpui::Styled::visible)
                 .child(icons::RESET.paint(theme.changed_text)),
         )
 }
