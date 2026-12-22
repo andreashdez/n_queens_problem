@@ -18,10 +18,9 @@ pub const DEFAULT_MAX_EPOCHS: u32 = 5_000;
 /// sweeps behind each value.
 ///
 /// `DEFAULT_MUTATION_RATE` is deliberately not the fastest value measured: the
-/// stagnation boost multiplies it by
-/// [`MUTATION_STAGNATION_BOOST_SCALE`](super::MUTATION_STAGNATION_BOOST_SCALE)
-/// and clamps at [`MAX_ADAPTIVE_MUTATION_RATE`](super::MAX_ADAPTIVE_MUTATION_RATE),
-/// so a higher base would saturate that ceiling and flatten the adaptive response.
+/// stagnation boost multiplies it by `MUTATION_STAGNATION_BOOST_SCALE` and clamps at
+/// `MAX_ADAPTIVE_MUTATION_RATE`, so a higher base would saturate that ceiling and
+/// flatten the adaptive response.
 pub const DEFAULT_MUTATION_RATE: f32 = 0.16;
 pub const DEFAULT_ELITE_RATIO: f32 = 0.10;
 pub const DEFAULT_OFFSPRING_RATIO: f32 = 0.50;
