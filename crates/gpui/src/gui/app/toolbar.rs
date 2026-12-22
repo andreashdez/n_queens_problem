@@ -81,8 +81,8 @@ impl Tool {
     pub(super) fn checked(self, app: &NQueensApp) -> bool {
         match self {
             Self::Csv | Self::CliCommand => false,
-            Self::Controls => !app.panels.controls_hidden,
-            Self::Charts => !app.panels.charts_hidden,
+            Self::Controls => app.shows(Panel::Controls),
+            Self::Charts => app.shows(Panel::Charts),
             Self::Theme(theme) => app.theme_choice == theme,
             Self::Board(board) => app.board_theme == board,
             Self::Style(style) => app.board_options.style == style,
@@ -266,13 +266,15 @@ impl NQueensApp {
             .child(div().flex_1())
             .when(!self.focus_mode, |row| {
                 if overflow {
-                    row.child(self.tool_menu(
-                        open.unwrap_or(Menu::More),
-                        Menu::More,
-                        false,
-                        theme,
-                        cx,
-                    ))
+                    // Panels is the only way to the settings while the sidebar is folded.
+                    let panels = self.is_compact();
+                    let menu = open
+                        .filter(|menu| !(panels && *menu == Menu::Panels))
+                        .unwrap_or(Menu::More);
+                    row.when(panels, |row| {
+                        row.child(self.tool_menu(Menu::Panels, Menu::Panels, false, theme, cx))
+                    })
+                    .child(self.tool_menu(menu, Menu::More, false, theme, cx))
                 } else {
                     row.child(self.tool_menu(Menu::Export, Menu::Export, true, theme, cx))
                         .child(separator(theme))

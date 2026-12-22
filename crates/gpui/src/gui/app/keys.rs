@@ -265,8 +265,8 @@ pub(super) fn check_view_menu(app: &NQueensApp) {
         return;
     };
     let panels = [
-        (SHOW_CONTROLS, !app.panels.controls_hidden),
-        (SHOW_CHARTS, !app.panels.charts_hidden),
+        (SHOW_CONTROLS, app.shows(Panel::Controls)),
+        (SHOW_CHARTS, app.shows(Panel::Charts)),
     ];
     let themes = ThemeChoice::ALL.map(|theme| (theme_item(theme), theme == app.theme_choice));
     let boards = BoardTheme::ALL.map(|theme| (board_item(theme), theme == app.board_theme));

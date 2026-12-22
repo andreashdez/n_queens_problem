@@ -1,12 +1,15 @@
 //! Controls fit their content; Charts take the remaining space. Only the shared
 //! width is draggable. Fitting a smaller window never changes the saved width.
+//!
+//! A window too narrow for a board beside the sidebar shows the board alone, and opens
+//! one panel at a time as a drawer over it. The saved panels return with the width.
 
 use gpui::{
     Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Size, Stateful,
     Window, div, prelude::*, px, rgb,
 };
 
-use super::{NQueensApp, Theme, compact_button, keys, tip};
+use super::{NQueensApp, Theme, compact_button, keys, tip, toolbar::TOOLBAR_HEIGHT};
 use crate::gui::widgets::beside_segmented;
 
 pub(super) const PADDING: f32 = 16.0;
@@ -14,8 +17,12 @@ pub(super) const BOTH_EDGES: f32 = 2.0 * PADDING;
 pub(super) const SIDEBAR_GAP: f32 = 24.0;
 const MIN_SIDEBAR: f32 = 360.0;
 const MIN_BOARD_AREA: f32 = 640.0;
+/// The narrowest window with a sidebar.
+const MIN_WIDE: f32 = BOTH_EDGES + MIN_BOARD_AREA + SIDEBAR_GAP + MIN_SIDEBAR;
+const DEFAULT_SIDEBAR: f32 = 400.0;
+const DRAWER_GAP: f32 = 8.0;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Panel {
     Controls,
     Charts,
@@ -27,9 +34,66 @@ fn fit_width(width: f32, viewport: Size<Pixels>) -> f32 {
 }
 
 impl NQueensApp {
+    /// Whether the window is too narrow for a sidebar beside the board.
+    pub(super) fn is_compact(&self) -> bool {
+        self.content_width.is_some_and(|width| width < px(MIN_WIDE))
+    }
+
+    /// Follows the window's width. Crossing into or out of the compact layout closes
+    /// the drawer.
+    pub(super) fn window_resized(&mut self, width: Pixels) {
+        let compact = self.is_compact();
+        self.content_width = Some(width);
+        if compact != self.is_compact() {
+            self.drawer = None;
+            keys::check_view_menu(self);
+        }
+    }
+
+    /// Whether `panel` is open, or would be outside Focus mode.
+    pub(super) fn shows(&self, panel: Panel) -> bool {
+        if self.is_compact() {
+            return self.drawer == Some(panel);
+        }
+        match panel {
+            Panel::Controls => !self.panels.controls_hidden,
+            Panel::Charts => !self.panels.charts_hidden,
+        }
+    }
+
     pub(super) fn sidebar_width(&self, viewport: Size<Pixels>) -> Option<f32> {
-        (!(self.focus_mode || self.panels.controls_hidden && self.panels.charts_hidden))
-            .then(|| fit_width(self.panels.sidebar_width.unwrap_or(400.0), viewport))
+        let open = self.shows(Panel::Controls) || self.shows(Panel::Charts);
+        (open && !self.focus_mode && !self.is_compact()).then(|| {
+            fit_width(
+                self.panels.sidebar_width.unwrap_or(DEFAULT_SIDEBAR),
+                viewport,
+            )
+        })
+    }
+
+    /// Opens `panel` if it is not.
+    pub(super) fn reveal_panel(&mut self, panel: Panel, cx: &Context<Self>) {
+        if self.shows(panel) {
+            return;
+        }
+        if self.is_compact() {
+            self.drawer = Some(panel);
+            keys::check_view_menu(self);
+        } else {
+            match panel {
+                Panel::Controls => self.panels.controls_hidden = false,
+                Panel::Charts => self.panels.charts_hidden = false,
+            }
+            self.panels_changed(cx);
+        }
+    }
+
+    pub(super) fn close_drawer(&mut self) -> bool {
+        let open = !self.focus_mode && self.drawer.take().is_some();
+        if open {
+            keys::check_view_menu(self);
+        }
+        open
     }
 
     pub(super) fn toggle_panel(
@@ -38,13 +102,18 @@ impl NQueensApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let hidden = match panel {
-            Panel::Controls => &mut self.panels.controls_hidden,
-            Panel::Charts => &mut self.panels.charts_hidden,
-        };
-        *hidden = !*hidden;
+        if !self.shows(panel) {
+            self.reveal_panel(panel, cx);
+        } else if self.is_compact() {
+            self.close_drawer();
+        } else {
+            match panel {
+                Panel::Controls => self.panels.controls_hidden = true,
+                Panel::Charts => self.panels.charts_hidden = true,
+            }
+            self.panels_changed(cx);
+        }
         self.layout_changed(window, cx);
-        self.panels_changed(cx);
     }
 
     pub(super) fn panels_changed(&mut self, cx: &Context<Self>) {
@@ -71,6 +140,50 @@ impl NQueensApp {
             .when(!self.panels.charts_hidden, |column| {
                 column.child(self.render_charts(width, theme, cx))
             })
+    }
+
+    /// The open panel over the right of the board, below the toolbar, so a run can start
+    /// or stop while it is open.
+    pub(super) fn render_drawer(
+        &self,
+        viewport: Size<Pixels>,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let panel = self
+            .drawer
+            .filter(|_| self.is_compact() && !self.focus_mode)?;
+        let width = self.panels.sidebar_width.unwrap_or(DEFAULT_SIDEBAR).clamp(
+            MIN_SIDEBAR,
+            (f32::from(viewport.width) - BOTH_EDGES).max(MIN_SIDEBAR),
+        );
+        Some(
+            div()
+                .debug_selector(|| "drawer".to_owned())
+                .absolute()
+                .top(px(PADDING + TOOLBAR_HEIGHT + DRAWER_GAP))
+                .bottom(px(PADDING))
+                .right(px(PADDING))
+                .w(px(width))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .occlude()
+                        .flex()
+                        .flex_col()
+                        .min_h(px(0.0))
+                        .when(panel == Panel::Charts, gpui::Styled::flex_1)
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(rgb(theme.button))
+                        .shadow_lg()
+                        .child(match panel {
+                            Panel::Controls => self.render_side_panel(width, theme, cx),
+                            Panel::Charts => self.render_charts(width, theme, cx),
+                        }),
+                ),
+        )
     }
 
     pub(super) fn panel_header(

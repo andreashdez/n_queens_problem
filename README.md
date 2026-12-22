@@ -39,6 +39,7 @@ When a run ends, buttons for what to do next appear on the line under the board.
 - The toolbar above the board keeps playback and speed on one line. As the board narrows, secondary buttons switch to icons, then **Export**, **Panels** and **Appearance** move into **More** (•••). Hover over an icon for its action and shortcut.
 - Use **Panels** or **View → Show Controls** and **View → Show Charts** to choose which panels are visible. You can also click **×** to hide a panel. Hide both to give the board the full width without hiding detailed statistics.
 - **Controls** fits the active Settings, History or Batch tab. Long lists scroll beneath the tabs. **Charts** fills the remaining height.
+- In a window too narrow for the sidebar, such as half a laptop screen, the board stands alone. **Panels** then opens **Controls** or **Charts** in a drawer below the toolbar, one at a time. **×** or Esc closes the drawer. Your panels return when the window is wide enough.
 - Drag the divider beside the board to change the shared sidebar width. Double-click to reset it. The app remembers the width and which panels you left visible.
 
 ### Settings

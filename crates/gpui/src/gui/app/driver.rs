@@ -248,9 +248,12 @@ impl NQueensApp {
         self.record_run();
     }
 
-    /// Escape leaves timeline inspection before stopping a run or clearing selection.
+    /// Escape closes the drawer and then leaves timeline inspection before stopping a
+    /// run or clearing selection.
     pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.timeline.inspecting() {
+        if self.close_drawer() {
+            cx.notify();
+        } else if self.timeline.inspecting() {
             self.return_to_latest();
             cx.notify();
         } else if self.is_idle() {

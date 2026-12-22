@@ -6,7 +6,7 @@ use gpui::{Context, Div, ScrollHandle, div, prelude::*};
 use n_queens_problem::{Solver, ga::StopReason, run::RunConfig};
 
 use super::{
-    Direction, NQueensApp, Setting, SideTab, Slot, Theme, compact_button, group_digits, tip,
+    Direction, NQueensApp, Panel, Setting, SideTab, Slot, Theme, compact_button, group_digits, tip,
 };
 
 /// Use the same steps and upper bounds as the settings panel, including for
@@ -37,10 +37,9 @@ impl NQueensApp {
 
     fn compare_result(&mut self, pair: [u32; 2], cx: &mut Context<Self>) {
         self.focus_mode = false;
-        if self.panels.controls_hidden || self.panels.charts_hidden {
-            self.panels.controls_hidden = false;
-            self.panels.charts_hidden = false;
-            self.panels_changed(cx);
+        // The comparison opens the charts, which a drawer shows alone.
+        if !self.is_compact() {
+            self.reveal_panel(Panel::Controls, cx);
         }
         self.show_result = false;
         self.side_scroll = ScrollHandle::new();

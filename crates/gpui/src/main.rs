@@ -17,9 +17,9 @@ use crate::gui::{
 };
 
 const DEFAULT_WINDOW: (f32, f32) = (1220.0, 920.0);
-/// Small enough for a 1280×800 display once the menu bar and title bar are counted;
-/// the board shrinks to fit.
-const MIN_WINDOW: (f32, f32) = (1160.0, 700.0);
+/// Half of a 1280×800 display, once the menu bar and title bar are counted. The board
+/// shrinks to fit, and the sidebar folds into a drawer.
+const MIN_WINDOW: (f32, f32) = (640.0, 700.0);
 
 fn main() {
     // Warnings and errors print to the terminal; `RUST_LOG=info` adds solver progress.

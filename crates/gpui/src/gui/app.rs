@@ -218,6 +218,10 @@ pub struct NQueensApp {
     store: Option<Store>,
     /// The window's size, saved so the next launch opens at the same size.
     window_size: Option<Size<Pixels>>,
+    /// The width inside the window, which decides between the sidebar and the drawer.
+    content_width: Option<Pixels>,
+    /// The panel open over the board while the window is too narrow for the sidebar.
+    drawer: Option<Panel>,
     /// The pending settings write; replacing it restarts the delay.
     save_task: Option<Task<()>>,
 
@@ -236,7 +240,8 @@ impl NQueensApp {
         store: Option<Store>,
         saved: &Saved,
     ) -> Self {
-        let app = Self::from_saved(cx, saved);
+        let mut app = Self::from_saved(cx, saved);
+        app.content_width = Some(window.viewport_size().width);
         app.focus_handle.focus(window, cx);
         keys::check_view_menu(&app);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
@@ -255,6 +260,7 @@ impl NQueensApp {
             }),
             cx.observe_window_bounds(window, |this, window, _| {
                 this.window_size = Some(window.window_bounds().get_bounds().size);
+                this.window_resized(window.viewport_size().width);
             }),
             // Closing the window releases the app; quitting may not, so write on both.
             cx.on_release(|this, _| this.write_settings()),
@@ -343,6 +349,8 @@ impl NQueensApp {
             theme_choice: ThemeChoice::from_name(&saved.theme).unwrap_or(ThemeChoice::System),
             store: None,
             window_size: None,
+            content_width: None,
+            drawer: None,
             save_task: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: Vec::new(),
@@ -449,10 +457,7 @@ impl NQueensApp {
         self.chart_span = None;
         self.chart_tab = if self.runs.pair().is_some() {
             self.chart_view.shown_runs = [true; 2];
-            if self.panels.charts_hidden {
-                self.panels.charts_hidden = false;
-                self.panels_changed(cx);
-            }
+            self.reveal_panel(Panel::Charts, cx);
             ChartTab::Compare
         } else {
             ChartTab::Run
@@ -637,6 +642,7 @@ impl Render for NQueensApp {
                 root.child(self.divider(theme, cx))
                     .child(self.render_sidebar(width, theme, cx))
             })
+            .children(self.render_drawer(viewport, theme, cx))
             .when(self.resizing, |root| root.child(Self::resize_overlay(cx)))
             .when_some(self.map_drag, |root, drag| {
                 root.child(Self::map_overlay(drag, cx))

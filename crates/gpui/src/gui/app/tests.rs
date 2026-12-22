@@ -843,6 +843,81 @@ fn shared_width_fits_the_window_restores_and_resets(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn a_half_screen_window_opens_panels_in_a_drawer_and_keeps_the_saved_layout(
+    cx: &mut TestAppContext,
+) {
+    use super::keys::actions::{ToggleCharts, ToggleControls};
+
+    let (app, cx) = narrow_window(cx, 700.0);
+    let half = gpui::size(px(640.0), px(700.0));
+    let saved = app.read_with(cx, |app, _| app.saved().panels);
+    cx.simulate_resize(half);
+    settle(cx);
+    for name in ["controls-panel", "charts-panel", "sidebar-resize", "drawer"] {
+        assert!(cx.debug_bounds(name).is_none(), "{name}");
+    }
+    let board = app.read_with(cx, |app, _| app.board_bounds.get().unwrap());
+    assert!(board.size.width > px(400.0));
+    let bar = bounds("toolbar", cx);
+    let mut right = bar.left();
+    for name in [
+        "primary",
+        "step",
+        "stop",
+        "reset",
+        "speed",
+        "panels",
+        "more",
+        "focus-mode",
+    ] {
+        let button = bounds(name, cx);
+        assert!(
+            button.left() >= right && button.right() <= bar.right(),
+            "{name}"
+        );
+        right = button.right();
+    }
+
+    // One panel opens at a time, inside the window, without moving the board.
+    click("panels", cx);
+    click("dropdown-row-0", cx);
+    let drawer = bounds("controls-panel", cx);
+    assert!(drawer.left() >= px(PADDING) && drawer.right() <= half.width - px(PADDING));
+    assert!(drawer.bottom() <= half.height - px(PADDING));
+    assert_eq!(
+        app.read_with(cx, |app, _| app.board_bounds.get()),
+        Some(board)
+    );
+    cx.dispatch_action(ToggleCharts);
+    settle(cx);
+    assert!(cx.debug_bounds("controls-panel").is_none());
+    let charts = bounds("charts-panel", cx);
+    assert!(charts.top() >= bar.bottom() && charts.bottom() <= half.height - px(PADDING));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("charts-panel").is_none());
+
+    // Picking the second run switches the drawer to their comparison.
+    run_two_seeds(&app, cx);
+    app.update(cx, |app, cx| app.show_side_tab(SideTab::History, cx));
+    cx.dispatch_action(ToggleControls);
+    settle(cx);
+    click("pick-A-1", cx);
+    click("pick-B-2", cx);
+    assert!(cx.debug_bounds("controls-panel").is_none());
+    assert!(cx.debug_bounds("comparison-A").is_some());
+    click("hide-charts", cx);
+    assert!(cx.debug_bounds("drawer").is_none());
+
+    assert_eq!(app.read_with(cx, |app, _| app.saved().panels), saved);
+    cx.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+    settle(cx);
+    assert!(cx.debug_bounds("controls-panel").is_some());
+    assert!(cx.debug_bounds("charts-panel").is_some());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.bind_keys(key_bindings());
