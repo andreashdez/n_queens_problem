@@ -7,7 +7,7 @@ use std::{collections::VecDeque, rc::Rc, time::Duration};
 use gpui::{Context, Task};
 use n_queens_problem::run::{Progress, Run, Sample};
 
-use super::NQueensApp;
+use super::{NQueensApp, driver::LIVE_PRIORITY};
 
 /// Bound the active run's snapshots, including lazily calculated conflicts.
 const CACHE_BYTES: usize = 8 * 1024 * 1024;
@@ -130,7 +130,10 @@ impl NQueensApp {
         let config = self.config;
         self.timeline.rebuild = Some(cx.spawn(async move |this, cx| {
             let background = cx.background_executor().clone();
-            let Ok(mut run) = background.spawn(async move { Run::start(config) }).await else {
+            let Ok(mut run) = background
+                .spawn_with_priority(LIVE_PRIORITY, async move { Run::start(config) })
+                .await
+            else {
                 this.update(cx, Self::finish_rebuild).ok();
                 return;
             };
@@ -140,7 +143,7 @@ impl NQueensApp {
                     break;
                 };
                 let (next, boards) = background
-                    .spawn(async move {
+                    .spawn_with_priority(LIVE_PRIORITY, async move {
                         let mut boards = Vec::new();
                         if first {
                             boards.push(run.progress());

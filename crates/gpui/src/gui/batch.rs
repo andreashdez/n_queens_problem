@@ -2,11 +2,13 @@
 //! a worker thread, summarised the way the command line's parameter sweep does.
 
 use std::{
+    future::poll_fn,
     num::NonZeroUsize,
     sync::{
         Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    task::Poll,
     thread,
     time::Duration,
 };
@@ -18,7 +20,7 @@ use n_queens_problem::{
 
 /// The batch sizes to pick from.
 pub const RUN_COUNTS: [usize; 5] = [5, 10, 20, 50, 100];
-/// Solver time between checks for cancellation.
+/// Solver time before a worker checks for cancellation and gives up its thread.
 const SLICE: Duration = Duration::from_millis(20);
 
 /// How one run of a batch ended.
@@ -76,8 +78,9 @@ impl Shared {
     }
 
     /// Runs the batch's runs one after another until none are left or it is
-    /// cancelled. Several threads can work on the same batch.
-    pub fn work(&self) {
+    /// cancelled. Several tasks can work on the same batch. Each gives up its thread
+    /// after every slice, so a batch on every core does not hold up the live run.
+    pub async fn work(&self) {
         loop {
             let index = self.next.fetch_add(1, Ordering::Relaxed);
             if index >= self.count || self.is_cancelled() {
@@ -87,7 +90,7 @@ impl Shared {
                 seed: seed_at(self.config.seed, index),
                 ..self.config
             };
-            match self.run_to_end(config) {
+            match self.run_to_end(config).await {
                 Ok(Some(run)) => lock(&self.finished).push(run),
                 Ok(None) => break,
                 Err(error) => {
@@ -101,9 +104,14 @@ impl Shared {
     }
 
     /// Runs `config` to its end, or returns `None` once the batch is cancelled.
-    fn run_to_end(&self, config: RunConfig) -> Result<Option<BatchRun>, RunError> {
+    async fn run_to_end(&self, config: RunConfig) -> Result<Option<BatchRun>, RunError> {
         let mut run = Run::start(config)?;
-        while run.step_for(SLICE) {
+        loop {
+            let running = run.step_for(SLICE);
+            yield_now().await;
+            if !running {
+                break;
+            }
             if self.is_cancelled() {
                 return Ok(None);
             }
@@ -140,6 +148,20 @@ impl Shared {
     pub fn take_failure(&self) -> Option<RunError> {
         lock(&self.failure).take()
     }
+}
+
+/// Puts the current task back in its executor's queue, behind the work waiting there.
+async fn yield_now() {
+    let mut yielded = false;
+    poll_fn(|cx| {
+        if yielded {
+            return Poll::Ready(());
+        }
+        yielded = true;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    })
+    .await;
 }
 
 /// The lock's value; a worker that panicked while holding it left it consistent,
@@ -231,9 +253,25 @@ fn middle<T: Copy + Into<f64>>(sorted: &[T]) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        pin::pin,
+        task::{Context, Waker},
+    };
+
     use n_queens_problem::Solver;
 
     use super::*;
+
+    /// Works on the batch to its end, and returns how often the worker yielded.
+    fn work(shared: &Shared) -> usize {
+        let mut worker = pin!(shared.work());
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut yields = 0;
+        while worker.as_mut().poll(&mut cx).is_pending() {
+            yields += 1;
+        }
+        yields
+    }
 
     fn run(seed: u64, stop_reason: StopReason, iteration: u32, best_conflicts: u32) -> BatchRun {
         BatchRun {
@@ -313,7 +351,7 @@ mod tests {
     fn a_batch_runs_consecutive_seeds_each_as_a_single_run_would() {
         let config = RunConfig::new(Solver::MinConflicts, 16, 40);
         let shared = Shared::new(config, 4);
-        shared.work();
+        assert!(work(&shared) >= 4, "even short runs give up their thread");
         assert!(shared.is_done(1));
         let mut runs = shared.take_finished();
         runs.sort_by_key(|run| run.seed);
@@ -323,7 +361,7 @@ mod tests {
         );
 
         let single = Shared::new(RunConfig { seed: 42, ..config }, 1);
-        single.work();
+        work(&single);
         let alone = single.take_finished()[0];
         let in_batch = runs[2];
         assert_eq!(
@@ -341,7 +379,7 @@ mod tests {
     fn a_cancelled_batch_starts_no_more_runs() {
         let shared = Shared::new(RunConfig::new(Solver::MinConflicts, 16, 1), 10);
         shared.cancel();
-        shared.work();
+        work(&shared);
         assert_eq!(shared.take_finished(), Vec::new());
         assert!(shared.is_done(1));
     }
@@ -351,7 +389,7 @@ mod tests {
         let mut config = RunConfig::new(Solver::Ga, 16, 1);
         config.ga.population = 0;
         let shared = Shared::new(config, 3);
-        shared.work();
+        work(&shared);
         assert!(shared.take_failure().is_some());
         assert!(shared.is_cancelled());
         assert_eq!(shared.take_finished(), Vec::new());

@@ -133,7 +133,7 @@ impl NQueensApp {
                 let _workers: Vec<Task<()>> = (0..workers)
                     .map(|_| {
                         let shared = Arc::clone(&shared);
-                        executor.spawn(async move { shared.work() })
+                        executor.spawn(async move { shared.work().await })
                     })
                     .collect();
                 loop {

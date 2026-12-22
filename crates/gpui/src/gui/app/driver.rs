@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AsyncApp, Context, Task, WeakEntity};
+use gpui::{AsyncApp, Context, Priority, Task, WeakEntity};
 use n_queens_problem::{
     ga::StopReason,
     run::{Progress, Run, RunConfig, Sample},
@@ -22,6 +22,8 @@ use super::{ChartTab, NQueensApp, Samples, Timeline};
 const SLICE_BUDGET: Duration = Duration::from_millis(16);
 /// How often a speed-limited run checks whether it may take more steps.
 pub(super) const PACE_TICK: Duration = Duration::from_millis(16);
+/// The board on screen goes before a batch, whose workers take every core.
+pub(super) const LIVE_PRIORITY: Priority = Priority::High;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Speed {
@@ -403,7 +405,10 @@ async fn drive_run(
         Source::Resume(run) => (run, false),
         Source::New(config) => {
             match background
-                .spawn(async move { Run::start(config).map(Box::new) })
+                .spawn_with_priority(
+                    LIVE_PRIORITY,
+                    async move { Run::start(config).map(Box::new) },
+                )
                 .await
             {
                 Ok(run) => (run, true),
@@ -421,7 +426,7 @@ async fn drive_run(
         // A new run first shows its starting board; later steps advance one at a time.
         if !is_new {
             run = background
-                .spawn(async move {
+                .spawn_with_priority(LIVE_PRIORITY, async move {
                     run.step_up_to(1, SLICE_BUDGET);
                     run
                 })
@@ -469,7 +474,7 @@ async fn drive_run(
         });
 
         let (returned, progress, samples, boards) = background
-            .spawn(async move {
+            .spawn_with_priority(LIVE_PRIORITY, async move {
                 let mut boards = Vec::new();
                 if sent == 0 && max_steps > 0 {
                     boards.push(run.progress());
