@@ -723,31 +723,71 @@ fn panels_toggle_independently_and_focus_temporarily_hides_the_layout(cx: &mut T
 
 #[cfg(debug_assertions)]
 #[gpui::test]
-fn narrowing_controls_hides_defaults_label_before_shrinking_tabs(cx: &mut TestAppContext) {
+fn sidebar_tabs_keep_their_size_with_full_history_and_a_running_batch(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
     let (app, view) = cx.add_window_view(|window, cx| {
-        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+        let saved = Saved {
+            run: SavedConfig::from(&RunConfig::new(Solver::MinConflicts, 12, 42)),
+            speed: Speed::Max.name().to_owned(),
+            ..Saved::default()
+        };
+        NQueensApp::new_in_window(window, cx, None, &saved)
     });
     view.simulate_resize(gpui::size(px(1220.0), px(920.0)));
-    let header = |width, view: &mut VisualTestContext| {
+    for _ in 0..crate::gui::history::CAPACITY {
+        app.update(view, NQueensApp::run);
+        view.run_until_parked();
+    }
+    let header = |width, tab, action, view: &mut VisualTestContext| {
         app.update(view, |app, cx| {
             app.panels.sidebar_width = Some(width);
-            cx.notify();
+            app.show_side_tab(tab, cx);
         });
         settle(view);
+        let panel = view.debug_bounds("controls-panel").unwrap();
         let tabs = view.debug_bounds("side-tabs").unwrap();
-        let defaults = view.debug_bounds("defaults").unwrap();
-        assert!(tabs.right() <= defaults.left());
-        (tabs.size.width, defaults.size.width)
+        let action = view.debug_bounds(action).unwrap();
+        let close = view.debug_bounds("hide-controls").unwrap();
+        assert_eq!(panel.size.width, px(width));
+        assert!(tabs.right() <= action.left() && action.right() <= close.left());
+        assert_eq!(
+            close.right(),
+            panel.right() - px(PADDING),
+            "At {width}px: tabs {tabs:?}, action {action:?}, close {close:?}"
+        );
+        (tabs.size, action.size.width)
     };
-    let wide = header(420.0, view);
-    let middle = header(410.0, view);
-    let narrow = header(390.0, view);
-    assert_eq!(middle.0, wide.0);
-    assert!(middle.1 < wide.1);
-    assert!(narrow.0 < middle.0);
-    assert_eq!(narrow.1, middle.1);
-    assert_eq!(header(410.0, view), middle);
-    assert_eq!(header(420.0, view), wide);
+    let (full, _) = header(480.0, SideTab::Settings, "defaults", view);
+    assert!(view.debug_bounds("batch-running").is_none());
+    app.update(view, NQueensApp::start_batch);
+    let check = |tab, action, view: &mut VisualTestContext| {
+        let (wide, labeled) = header(440.0, tab, action, view);
+        let (narrow, icon) = header(360.0, tab, action, view);
+        assert_eq!(wide, full);
+        assert_eq!(narrow, full);
+        assert!(icon < labeled);
+        let dot = view.debug_bounds("batch-running").unwrap();
+        assert!(
+            view.debug_bounds("side-tabs")
+                .unwrap()
+                .contains(&dot.center())
+        );
+    };
+    check(SideTab::Settings, "defaults", view);
+    check(SideTab::History, "clear-history", view);
+    check(SideTab::Batch, "clear-batch", view);
+    app.update(view, NQueensApp::step);
+    check(SideTab::Settings, "settings-locked", view);
+    finish_batch(&app, view);
+    settle(view);
+    assert!(view.debug_bounds("batch-running").is_none());
+    assert_eq!(view.debug_bounds("side-tabs").unwrap().size, full);
+    header(360.0, SideTab::Batch, "clear-batch", view);
+    let clear = view.debug_bounds("clear-batch").unwrap().center();
+    view.simulate_click(clear, Modifiers::none());
+    settle(view);
+    assert!(!app.read_with(view, |app, _| app.batch.can_clear()));
+    assert!(view.debug_bounds("batch-distribution").is_none());
 }
 
 #[cfg(debug_assertions)]

@@ -2,7 +2,7 @@
 //! gives its strip keyboard focus, and then ← and → move through the tabs that are
 //! available, stopping at the ends.
 
-use gpui::{Context, Div, SharedString, Stateful, prelude::*};
+use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, rgb};
 
 use super::{
     ChartTab, NQueensApp, SideTab,
@@ -82,7 +82,6 @@ impl NQueensApp {
     /// Settings, History, and Batch.
     pub(super) fn render_side_tabs(
         &self,
-        compact: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
@@ -91,7 +90,7 @@ impl NQueensApp {
                 SideTab::Settings => "Settings".into(),
                 SideTab::History if self.runs.is_empty() => "History".into(),
                 SideTab::History => format!("History ({})", self.runs.len()).into(),
-                SideTab::Batch => self.batch.tab_label().into(),
+                SideTab::Batch => "Batch".into(),
             };
             segment(
                 theme,
@@ -100,7 +99,30 @@ impl NQueensApp {
                 tab == self.side_tab,
                 true,
             )
-            .when(compact, |tab| tab.px_1().text_size(gpui::px(13.0)))
+            .when(
+                tab == SideTab::Batch && self.batch.is_running(),
+                |segment| {
+                    // Use the existing right padding so starting a batch never moves a tab.
+                    let color = if self.side_tab == SideTab::Batch {
+                        theme.on_accent
+                    } else {
+                        theme.running
+                    };
+                    segment
+                        .relative()
+                        .tooltip(tip(theme, "Batch running"))
+                        .child(
+                            div()
+                                .debug_selector(|| "batch-running".to_owned())
+                                .absolute()
+                                .top(px(3.0))
+                                .right(px(1.0))
+                                .size(px(5.0))
+                                .rounded_full()
+                                .bg(rgb(color)),
+                        )
+                },
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.show_side_tab(tab, cx);
                 this.side_tabs_focus.focus(window, cx);

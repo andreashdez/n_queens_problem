@@ -90,15 +90,6 @@ impl Batch {
     pub(super) const fn can_clear(&self) -> bool {
         self.running.is_none() && self.shown.is_some()
     }
-
-    /// The tab's label, marked while a batch runs; the panel shows the progress.
-    pub(super) const fn tab_label(&self) -> &'static str {
-        if self.running.is_some() {
-            "Batch …"
-        } else {
-            "Batch"
-        }
-    }
 }
 
 /// Stops a batch's workers when its driver is dropped, as when the window closes.

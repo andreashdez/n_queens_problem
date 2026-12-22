@@ -9,7 +9,7 @@ use super::{
 };
 use crate::gui::{
     theme::Theme,
-    widgets::{button, label, scroll_indicator, tip},
+    widgets::{label, scroll_indicator, tip},
 };
 
 impl NQueensApp {
@@ -35,13 +35,6 @@ impl NQueensApp {
                 SideTab::Batch => self.render_batch(panel, theme, cx),
             });
 
-        // Drop the action label before compacting the tabs. A running batch
-        // needs a little more room for its indicator at both breakpoints.
-        let full_tabs_width = if self.batch.is_running() {
-            420.0
-        } else {
-            400.0
-        };
         div()
             .debug_selector(|| "controls-panel".to_owned())
             .flex_shrink_1()
@@ -54,8 +47,8 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .child(self.panel_header(
                 Panel::Controls,
-                self.render_side_tabs(width < full_tabs_width, theme, cx),
-                self.render_side_action(width >= full_tabs_width + 20.0, theme, cx),
+                self.render_side_tabs(theme, cx),
+                self.render_side_action(width >= 440.0, theme, cx),
                 theme,
                 cx,
             ))
@@ -136,7 +129,8 @@ impl NQueensApp {
             }
             SideTab::Batch => {
                 let can_clear = self.batch.can_clear();
-                button(theme, "clear-batch", "Clear", can_clear)
+                tool_button(theme, "clear-batch", icons::TRASH, can_clear, false)
+                    .when(show_label, |action| action.child("Clear"))
                     .tooltip(tip(
                         theme,
                         if can_clear {

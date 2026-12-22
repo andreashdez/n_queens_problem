@@ -91,7 +91,14 @@ impl NQueensApp {
             .items_center()
             .gap_1()
             .child(tabs)
-            .child(beside_segmented(action).ml_auto())
+            .child(
+                beside_segmented(action)
+                    // Leave the tabs their normal padding even with History (10).
+                    .when(matches!(panel, Panel::Controls), |action| {
+                        action.px(px(3.0))
+                    })
+                    .ml_auto(),
+            )
             .child(
                 compact_button(theme, id, "×", true)
                     .debug_selector(move || id.to_owned())
