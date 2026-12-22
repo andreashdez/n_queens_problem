@@ -109,7 +109,7 @@ Changing the solver, size, seed, preset, or a setting clears the board until you
 
 ### Batch runs
 
-In **Batch**, pick 5, 10, 20, 50, or 100 runs, then click **Run batch**. After clicking a count, use **←** and **→** to change it. The batch runs the current settings over consecutive seeds, one run per CPU core at a time. A dot on the tab marks a running batch. The progress bar counts finished runs, whether solved or not. You can keep using the board; its run takes priority over the batch.
+In **Batch**, pick 5, 10, 20, 50, or 100 runs, then click **Run batch**. After clicking a count, use **←** and **→** to change it. The batch runs the current settings over consecutive seeds, one run per CPU core at a time. A dot on the tab marks a running batch. The progress bar counts finished runs, whether solved or not, and the epochs or passes beside it show that long runs are still moving. You can keep using the board; its run takes priority over the batch.
 
 The summary keeps the batch's original board size, solver and seed range even if you change settings. It shows the success rate, median solver time and median and fewest best conflicts across finished runs. Median epochs or passes count only solved runs. Click the distribution heading to collapse it, or a bar to see runs in that range. **All**, **Solved** and **Unsolved** filter the table without changing the summary or the board.
 

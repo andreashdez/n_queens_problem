@@ -47,6 +47,8 @@ struct Running {
     shared: Arc<Shared>,
     _driver: Task<()>,
     workers: usize,
+    /// Epochs or passes taken so far, as last reported.
+    steps: u64,
     /// Previous completed count and time of the most recent report.
     progress_from: Option<(usize, Instant)>,
 }
@@ -147,8 +149,10 @@ impl NQueensApp {
                     let done = shared.is_done(workers);
                     let finished = shared.take_finished();
                     let failure = shared.take_failure();
+                    let steps = shared.steps();
                     let open = this
                         .update(cx, |app, cx| {
+                            app.report_batch_steps(steps, cx);
                             app.add_batch_runs(finished, failure, done, cx);
                         })
                         .is_ok();
@@ -163,9 +167,20 @@ impl NQueensApp {
             shared,
             _driver: driver,
             workers,
+            steps: 0,
             progress_from: None,
         });
         cx.notify();
+    }
+
+    /// Long runs can take minutes to finish, so their steps are reported as they go.
+    fn report_batch_steps(&mut self, steps: u64, cx: &mut Context<Self>) {
+        if let Some(running) = &mut self.batch.running
+            && running.steps != steps
+        {
+            running.steps = steps;
+            cx.notify();
+        }
     }
 
     fn add_batch_runs(

@@ -3,6 +3,7 @@
 use std::{fs, time::Instant};
 
 use gpui::{Context, Div, FontWeight, Stateful, Window, canvas, div, fill, prelude::*, px, rgb};
+use n_queens_problem::Solver;
 
 use super::{BATCH_POLL, Batch, NQueensApp, Theme, run_count};
 use crate::gui::{
@@ -259,7 +260,7 @@ impl NQueensApp {
             .items_center()
             .gap_2()
             .child(self.batch_action(theme, cx));
-        let Some((_, total)) = batch.shown else {
+        let Some((config, total)) = batch.shown else {
             return bar.child(
                 row.child(
                     div()
@@ -273,6 +274,13 @@ impl NQueensApp {
         let done = batch.results.len();
         let (status, color) = batch.status(theme, total);
         let percent = done * 100 / total;
+        let steps = batch.running.as_ref().map(|run| {
+            let unit = match config.solver {
+                Solver::Ga => "epochs",
+                Solver::MinConflicts => "passes",
+            };
+            format!("{} {unit}", group_digits(run.steps))
+        });
         let progress = div()
             .id("batch-progress")
             .text_xs()
@@ -282,11 +290,10 @@ impl NQueensApp {
                 theme,
                 format!("{status} · {done} of {total} runs complete ({percent}%)"),
             ))
-            .child(if running {
-                format!("{done} of {total}")
-            } else {
-                format!("{done}/{total}")
-            });
+            .child(steps.map_or_else(
+                || format!("{done}/{total}"),
+                |steps| format!("{done} of {total} · {steps}"),
+            ));
         let row = if running {
             row.child(progress).child(
                 div()

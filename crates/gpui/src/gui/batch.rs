@@ -6,7 +6,7 @@ use std::{
     num::NonZeroUsize,
     sync::{
         Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     task::Poll,
     thread,
@@ -59,6 +59,8 @@ pub struct Shared {
     next: AtomicUsize,
     cancelled: AtomicBool,
     finished_workers: AtomicUsize,
+    /// Epochs or passes taken so far, by finished and unfinished runs alike.
+    steps: AtomicU64,
     finished: Mutex<Vec<BatchRun>>,
     failure: Mutex<Option<RunError>>,
 }
@@ -72,6 +74,7 @@ impl Shared {
             next: AtomicUsize::new(0),
             cancelled: AtomicBool::new(false),
             finished_workers: AtomicUsize::new(0),
+            steps: AtomicU64::new(0),
             finished: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
         }
@@ -107,7 +110,10 @@ impl Shared {
     async fn run_to_end(&self, config: RunConfig) -> Result<Option<BatchRun>, RunError> {
         let mut run = Run::start(config)?;
         loop {
+            let before = run.sample_count();
             let running = run.step_for(SLICE);
+            let taken = run.sample_count() - before;
+            self.steps.fetch_add(taken as u64, Ordering::Relaxed);
             yield_now().await;
             if !running {
                 break;
@@ -132,6 +138,11 @@ impl Shared {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Epochs or passes taken so far, which shows a long run is moving.
+    pub fn steps(&self) -> u64 {
+        self.steps.load(Ordering::Relaxed)
     }
 
     /// Whether `workers` threads have all stopped working.
@@ -354,6 +365,8 @@ mod tests {
         assert!(work(&shared) >= 4, "even short runs give up their thread");
         assert!(shared.is_done(1));
         let mut runs = shared.take_finished();
+        let steps: u64 = runs.iter().map(|run| u64::from(run.iteration)).sum();
+        assert_eq!(shared.steps(), steps);
         runs.sort_by_key(|run| run.seed);
         assert_eq!(
             runs.iter().map(|run| run.seed).collect::<Vec<_>>(),
