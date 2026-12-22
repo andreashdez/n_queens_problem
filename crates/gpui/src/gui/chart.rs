@@ -12,21 +12,20 @@ use std::{
     rc::Rc,
 };
 
-use gpui::{Bounds, ContentMask, PathBuilder, Pixels, Point, Window, fill, point, px, rgb, size};
 use n_queens_problem::run::Sample;
 
 use super::theme::Theme;
+
+mod paint;
+pub use paint::paint;
 
 /// About one bucket per horizontal pixel of the chart.
 pub const BUCKETS: usize = 320;
 /// The fewest iterations a zoomed chart shows.
 const MIN_SPAN: f64 = 8.0;
-const LINE_WIDTH: f32 = 2.0;
 /// The smallest gap between two labelled gridlines, as a share of the plot's height,
 /// so their labels do not overlap on the shortest plot.
 const MIN_LABEL_GAP: f32 = 0.12;
-const DOT_RADIUS: f32 = 4.0;
-const DOT_RING: f32 = 2.0;
 
 /// The iterations a chart shows across its width, from `start` to `end`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,7 +58,7 @@ impl Span {
         clippy::cast_possible_truncation,
         reason = "Positions on screen need far less than f32's precision."
     )]
-    fn fraction(self, iteration: u32) -> f32 {
+    pub fn fraction(self, iteration: u32) -> f32 {
         ((f64::from(iteration) - self.start) / self.width()) as f32
     }
 
@@ -173,8 +172,17 @@ impl Scale {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Series {
+    Best,
+    Average,
+    Diversity,
+    Comparison,
+}
+
 /// A series drawn as a line through `(iteration, value)` points.
 pub struct Line {
+    series: Series,
     pub color: u32,
     pub points: Vec<(u32, f32)>,
 }
@@ -206,8 +214,8 @@ pub struct Shown {
     pub average: bool,
 }
 
-/// A run's best and average conflicts, with its restarts marked. `buckets` is the
-/// run merged for `span`, from [`Samples::buckets`].
+/// A run's best and average conflicts. `buckets` is the run merged for `span`,
+/// from [`Samples::buckets`].
 pub fn conflicts_plot(
     buckets: &[Sample],
     span: Span,
@@ -232,20 +240,23 @@ pub fn conflicts_plot(
             best.max(average)
         })
         .fold(0.0, f32::max);
-    let series = |enabled: bool, color: u32, value: fn(&Sample) -> f32| {
-        enabled.then(|| Line {
-            color,
-            points: buckets
-                .iter()
-                .map(|bucket| (bucket.iteration, value(bucket)))
-                .collect(),
-        })
+    let series = |series, color, value: fn(&Sample) -> f32| Line {
+        series,
+        color,
+        points: buckets
+            .iter()
+            .map(|bucket| (bucket.iteration, value(bucket)))
+            .collect(),
     };
-    let average = series(shown.average, theme.series_average, |sample| {
-        sample.average_conflicts
+    let average = shown.average.then(|| {
+        series(Series::Average, theme.series_average, |sample| {
+            sample.average_conflicts
+        })
     });
-    let best = series(shown.best, theme.series_best, |sample| {
-        as_f32(sample.best_conflicts)
+    let best = shown.best.then(|| {
+        series(Series::Best, theme.series_best, |sample| {
+            as_f32(sample.best_conflicts)
+        })
     });
     let crosshair = hovered.map(|sample| Crosshair {
         iteration: sample.iteration,
@@ -266,11 +277,7 @@ pub fn conflicts_plot(
         span,
         scale: Scale::conflicts(highest, log),
         lines: average.into_iter().chain(best).collect(),
-        markers: buckets
-            .iter()
-            .filter(|bucket| bucket.restarted)
-            .map(|bucket| bucket.iteration)
-            .collect(),
+        markers: Vec::new(),
         crosshair,
         theme,
     }
@@ -289,6 +296,7 @@ pub fn diversity_plot(
         span,
         scale: Scale::SHARE,
         lines: vec![Line {
+            series: Series::Diversity,
             color: theme.series_diversity,
             points: buckets
                 .iter()
@@ -332,6 +340,7 @@ pub fn compare_plot(
         .zip(shown)
         .filter(|(_, shown)| *shown)
         .map(|((buckets, color), _)| Line {
+            series: Series::Comparison,
             color,
             points: buckets
                 .iter()
@@ -381,6 +390,7 @@ pub fn visible(samples: &[Sample], span: Span) -> &[Sample] {
 #[derive(Debug, Default)]
 pub struct Samples {
     samples: Vec<Sample>,
+    restarts: Vec<u32>,
     buckets: RefCell<Option<(Span, Rc<[Sample]>)>>,
 }
 
@@ -389,19 +399,29 @@ impl Samples {
         let before = self.samples.len();
         self.samples.extend(samples);
         if self.samples.len() != before {
+            self.restarts.extend(
+                self.samples[before..]
+                    .iter()
+                    .filter_map(|sample| sample.restarted.then_some(sample.iteration)),
+            );
             self.buckets.get_mut().take();
         }
     }
 
     pub fn clear(&mut self) {
         self.samples.clear();
+        self.restarts.clear();
         self.buckets.get_mut().take();
     }
 
     pub fn replace(&mut self, samples: &[Sample]) {
-        self.samples.clear();
-        self.samples.extend_from_slice(samples);
-        self.buckets.get_mut().take();
+        self.clear();
+        self.extend(samples.iter().copied());
+    }
+
+    /// Recorded restart iterations, in the same order as the run's samples.
+    pub fn restarts(&self) -> &[u32] {
+        &self.restarts
     }
 
     /// How many iterations the displayed best has gone unchanged. Best counts
@@ -521,125 +541,6 @@ pub fn sample_near(samples: &[Sample], iteration: f64) -> Option<Sample> {
         return Some(*previous);
     }
     Some(*next)
-}
-
-pub fn paint(bounds: Bounds<Pixels>, plot: &Plot, window: &mut Window) {
-    let theme = plot.theme;
-    paint_grid(bounds, plot.scale, theme, window);
-    let x = |iteration| plot.span.fraction(iteration);
-    let y = |value| plot.scale.fraction(value);
-    // Lines extend one sample past each edge, so clip them to the plot.
-    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-        for iteration in &plot.markers {
-            paint_vertical(bounds, x(*iteration), theme.chart_restart, window);
-        }
-        for line in &plot.lines {
-            let points = line
-                .points
-                .iter()
-                .map(|(iteration, value)| to_pixel(bounds, (x(*iteration), y(*value))));
-            paint_line(points, line.color, theme.panel, window);
-        }
-    });
-    if let Some(pin) = plot.pinned {
-        let fraction = x(pin);
-        if (0.0..=1.0).contains(&fraction) {
-            let left = (to_pixel(bounds, (fraction, 0.0)).x - px(1.0)).clamp(
-                bounds.left(),
-                bounds.right().max(bounds.left() + px(2.0)) - px(2.0),
-            );
-            window.paint_quad(fill(
-                Bounds::new(point(left, bounds.top()), size(px(2.0), bounds.size.height)),
-                rgb(theme.running),
-            ));
-        }
-    }
-    if let Some(crosshair) = &plot.crosshair {
-        let x = x(crosshair.iteration);
-        if (0.0..=1.0).contains(&x) {
-            if plot.pinned != Some(crosshair.iteration) {
-                paint_vertical(bounds, x, theme.chart_crosshair, window);
-            }
-            for (value, color) in &crosshair.dots {
-                paint_dot(
-                    to_pixel(bounds, (x, y(*value))),
-                    *color,
-                    theme.panel,
-                    window,
-                );
-            }
-        }
-    }
-}
-
-/// Hairlines at the scale's gridlines.
-fn paint_grid(bounds: Bounds<Pixels>, scale: Scale, theme: &Theme, window: &mut Window) {
-    for (fraction, _) in scale.gridlines() {
-        let y = to_pixel(bounds, (0.0, fraction)).y;
-        let top = (y - px(0.5)).min(bounds.bottom() - px(1.0));
-        window.paint_quad(fill(
-            Bounds::new(point(bounds.left(), top), size(bounds.size.width, px(1.0))),
-            rgb(theme.chart_grid),
-        ));
-    }
-}
-
-fn paint_vertical(bounds: Bounds<Pixels>, x: f32, color: u32, window: &mut Window) {
-    let left = (to_pixel(bounds, (x, 0.0)).x - px(0.5)).min(bounds.right() - px(1.0));
-    window.paint_quad(fill(
-        Bounds::new(point(left, bounds.top()), size(px(1.0), bounds.size.height)),
-        rgb(color),
-    ));
-}
-
-fn paint_line(
-    points: impl Iterator<Item = Point<Pixels>>,
-    color: u32,
-    ring: u32,
-    window: &mut Window,
-) {
-    let points: Vec<_> = points.collect();
-    match points.as_slice() {
-        [] => {}
-        [only] => paint_dot(*only, color, ring, window),
-        [first, rest @ ..] => {
-            let mut builder = PathBuilder::stroke(px(LINE_WIDTH));
-            builder.move_to(*first);
-            for point in rest {
-                builder.line_to(*point);
-            }
-            if let Ok(path) = builder.build() {
-                window.paint_path(path, rgb(color));
-            }
-        }
-    }
-}
-
-/// A dot with a ring in the panel color, so it stays legible where it crosses a line.
-fn paint_dot(center: Point<Pixels>, color: u32, ring: u32, window: &mut Window) {
-    for (radius, color) in [(DOT_RADIUS + DOT_RING, ring), (DOT_RADIUS, color)] {
-        let radius = px(radius);
-        window.paint_quad(
-            fill(
-                Bounds::new(
-                    point(center.x - radius, center.y - radius),
-                    size(radius * 2.0, radius * 2.0),
-                ),
-                rgb(color),
-            )
-            .corner_radii(radius),
-        );
-    }
-}
-
-/// Maps a chart position, with y measured up from the bottom, to window pixels.
-/// Heights are clamped to the plot; positions across it are not, so lines can run
-/// past its edges to be clipped there.
-fn to_pixel(bounds: Bounds<Pixels>, (x, y): (f32, f32)) -> Point<Pixels> {
-    point(
-        bounds.left() + bounds.size.width * x,
-        bounds.bottom() - bounds.size.height * y.clamp(0.0, 1.0),
-    )
 }
 
 #[allow(
@@ -931,6 +832,23 @@ mod tests {
         assert_eq!(plot.lines.len(), 2);
         assert_eq!(plot.crosshair.unwrap().dots.len(), 1);
         assert!((plot.scale.max() - 50.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn restarts_follow_new_samples_and_changes_of_run() {
+        let restart = |iteration| Sample {
+            restarted: true,
+            ..sample(iteration, 1, 2.0)
+        };
+        let mut samples = Samples::default();
+        samples.extend([sample(0, 3, 5.0), restart(2)]);
+        samples.extend([restart(3), sample(4, 1, 2.0), restart(7)]);
+        assert_eq!(samples.restarts(), &[2, 3, 7]);
+
+        samples.replace(&[restart(1), sample(9, 0, 1.0)]);
+        assert_eq!(samples.restarts(), &[1]);
+        samples.clear();
+        assert!(samples.restarts().is_empty());
     }
 
     #[test]

@@ -85,15 +85,17 @@ Pause, resume, step, and change playback speed as usual. If playback is set to *
 The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Both plots share a timeline.
 
 - **Hover** over either plot to preview the best board at that epoch or pass. Move away to return to the latest board or your pinned sample.
-- **Click or drag** to pin a board. A blue vertical line marks the pin on both plots. Use the **←** and **→** buttons beside the legend to move one recorded sample at a time. Click **Latest** or press **Esc** to return to the current board.
-- **Scroll** to zoom. When zoomed, drag to pan or **Shift-drag** to scrub. Double-click to clear the pin and show the whole run.
+- **Click or drag** to pin a board. A solid blue line marks the pin on both plots; a dashed line follows the preview. Use the arrows below the plots to move one recorded sample at a time. Click **Latest** or press **Esc** to return to the current board.
+- **Scroll** to zoom around the pointer or use **−** and **+** below the plots. When zoomed, drag to pan or **Shift-drag** to scrub. Click the magnification to fit the run without clearing the pin, or double-click the plot to reset both.
 
 The solver keeps running during inspection. **Preview** or **Pinned** marks the epoch or pass on the board. The inspector and **Best conflicts** follow that sample. **Run status** still shows whether the solver is running, paused or finished. The other cards show the latest epoch or pass, latest best conflict count and solver time for the run. Export still uses the whole run. **Compare A/B** shows values for both runs without changing the board.
 
 The app caches changes to the best board within an 8 MiB budget. Runs reopened from History snap to the nearest saved sample. Missing boards are reconstructed in the background using the original settings and seed. Older solver versions can produce different boards.
 
 - **Log scale** (on by default) keeps small best counts readable next to the population average.
-- Click a legend entry to hide or show its series.
+- Click a legend entry to hide or show its series. Collapse **Diversity** to give conflicts more space. The readout still shows all the values.
+- **Restarts** toggles the triangular markers. Hover over one for its iteration or the range it covers. Zoom in to separate nearby markers. Saved history can combine several restarts into one sample.
+- In **Compare A/B**, hover to see both best counts. A dash means the run has already ended. Click **Differences** to collapse or expand the settings table.
 
 ### Run history
 

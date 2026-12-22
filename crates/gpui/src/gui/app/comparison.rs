@@ -1,16 +1,18 @@
-//! Solver settings that differ between the two runs on the comparison chart.
-//! Seeds and board sizes are reported by the chart's existing comparison notes.
+//! Run summaries and the differences table for the comparison chart.
 
-use gpui::{Div, FontWeight, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px, relative, rgb};
 use n_queens_problem::{Solver, run::RunConfig};
 
-use super::{NQueensApp, solver_label, strategy_label};
+use super::{NQueensApp, outcome, solver_label, strategy_label, toolbar::icons};
 use crate::gui::{
-    history::{self, Entry},
+    chart,
+    history::{self, Entry, Slot},
     settings::Setting,
     theme::Theme,
-    widgets::scroll_indicator,
+    widgets::{board_size, format_elapsed, group_digits, scroll_indicator, tip},
 };
+
+const ROW_HEIGHT: f32 = 19.0;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Difference {
@@ -55,95 +57,269 @@ fn differences(pair: [&RunConfig; 2]) -> Vec<Difference> {
 }
 
 impl NQueensApp {
-    pub(super) fn comparison_details(&self, pair: [&Entry; 2], theme: &'static Theme) -> Div {
-        let notes = history::comparison_notes(pair)
-            .into_iter()
-            .map(|(note, warning)| {
-                let color = if warning {
-                    theme.warning
-                } else {
-                    theme.muted_text
-                };
-                div().text_color(rgb(color)).child(note)
-            });
+    pub(super) fn comparison_summary(
+        &self,
+        pair: [&Entry; 2],
+        hovered: Option<u32>,
+        theme: &'static Theme,
+    ) -> Div {
+        let colors = [theme.series_best, theme.series_average];
+        let cards = Slot::BOTH.into_iter().enumerate().map(|(index, slot)| {
+            let run = pair[index];
+            let progress = &run.progress;
+            let name = slot.label();
+            let color = rgb(colors[index]);
+            let title: SharedString = format!("{name} #{}", group_digits(run.id)).into();
+            let unit = match (run.config.solver, progress.iteration) {
+                (Solver::Ga, 1) => "epoch",
+                (Solver::Ga, _) => "epochs",
+                (Solver::MinConflicts, 1) => "pass",
+                (Solver::MinConflicts, _) => "passes",
+            };
+            let elapsed = if progress.elapsed.as_millis() == 0 {
+                format!("{} µs", progress.elapsed.as_micros())
+            } else {
+                format_elapsed(progress.elapsed)
+            };
+            let metrics: SharedString =
+                format!("{} {unit} · {elapsed}", group_digits(progress.iteration)).into();
+            // Only the middle line changes as the cursor moves.
+            let status = div().font_weight(FontWeight::SEMIBOLD);
+            let status = if let Some(iteration) = hovered {
+                let best = chart::sample_near(&run.samples, f64::from(iteration)).map_or_else(
+                    || "—".to_owned(),
+                    |sample| group_digits(sample.best_conflicts),
+                );
+                status
+                    .debug_selector(move || format!("comparison-best-{name}"))
+                    .text_color(color)
+                    .child(format!("Best {best}"))
+            } else {
+                let (label, tint) = progress
+                    .stop_reason
+                    .map_or(("Unfinished", rgb(theme.muted_text)), |reason| {
+                        outcome(reason, theme)
+                    });
+                status.text_color(tint).child(label)
+            };
+            let tint = if self.shown_runs[index] { 0.1 } else { 0.04 };
+            div()
+                .id(("comparison-card", index))
+                .debug_selector(move || format!("comparison-{name}"))
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .justify_center()
+                .rounded_md()
+                .px_2()
+                .bg(color.alpha(tint))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("comparison-id")
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(color)
+                                .tooltip(tip(theme, title.clone()))
+                                .child(title),
+                        )
+                        .child(board_size(run.config.size)),
+                )
+                .child(status)
+                .child(
+                    div()
+                        .id("comparison-metrics")
+                        .text_size(px(11.0))
+                        .truncate()
+                        .tooltip(tip(theme, metrics.clone()))
+                        .child(metrics),
+                )
+        });
         div()
+            .debug_selector(|| "comparison-summary".to_owned())
             .flex()
-            .flex_col()
+            .flex_shrink_0()
+            .h(px(60.0))
             .gap_2()
             .text_xs()
-            .child(div().children(notes))
-            .child(self.render_differences(pair, theme))
+            .line_height(px(17.0))
+            .whitespace_nowrap()
+            .text_color(rgb(theme.muted_text))
+            .children(cards)
     }
 
-    fn render_differences(&self, pair: [&Entry; 2], theme: &'static Theme) -> Div {
+    pub(super) fn comparison_details(
+        &self,
+        pair: [&Entry; 2],
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
         let changes = differences(pair.map(|run| &run.config));
         let panel = div()
             .debug_selector(|| "comparison-settings".to_owned())
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
             .text_xs()
-            .border_t_1()
-            .border_color(rgb(theme.button))
-            .pt_1();
+            .line_height(px(16.0))
+            .whitespace_nowrap()
+            .child(comparison_notes(pair, theme));
         if changes.is_empty() {
-            return panel
-                .text_color(rgb(theme.muted_text))
-                .child("Same solver settings");
+            return panel.child(
+                div()
+                    .h(px(24.0))
+                    .flex()
+                    .items_center()
+                    .text_color(rgb(theme.muted_text))
+                    .child("Same solver settings"),
+            );
         }
 
-        let row = || {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .h(px(21.0))
-                .flex_shrink_0()
-        };
-        let value = || div().w(px(108.0)).text_right();
-        let [a, b] = pair;
-        let header = row()
+        let collapsed = self.differences_collapsed;
+        let chevron = if collapsed { icons::NEXT } else { icons::DOWN };
+        let header = table_row()
+            .id("comparison-disclosure")
+            .debug_selector(|| "comparison-disclosure".to_owned())
+            .h(px(24.0))
             .font_weight(FontWeight::SEMIBOLD)
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(theme.button_hover)))
+            .tooltip(tip(
+                theme,
+                if collapsed {
+                    "Show setting differences"
+                } else {
+                    "Hide setting differences"
+                },
+            ))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.differences_collapsed = !this.differences_collapsed;
+                cx.notify();
+            }))
+            .child(chevron.paint(theme.muted_text))
+            .child("Differences")
             .child(
                 div()
-                    .flex_1()
-                    .child(format!("Differences ({})", changes.len())),
+                    .rounded_full()
+                    .px_1()
+                    .bg(rgb(theme.button))
+                    .text_color(rgb(theme.muted_text))
+                    .child(changes.len().to_string()),
             )
+            .child(div().flex_1())
             .child(
-                value()
+                value_cell()
                     .text_color(rgb(theme.series_best))
-                    .child(format!("A #{}", a.id)),
+                    .child(format!("A #{}", group_digits(pair[0].id))),
             )
             .child(
-                value()
+                value_cell()
                     .text_color(rgb(theme.series_average))
-                    .child(format!("B #{}", b.id)),
+                    .child(format!("B #{}", group_digits(pair[1].id))),
             );
-        let rows = changes.into_iter().map(|change| {
+        panel.child(header).when(!collapsed, |panel| {
+            panel.child(self.difference_rows(changes, theme))
+        })
+    }
+
+    fn difference_rows(&self, changes: Vec<Difference>, theme: &'static Theme) -> Div {
+        let rows = changes.into_iter().enumerate().map(|(index, change)| {
             let [a, b] = change.values;
-            row()
+            table_row()
+                .id(("comparison-row", index))
+                .h(px(ROW_HEIGHT))
+                .border_t_1()
+                .border_color(rgb(theme.button).alpha(0.6))
+                .tooltip(tip(theme, format!("{}\nA: {a}\nB: {b}", change.name)))
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
                         .text_color(rgb(theme.muted_text))
                         .child(change.name),
                 )
-                .child(value().child(a))
-                .child(value().child(b))
+                .child(value_cell().child(a))
+                .child(value_cell().child(b))
         });
-        panel.flex().flex_col().child(header).child(
-            div()
-                .relative()
-                .child(
-                    div()
-                        .id("comparison-rows")
-                        .track_scroll(&self.differences_scroll)
-                        .max_h(px(84.0))
-                        .overflow_y_scroll()
-                        .flex()
-                        .flex_col()
-                        .children(rows),
-                )
-                .child(scroll_indicator(self.differences_scroll.clone(), theme)),
-        )
+        div()
+            .relative()
+            .child(
+                div()
+                    .id("comparison-rows")
+                    .debug_selector(|| "comparison-rows".to_owned())
+                    .track_scroll(&self.differences_scroll)
+                    .max_h(px(ROW_HEIGHT * 2.0))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+            )
+            .child(scroll_indicator(self.differences_scroll.clone(), theme))
     }
+}
+
+fn table_row() -> Div {
+    div().flex().flex_shrink_0().items_center().gap_1()
+}
+
+fn value_cell() -> Div {
+    div()
+        .flex_shrink_0()
+        .w(relative(0.29))
+        .text_right()
+        .truncate()
+}
+
+fn comparison_notes(pair: [&Entry; 2], theme: &'static Theme) -> Div {
+    let [a, b] = pair;
+    let mut notes = history::comparison_notes(pair).into_iter();
+    let (seeds, _) = notes.next().expect("every comparison describes its seeds");
+    let mut details = seeds.clone();
+    for (warning, _) in notes {
+        details.push('\n');
+        details.push_str(&warning);
+    }
+    let warning = || div().flex_shrink_0().text_color(rgb(theme.warning));
+    div()
+        .h(px(21.0))
+        .border_b_1()
+        .border_color(rgb(theme.button))
+        .child(
+            div()
+                .id("comparison-notes")
+                .debug_selector(|| "comparison-notes".to_owned())
+                .flex()
+                .h_full()
+                .items_center()
+                .gap_2()
+                .text_size(px(11.0))
+                .text_color(rgb(theme.muted_text))
+                .tooltip(tip(theme, details))
+                .child(div().flex_1().min_w(px(0.0)).truncate().child(seeds))
+                .when(a.config.size != b.config.size, |row| {
+                    row.child(
+                        warning()
+                            .debug_selector(|| "comparison-size-warning".to_owned())
+                            .child("Board sizes differ"),
+                    )
+                })
+                .when(a.config.solver != b.config.solver, |row| {
+                    row.child(
+                        warning()
+                            .debug_selector(|| "comparison-solver-warning".to_owned())
+                            .child("Epochs ≠ passes"),
+                    )
+                }),
+        )
 }
 
 #[cfg(test)]

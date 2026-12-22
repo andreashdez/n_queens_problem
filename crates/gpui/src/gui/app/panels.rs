@@ -69,7 +69,7 @@ impl NQueensApp {
                 column.child(self.render_side_panel(width, theme, cx))
             })
             .when(!self.panels.charts_hidden, |column| {
-                column.child(self.render_charts(theme, cx))
+                column.child(self.render_charts(width, theme, cx))
             })
     }
 

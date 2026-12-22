@@ -61,17 +61,6 @@ pub fn button(
     styled_button(theme, id, text, enabled, false)
 }
 
-/// An enabled button, highlighted when `accent` is set: the selected option of a
-/// group, or the main action.
-pub fn accent_button(
-    theme: &'static Theme,
-    id: impl Into<ElementId>,
-    text: impl Into<SharedString>,
-    accent: bool,
-) -> Stateful<Div> {
-    styled_button(theme, id, text, true, accent)
-}
-
 /// One option of a group, highlighted when selected. A disabled one is dimmed and
 /// ignores the pointer; give it no click handler.
 pub fn option_button(
@@ -124,17 +113,6 @@ pub fn tabular_figures() -> FontFeatures {
     static TABULAR: LazyLock<FontFeatures> =
         LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
     TABULAR.clone()
-}
-
-/// Joins a readout's or title's parts with ` · `, the spaces inside a part made
-/// non-breaking, so the text wraps only between parts and never splits a name from
-/// its value.
-pub fn join_parts(parts: impl IntoIterator<Item = String>) -> String {
-    parts
-        .into_iter()
-        .map(|part| part.replace(' ', "\u{a0}"))
-        .collect::<Vec<_>>()
-        .join(" · ")
 }
 
 /// The key context of a focused [`segmented`] control, which takes ← and →.
@@ -207,8 +185,7 @@ pub fn compact_button(
     compact(button(theme, id, text, enabled))
 }
 
-/// Gives any button [`compact_button`]'s padding, text size and invisible border, for
-/// an option or accent button.
+/// Gives a button [`compact_button`]'s padding, text size and invisible border.
 pub fn compact(button: Stateful<Div>) -> Stateful<Div> {
     button
         .px_2()
@@ -317,14 +294,6 @@ mod tests {
     fn board_size_groups_each_side() {
         assert_eq!(board_size(18), "18×18");
         assert_eq!(board_size(5_000), "5\u{202f}000×5\u{202f}000");
-    }
-
-    #[test]
-    fn join_parts_breaks_only_between_parts() {
-        assert_eq!(
-            join_parts(["Epoch 12".to_owned(), "Diversity 39 %".to_owned()]),
-            "Epoch\u{a0}12 · Diversity\u{a0}39\u{a0}%"
-        );
     }
 
     #[test]

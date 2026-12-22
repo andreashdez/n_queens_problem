@@ -40,7 +40,6 @@ pub struct Theme {
     /// Diversity has its own chart, so its hue only needs to differ from the conflicts series.
     pub series_diversity: u32,
     pub chart_grid: u32,
-    pub chart_restart: u32,
     pub chart_crosshair: u32,
 }
 
@@ -74,7 +73,6 @@ impl Theme {
         series_average: 0xd9_59_26,
         series_diversity: 0x19_9e_70,
         chart_grid: 0x34_39_43,
-        chart_restart: 0x55_5b_67,
         chart_crosshair: 0x9a_a0_ab,
     };
 
@@ -107,7 +105,6 @@ impl Theme {
         series_average: 0xeb_68_34,
         series_diversity: 0x00_83_00,
         chart_grid: 0xe6_e8_ec,
-        chart_restart: 0xc3_c7_ce,
         chart_crosshair: 0x5c_62_6d,
     };
 

@@ -93,6 +93,12 @@ icon!(
     BATCH,
     r#"<path stroke-width="3" d="M5 19v-8m7 8V5m7 14V8"/>"#
 );
+icon!(CHART, r#"<path d="M3 3v18h18M6 7l5 5 4-2 6 6"/>"#);
+icon!(LOG, r#"<path d="M3 3v18h18M6 17C7 8 11 6 21 5"/>"#);
+icon!(
+    RESTARTS,
+    r#"<path d="M12 9v3m0 4v4"/><path fill="black" d="M7 3h10l-5 6z"/>"#
+);
 icon!(MINUS, r#"<path d="M4 12h16"/>"#);
 icon!(PLUS, r#"<path d="M4 12h16M12 4v16"/>"#);
 icon!(

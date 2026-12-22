@@ -3,7 +3,7 @@ use gpui::{
 };
 
 use super::{batch_panel::BATCH_POLL, driver::PACE_TICK, field::Field, toolbar::Menu, *};
-use crate::gui::{batch::BatchRun, chart};
+use crate::gui::batch::BatchRun;
 
 /// Large enough that runs take many epochs, small enough to finish quickly in debug builds.
 const TEST_SIZE: u16 = 32;
@@ -1218,28 +1218,125 @@ fn clicking_a_queen_inspects_it_and_escape_clears_it(cx: &mut TestAppContext) {
     );
 }
 
+#[cfg(debug_assertions)]
 #[gpui::test]
-fn chart_readout_shows_the_hovered_or_latest_sample(cx: &mut TestAppContext) {
-    let app = new_app(cx, Solver::Ga, TEST_SIZE);
-    let readout = app.read_with(cx, |app, _| app.chart_readout(None));
-    assert!(readout.starts_with("Run to chart it"));
-
-    app.update(cx, NQueensApp::run);
-    cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        let last = app.history.last().unwrap().iteration;
-        assert!(
-            app.chart_readout(None)
-                .starts_with(&format!("Epoch\u{a0}{}", group_digits(last)))
-        );
-        let first = chart::sample_at(&app.history, Span::full(last), 0.0);
-        let readout = app.chart_readout(first);
-        assert!(
-            readout.starts_with("Epoch\u{a0}0 · Best\u{a0}"),
-            "{readout}"
-        );
-        assert!(readout.contains("Diversity"), "{readout}");
+fn chart_readout_and_controls_fit_both_solvers_at_minimum_size(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let mut saved = Saved {
+            speed: "max".into(),
+            ..Saved::default()
+        };
+        saved.panels.sidebar_width = Some(360.0);
+        NQueensApp::new_in_window(window, cx, None, &saved)
     });
+    cx.simulate_resize(gpui::size(px(1160.0), px(700.0)));
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+    let bounds =
+        |name: &'static str, view: &mut VisualTestContext| view.debug_bounds(name).expect(name);
+    let click = |name: &'static str, view: &mut VisualTestContext| {
+        let target = bounds(name, view).center();
+        view.simulate_click(target, Modifiers::none());
+        settle(view);
+    };
+    assert!(cx.debug_bounds("charts-empty").is_some());
+    assert!(cx.debug_bounds("chart-footer").is_none());
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    let (last, first_run) = app.read_with(cx, |app, _| {
+        (
+            app.history.last().unwrap().iteration,
+            app.shown_entry.unwrap(),
+        )
+    });
+    let panel = bounds("charts-panel", cx);
+    let plot = bounds("chart-conflicts", cx);
+    let lower = bounds("chart-diversity", cx);
+    let footer = bounds("chart-footer", cx);
+    let strip = bounds("chart-readout", cx);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.displayed_iteration()),
+        Some(last)
+    );
+    assert_eq!((plot.left(), plot.right()), (lower.left(), lower.right()));
+    assert!(plot.bottom() < lower.top() && lower.bottom() < footer.top());
+    assert!(footer.bottom() <= panel.bottom() - px(PADDING));
+    assert!(bounds("hide-charts", cx).right() <= panel.right() - px(PADDING));
+    assert_eq!(bounds("readout-Diversity", cx).right(), strip.right());
+    let first = point(lower.left() + px(1.0), lower.center().y);
+    cx.simulate_mouse_move(first, None, Modifiers::none());
+    settle(cx);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.displayed_iteration()),
+        Some(0)
+    );
+    assert_eq!(bounds("chart-readout", cx), strip);
+    let label = bounds("chart-cursor-label", cx);
+    let axis = bounds("chart-axis", cx);
+    assert!(label.left() >= axis.left() && label.right() <= axis.right());
+    assert!(label.top() >= axis.top() && label.bottom() <= axis.bottom());
+    assert!(axis.bottom() <= footer.top());
+    cx.simulate_click(first, Modifiers::none());
+    settle(cx);
+    assert_eq!(bounds("chart-conflicts", cx), plot);
+    assert_eq!(bounds("chart-footer", cx), footer);
+    click("chart-zoom-in", cx);
+    assert!(app.read_with(cx, |app, _| app.chart_span.unwrap().start == 0.0));
+    click("chart-zoom-out", cx);
+    assert!(app.read_with(cx, |app, _| app.chart_span.is_none()));
+    click("chart-zoom-in", cx);
+    click("chart-zoom-reset", cx);
+    assert!(app.read_with(cx, |app, _| app.chart_span.is_none()
+        && app.timeline.pinned()));
+    click("timeline-latest", cx);
+    click("legend-average", cx);
+    click("log-scale", cx);
+    app.read_with(cx, |app, _| {
+        assert!(!app.shown_series.average && app.shown_series.best);
+        assert!(!app.saved().log_scale);
+    });
+    click("diversity-toggle", cx);
+    assert!(cx.debug_bounds("chart-diversity").is_none());
+    assert!(bounds("chart-conflicts", cx).size.height > plot.size.height);
+    app.update(cx, |app, cx| {
+        app.config = RunConfig::new(Solver::MinConflicts, 12, 72);
+        app.run(cx);
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("readout-Current").is_some());
+    assert!(cx.debug_bounds("readout-Pass").is_some());
+    assert!(cx.debug_bounds("readout-Diversity").is_none());
+    let marker = "chart-conflicts-restart-2";
+    assert!(cx.debug_bounds(marker).is_some());
+    click("chart-restarts", cx);
+    assert!(cx.debug_bounds(marker).is_none());
+    click("chart-restarts", cx);
+    assert!(cx.debug_bounds(marker).is_some());
+    let second = app.read_with(cx, |app, _| app.shown_entry.unwrap());
+    app.update(cx, |app, cx| {
+        app.pick_run(Slot::A, first_run, cx);
+        app.pick_run(Slot::B, second, cx);
+    });
+    settle(cx);
+    let compare = bounds("chart-conflicts", cx);
+    assert!(bounds("comparison-settings", cx).bottom() <= panel.bottom() - px(PADDING));
+    assert!(cx.debug_bounds("comparison-size-warning").is_some());
+    assert!(cx.debug_bounds("comparison-solver-warning").is_some());
+    cx.simulate_mouse_move(compare.center(), None, Modifiers::none());
+    settle(cx);
+    assert!(cx.debug_bounds("comparison-best-A").is_some());
+    assert!(cx.debug_bounds("comparison-best-B").is_some());
+    assert_eq!(bounds("chart-conflicts", cx), compare);
+    click("legend-a", cx);
+    click("comparison-disclosure", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.shown_runs, [false, true]);
+        assert_eq!(app.shown_entry, Some(second));
+        assert!(!app.timeline.inspecting());
+    });
+    assert!(cx.debug_bounds("comparison-rows").is_none());
+    assert!(bounds("chart-conflicts", cx).size.height > compare.size.height);
 }
 
 #[gpui::test]

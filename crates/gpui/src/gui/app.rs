@@ -120,6 +120,7 @@ enum ChartTab {
 /// A drag scrubs the full timeline, or pans from its original zoomed span.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct ChartDrag {
+    plot: &'static str,
     x: Pixels,
     span: Span,
     pan: bool,
@@ -197,6 +198,9 @@ pub struct NQueensApp {
     chart_span: Option<Span>,
     chart_drag: Option<ChartDrag>,
     log_scale: bool,
+    show_restarts: bool,
+    diversity_collapsed: bool,
+    differences_collapsed: bool,
     shown_series: Shown,
     /// Whether runs A and B are drawn in the comparison.
     shown_runs: [bool; 2],
@@ -318,6 +322,9 @@ impl NQueensApp {
             chart_span: None,
             chart_drag: None,
             log_scale: saved.log_scale,
+            show_restarts: true,
+            diversity_collapsed: false,
+            differences_collapsed: false,
             shown_series: Shown {
                 best: true,
                 average: true,
