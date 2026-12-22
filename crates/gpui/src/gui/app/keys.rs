@@ -56,6 +56,10 @@ pub(super) mod actions {
             NextSample,
             /// Pin the recorded sample before the pinned one, or before the latest.
             PreviousSample,
+            /// Pin the restart after the pinned sample.
+            NextRestart,
+            /// Pin the restart before the pinned sample.
+            PreviousRestart,
             /// Move keyboard focus to the next control.
             FocusNext,
             /// Move keyboard focus to the previous control.
@@ -125,12 +129,12 @@ use actions::{
     BoardGraphite, BoardMaple, BoardMidnight, BoardSage, BoardSlate, BoardWalnut, CancelBatch,
     CloseDropdown, CopyCliCommand, ExportCsv, FocusNext, FocusPrevious, HighlightLeft,
     HighlightNext, HighlightPrevious, HighlightRight, LargerBoard, NewSeed, NextAttackedQueen,
-    NextQueen, NextSample, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard, PresetHybrid,
-    PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousQueen,
-    PreviousSample, PreviousTab, ReplayRun, ResetBoard, RunBatch, SelectGa, SelectMinConflicts,
-    ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun,
-    ThemeDark, ThemeLight, ThemeSystem, ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun,
-    ZoomIn, ZoomOut,
+    NextQueen, NextRestart, NextSample, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard,
+    PresetHybrid, PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen,
+    PreviousQueen, PreviousRestart, PreviousSample, PreviousTab, ReplayRun, ResetBoard, RunBatch,
+    SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax, SpeedMedium,
+    SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem, ToggleCharts, ToggleControls,
+    ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
 };
 
 pub(super) use actions::{InspectSquare, ResetSidebar};
@@ -200,6 +204,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-a", PreviousAttackedQueen, context),
         KeyBinding::new(",", PreviousSample, context),
         KeyBinding::new(".", NextSample, context),
+        KeyBinding::new("t", NextRestart, context),
+        KeyBinding::new("shift-t", PreviousRestart, context),
         KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
         KeyBinding::new("cmd-shift-c", CopyCliCommand, Some(KEY_CONTEXT)),
         KeyBinding::new("up", HighlightPrevious, dropdown),
@@ -276,6 +282,8 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action("Previous Attacked Queen", PreviousAttackedQueen),
             MenuItem::action("Next Recorded Sample", NextSample),
             MenuItem::action("Previous Recorded Sample", PreviousSample),
+            MenuItem::action("Next Restart", NextRestart),
+            MenuItem::action("Previous Restart", PreviousRestart),
             MenuItem::separator(),
             MenuItem::action("Zoom In", ZoomIn),
             MenuItem::action("Zoom Out", ZoomOut),
@@ -417,12 +425,7 @@ impl NQueensApp {
             .on_action(cx.listener(|this, _: &SpeedFast, _, cx| this.select_speed(Speed::Fast, cx)))
             .on_action(cx.listener(|this, _: &SpeedMax, _, cx| this.select_speed(Speed::Max, cx)))
             .map(|root| self.bind_queen_keys(root, cx))
-            .when(self.can_step_samples(), |root| {
-                root.on_action(cx.listener(|this, _: &NextSample, _, cx| this.step_sample(1, cx)))
-                    .on_action(cx.listener(|this, _: &PreviousSample, _, cx| {
-                        this.step_sample(-1, cx);
-                    }))
-            })
+            .map(|root| self.bind_timeline_keys(root, cx))
             .when(self.can_zoom_in(), |root| {
                 root.on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_board(true, cx)))
             })
@@ -453,6 +456,22 @@ impl NQueensApp {
             .map(|root| on_board::<BoardMaple>(root, BoardTheme::Maple, cx))
             .map(|root| on_board::<BoardGraphite>(root, BoardTheme::Graphite, cx))
             .map(|root| on_board::<BoardMidnight>(root, BoardTheme::Midnight, cx))
+    }
+
+    /// Handles stepping through the run on the board.
+    fn bind_timeline_keys(&self, root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        root.when(self.can_step_samples(), |root| {
+            root.on_action(cx.listener(|this, _: &NextSample, _, cx| this.step_sample(1, cx)))
+                .on_action(cx.listener(|this, _: &PreviousSample, _, cx| {
+                    this.step_sample(-1, cx);
+                }))
+        })
+        .when(self.can_step_restarts(), |root| {
+            root.on_action(cx.listener(|this, _: &NextRestart, _, cx| this.step_restart(true, cx)))
+                .on_action(cx.listener(|this, _: &PreviousRestart, _, cx| {
+                    this.step_restart(false, cx);
+                }))
+        })
     }
 
     /// Handles stepping through the queens while a board shows some.

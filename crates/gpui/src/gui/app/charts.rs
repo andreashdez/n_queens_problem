@@ -93,6 +93,34 @@ impl NQueensApp {
         }
     }
 
+    /// Whether there is a restart to pin.
+    pub(super) fn can_step_restarts(&self) -> bool {
+        self.can_step_samples() && !self.history.restarts().is_empty()
+    }
+
+    /// Pins the next restart after the pinned sample, or the one before it unless
+    /// `forward`, wrapping around. Without a pin, it starts at the first or the last.
+    pub(super) fn step_restart(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let restarts = self.history.restarts();
+        let pinned = self.timeline.pin.map(|pin| pin.iteration);
+        let next = if forward {
+            let after = pinned.map_or(0, |pin| restarts.partition_point(|&at| at <= pin));
+            restarts.get(after).or_else(|| restarts.first())
+        } else {
+            let before = pinned.map_or(restarts.len(), |pin| {
+                restarts.partition_point(|&at| at < pin)
+            });
+            restarts[..before].last().or_else(|| restarts.last())
+        };
+        let Some(&iteration) = next else {
+            return;
+        };
+        let index = self
+            .history
+            .partition_point(|sample| sample.iteration < iteration);
+        self.pin_sample(self.history[index], cx);
+    }
+
     /// Keep a stepped pin visible even when the plot is zoomed in.
     fn pin_sample(&mut self, sample: Sample, cx: &mut Context<Self>) {
         let span = self.visible_span();
@@ -262,8 +290,11 @@ impl NQueensApp {
             let latest = *self.history.last().expect("nonempty progress");
             let sample = hovered.unwrap_or(latest);
             description = format!(
-                "Conflicts by {unit}: best {}, average {:.1} at {unit} {}",
-                sample.best_conflicts, sample.average_conflicts, sample.iteration
+                "Conflicts by {unit}: best {}, average {:.1} at {unit} {}{}",
+                sample.best_conflicts,
+                sample.average_conflicts,
+                sample.iteration,
+                if sample.restarted { ", a restart" } else { "" }
             );
             read = Some(sample);
             let buckets = self.history.buckets(span);

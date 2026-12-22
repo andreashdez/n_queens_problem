@@ -197,7 +197,8 @@ impl NQueensApp {
         .when(width >= 420.0, |button| button.child("Restarts"))
         .tooltip(tip(
             theme,
-            "Toggle restart markers · Saved samples can combine several restarts",
+            "Toggle restart markers · T and ⇧T pin the next and previous restart · \
+             Saved samples can combine several restarts",
         ))
         .on_click(cx.listener(|this, _, _, cx| {
             this.chart_view.shown.restarts = !this.chart_view.shown.restarts;
@@ -324,11 +325,14 @@ impl NQueensApp {
                         )
                     })
             };
-            let text: SharedString = format!("Pinned · {}", group_digits(pin.iteration)).into();
+            let kind = if pin.restarted { "Restart" } else { "Pinned" };
+            let text: SharedString = format!("{kind} · {}", group_digits(pin.iteration)).into();
             row = row
                 .child(
                     div()
                         .id("chart-pin")
+                        .role(Role::Label)
+                        .aria_label(text.clone())
                         .flex_shrink_1()
                         .min_w(px(0.0))
                         .truncate()

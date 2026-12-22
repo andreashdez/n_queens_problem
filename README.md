@@ -95,7 +95,7 @@ The app caches changes to the best board within an 8 MiB budget. Runs reopened f
 
 - **Log scale** (on by default) keeps small best counts readable next to the population average. While every count shown is 10 or more, the axis starts just below the lowest one instead of at 0.
 - Click a legend entry to hide or show its series. Collapse **Diversity** to give conflicts more space. The headings still show the average and the diversity at the cursor; the statistics beside the board show the epoch or pass and the best count.
-- **Restarts** toggles the triangular markers. Hover over one for its iteration or the range it covers. Zoom in to separate nearby markers. Saved history can combine several restarts into one sample.
+- **Restarts** toggles the triangular markers. Hover over one for its iteration or the range it covers, or press **T** and **Shift-T** to pin the next or previous restart; the line below the plots names it. Zoom in to separate nearby markers. Saved history can combine several restarts into one sample.
 - In **Compare A/B**, hover to see both best counts. A dash means the run has already ended. Click **Differences** to collapse or expand the settings table.
 
 ### Run history
@@ -157,6 +157,7 @@ Tab to the board to explore it by keyboard. The arrows move an outline from squa
 | Q / ⇧Q | Inspect the next / previous queen |
 | A / ⇧A | Inspect the next / previous attacked queen |
 | , / . | Pin the previous / next recorded sample |
+| T / ⇧T | Pin the next / previous restart |
 | ⌘= / ⌘− | Zoom the board in or out |
 | ⌘0 | Fit the whole board |
 | ⌘E | Export CSV |

@@ -2166,6 +2166,58 @@ fn the_focused_divider_resizes_the_sidebar(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn t_steps_through_the_restarts_and_names_them(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    app.update(cx, |app, cx| {
+        app.config = RunConfig::new(Solver::MinConflicts, 6, 1);
+        app.run(cx);
+    });
+    settle(cx);
+    let restarts = app.read_with(cx, |app, _| app.history.restarts().to_vec());
+    let [first, second, .., last] = restarts[..] else {
+        panic!("too few restarts to step through: {restarts:?}");
+    };
+    let mut pin = |key| {
+        press(key, cx);
+        let pin = app.read_with(cx, |app, _| app.timeline.pin.unwrap());
+        let kind = if pin.restarted { "Restart" } else { "Pinned" };
+        let name = format!("{kind} · {}", group_digits(pin.iteration));
+        let tree = accessibility_tree(cx);
+        let nodes = tree["nodes"].as_object().unwrap();
+        assert!(
+            nodes
+                .values()
+                .any(|node| node["aria"]["label"] == name.as_str()),
+            "nothing is named {name}"
+        );
+        (pin.iteration, pin.restarted)
+    };
+    assert_eq!(pin("t"), (first, true));
+    assert_eq!(pin("t"), (second, true));
+    assert_eq!(pin("shift-t"), (first, true));
+    assert_eq!(pin("shift-t"), (last, true), "it wraps around");
+    assert_eq!(pin("t"), (first, true));
+    assert_eq!(pin(","), (first - 1, false));
+    assert_eq!(pin("t"), (first, true));
+
+    // Zoomed in, the chart moves to show the restart.
+    app.update(cx, |app, cx| {
+        app.chart_span = Some(Span {
+            start: 0.0,
+            end: f64::from(last) - 1.0,
+        });
+        cx.notify();
+    });
+    press("shift-t", cx);
+    app.read_with(cx, |app, _| {
+        let span = app.chart_span.unwrap();
+        assert!((span.start..=span.end).contains(&f64::from(last)));
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn comma_and_period_step_the_pinned_sample(cx: &mut TestAppContext) {
     let (app, cx) = narrow_window(cx, 700.0);
     app.update(cx, NQueensApp::run);
