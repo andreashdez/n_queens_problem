@@ -35,6 +35,13 @@ impl NQueensApp {
                 SideTab::Batch => self.render_batch(panel, theme, cx),
             });
 
+        // Drop the action label before compacting the tabs. A running batch
+        // needs a little more room for its indicator at both breakpoints.
+        let full_tabs_width = if self.batch.is_running() {
+            420.0
+        } else {
+            400.0
+        };
         div()
             .debug_selector(|| "controls-panel".to_owned())
             .flex_shrink_1()
@@ -47,8 +54,8 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .child(self.panel_header(
                 Panel::Controls,
-                self.render_side_tabs(width, theme, cx),
-                self.render_side_action(width, theme, cx),
+                self.render_side_tabs(width < full_tabs_width, theme, cx),
+                self.render_side_action(width >= full_tabs_width + 20.0, theme, cx),
                 theme,
                 cx,
             ))
@@ -70,17 +77,10 @@ impl NQueensApp {
     /// The button beside the tabs: Defaults for the settings, Clear otherwise.
     fn render_side_action(
         &self,
-        width: f32,
+        show_label: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        // Leave room for the history count and the running batch indicator.
-        let show_label = width
-            >= if self.batch.is_running() {
-                420.0
-            } else {
-                400.0
-            };
         match self.side_tab {
             SideTab::Settings if !self.is_idle() => button_base("settings-locked")
                 .text_color(rgb(theme.muted_text))

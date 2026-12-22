@@ -723,6 +723,35 @@ fn panels_toggle_independently_and_focus_temporarily_hides_the_layout(cx: &mut T
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn narrowing_controls_hides_defaults_label_before_shrinking_tabs(cx: &mut TestAppContext) {
+    let (app, view) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    view.simulate_resize(gpui::size(px(1220.0), px(920.0)));
+    let header = |width, view: &mut VisualTestContext| {
+        app.update(view, |app, cx| {
+            app.panels.sidebar_width = Some(width);
+            cx.notify();
+        });
+        settle(view);
+        let tabs = view.debug_bounds("side-tabs").unwrap();
+        let defaults = view.debug_bounds("defaults").unwrap();
+        assert!(tabs.right() <= defaults.left());
+        (tabs.size.width, defaults.size.width)
+    };
+    let wide = header(420.0, view);
+    let middle = header(410.0, view);
+    let narrow = header(390.0, view);
+    assert_eq!(middle.0, wide.0);
+    assert!(middle.1 < wide.1);
+    assert!(narrow.0 < middle.0);
+    assert_eq!(narrow.1, middle.1);
+    assert_eq!(header(410.0, view), middle);
+    assert_eq!(header(420.0, view), wide);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn shared_width_fits_the_window_restores_and_resets(cx: &mut TestAppContext) {
     let (app, view) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
