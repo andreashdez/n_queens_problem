@@ -249,7 +249,21 @@ impl BoardView {
         if self.options.guides {
             coordinates::guides(self, bounds, window);
         }
-        let piece = |column, row| self.piece_bounds(column, row, side, &rows, square);
+        let piece = |column, row| {
+            if side >= MIN_QUEEN_SQUARE {
+                let mut cell = queen_cell(view, bounds.origin, side, column, row);
+                if let Some((previous, remaining)) = &self.animation.slide
+                    && let Some(&from) = previous.board.get_positions().get(column)
+                    && rows.contains(&row)
+                    && rows.contains(&usize::from(from))
+                {
+                    cell.origin.y += px((f32::from(from) - as_f32(row)) * side * remaining);
+                }
+                cell
+            } else {
+                square(column, row)
+            }
+        };
         let selected = self.selected.and_then(|column| {
             let row = usize::from(*positions.get(column)?);
             (row < squares).then_some((column, row))
@@ -295,7 +309,7 @@ impl BoardView {
             }
         }
         if side >= MIN_QUEEN_SQUARE {
-            self.paint_queens(&queens, window, cx);
+            self.paint_queens(&queens, side, window, cx);
         } else if side >= MIN_CHECKER_SQUARE {
             self.paint_dots(&queens, px(side * DOT_SCALE), window);
         } else if side >= MIN_MARKER_SQUARE {
@@ -348,29 +362,6 @@ impl BoardView {
         window.paint_quad(outline(focus, self.colors.selection));
     }
 
-    /// The badge and attacker outline move with the piece. A zoomed view never
-    /// slides a queen in from outside the board.
-    fn piece_bounds(
-        &self,
-        column: usize,
-        row: usize,
-        side: f32,
-        rows: &Range<usize>,
-        square: impl Fn(usize, usize) -> Bounds<Pixels>,
-    ) -> Bounds<Pixels> {
-        let mut bounds = square(column, row);
-        if side >= MIN_QUEEN_SQUARE
-            && let Some((previous, remaining)) = &self.animation.slide
-            && let Some(&from) = previous.board.get_positions().get(column)
-            && rows.contains(&row)
-            && rows.contains(&usize::from(from))
-        {
-            let origin = square(column, usize::from(from));
-            bounds.origin.y += (origin.top() - bounds.top()) * *remaining;
-        }
-        bounds
-    }
-
     fn paint_diagonals(
         &self,
         squares: impl Iterator<Item = Bounds<Pixels>>,
@@ -402,11 +393,16 @@ impl BoardView {
         }
     }
 
-    fn paint_queens(&self, queens: &[(usize, Bounds<Pixels>, u32)], window: &mut Window, cx: &App) {
+    fn paint_queens(
+        &self,
+        queens: &[(usize, Bounds<Pixels>, u32)],
+        side: f32,
+        window: &mut Window,
+        cx: &App,
+    ) {
         let safe = rgb(self.colors.queen);
         let attacked = rgb(self.colors.attacked);
         for &(column, square, conflicts) in queens {
-            let side = f32::from(square.size.width);
             let emphasis = self.emphasis(column);
             let (_, attack) = self.animation.attack(column, conflicts);
             let backdrop =
@@ -418,17 +414,8 @@ impl BoardView {
                 window.paint_quad(backdrop(rgb(self.colors.solved).alpha(0.32 * opacity)));
             }
             let ink = safe.blend(attacked.alpha(attack)).alpha(emphasis);
-            // Reserve the same corner on every square so changing counts never
-            // resize or nudge a queen. Only compact squares need a lateral shift.
-            let icon = if self.options.badges && side >= MIN_BADGE_SQUARE {
-                let compact = ((44.0 - side) / 18.0).clamp(0.0, 1.0);
-                let offset = point(px(-2.0 * compact), px(side * 0.04 + 2.0 * compact));
-                square.inset(px(side * 0.07 + 0.8 * compact)) + offset
-            } else {
-                square
-            };
             pieces::paint(
-                icon,
+                queen_icon(square, self.options.badges),
                 self.options.style,
                 ink,
                 rgb(self.colors.rim).alpha(emphasis),
@@ -561,6 +548,29 @@ fn heat_shade(count: u32, fullest: u32) -> Option<usize> {
         .saturating_mul(shades)
         .div_ceil(usize::try_from(fullest).ok()?.max(1));
     Some(shade.clamp(1, shades) - 1)
+}
+
+/// The checker needs shared integer edges; artwork needs the same continuous
+/// scale in every column, even when adjacent cells round to different widths.
+fn queen_cell(
+    view: Viewport,
+    origin: Point<Pixels>,
+    side: f32,
+    column: usize,
+    row: usize,
+) -> Bounds<Pixels> {
+    let x = (as_f32(column) - view.left) * side;
+    let y = (as_f32(row) - view.top) * side;
+    Bounds::new(origin + point(px(x), px(y)), size(px(side), px(side)))
+}
+
+/// Reserve a fixed fraction for badges even when zoom hides their numbers.
+fn queen_icon(cell: Bounds<Pixels>, badges: bool) -> Bounds<Pixels> {
+    if !badges {
+        return cell;
+    }
+    let side = cell.size.width;
+    cell.inset(side * 0.08) + point(side * -0.03, side * 0.07)
 }
 
 fn pixel_marker(square: Bounds<Pixels>, minimum: Pixels) -> Bounds<Pixels> {
@@ -754,6 +764,37 @@ const fn floor_index(value: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queens_keep_their_scale_and_anchor_across_the_badge_cutoff() {
+        let view = Viewport::full(64).zoom(point(0.37, 0.59), 0.25);
+        let origin = point(px(31.0), px(19.0));
+        for badges in [false, true] {
+            let geometry = |side, column, row| {
+                let cell = queen_cell(view, origin, side, column, row);
+                let icon = queen_icon(cell, badges);
+                let offset = icon.center() - cell.center();
+                [
+                    icon.size.width / px(side),
+                    icon.size.height / px(side),
+                    offset.x / px(side),
+                    offset.y / px(side),
+                ]
+            };
+            let reference = geometry(50.0, 20, 31);
+            for side in [14.0, 25.49, 25.99, 26.0, 26.01, 26.51, 43.99, 44.01] {
+                for (column, row) in [(20, 31), (21, 33), (28, 35)] {
+                    for (actual, expected) in geometry(side, column, row).into_iter().zip(reference)
+                    {
+                        assert!(
+                            (actual - expected).abs() < 1e-5,
+                            "side {side}, column {column}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn edges_span_the_board_without_gaps() {

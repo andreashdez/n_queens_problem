@@ -3,6 +3,7 @@
 
 use gpui::{
     App, Bounds, Pixels, Rgba, TransformationMatrix, Window, canvas, point, prelude::*, px, rgb,
+    size,
 };
 
 use crate::gui::theme::{BoardColors, QueenStyle};
@@ -79,29 +80,36 @@ pub(super) fn paint(
         QueenStyle::Modern => &MODERN,
         QueenStyle::Outline => &OUTLINE,
     };
-    let mut layer = |bounds, name: &'static str, svg, color: Rgba| {
-        if let Err(error) = window.paint_svg(
-            bounds,
-            name.into(),
-            Some(svg),
-            TransformationMatrix::default(),
-            color.into(),
-            cx,
-        ) {
+    // GPUI snaps both SVG edges before rasterizing. Use a shared square mask
+    // and let the sprite transform carry the fractional position and scale.
+    let scale = window.scale_factor();
+    let width = f32::from(bounds.size.width) * scale;
+    let raster = (width / 8.0).ceil() * 8.0;
+    let side = px(raster / scale);
+    let mask = Bounds::new(point(px(0.0), px(0.0)), size(side, side));
+    let ratio = width / raster;
+    let mut layer = |origin: gpui::Point<Pixels>, name: &'static str, svg, color: Rgba| {
+        let transform = TransformationMatrix::default()
+            .translate(origin.scale(scale))
+            .scale(size(ratio, ratio));
+        if let Err(error) =
+            window.paint_svg(mask, name.into(), Some(svg), transform, color.into(), cx)
+        {
             log::warn!("could not paint queen: {error}");
         }
     };
-    if bounds.size.width >= px(30.0) {
+    let shadow = ((bounds.size.width - px(26.0)) / px(8.0)).clamp(0.0, 1.0);
+    if shadow > 0.0 {
         let drop = (bounds.size.height * 0.025).min(px(2.0));
         layer(
-            bounds + point(px(0.0), drop),
+            bounds.origin + point(px(0.0), drop),
             art.rim_name,
             art.rim,
-            rgb(0x18_10_10).alpha(0.22 * ink.a),
+            rgb(0x18_10_10).alpha(0.22 * ink.a * shadow),
         );
     }
-    layer(bounds, art.rim_name, art.rim, rim);
-    layer(bounds, art.name, art.face, ink);
+    layer(bounds.origin, art.rim_name, art.rim, rim);
+    layer(bounds.origin, art.name, art.face, ink);
 }
 
 pub fn queen_preview(style: QueenStyle, colors: BoardColors) -> impl IntoElement {
