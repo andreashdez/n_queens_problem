@@ -1,9 +1,11 @@
 //! Buttons that drop down a list floating over the window: pickers, row actions,
 //! and toolbar menus.
-//! A list takes ↑ ↓ to move its highlight, skipping rows
+//! A list takes ↑ ↓ (also ← → within the appearance gallery) to move its highlight, skipping rows
 //! that cannot be picked now, Enter or Space to pick the highlighted row, and Esc to
 //! close; a click elsewhere closes it too, since the window takes focus back from the
 //! list. One list is open at a time.
+
+mod appearance;
 
 use gpui::{
     Anchor, Context, Div, MouseButton, SharedString, Stateful, Window, anchored, deferred, div,
@@ -19,19 +21,24 @@ use super::{
     keys::{
         DROPDOWN_CONTEXT,
         actions::{
-            CloseDropdown, HighlightNext, HighlightPrevious, OpenPresetActions, PickHighlighted,
+            CloseDropdown, HighlightLeft, HighlightNext, HighlightPrevious, HighlightRight,
+            PickHighlighted,
         },
     },
-    toolbar::{Menu, Tool, board_swatch},
+    toolbar::{Menu, Tool},
 };
-use crate::gui::{
-    presets::Preset,
-    theme::{BoardTheme, Theme, ThemeChoice},
-    widgets::tip,
-};
+use crate::gui::{presets::Preset, theme::Theme, widgets::tip};
 
 /// The width of the check mark column, so the labels line up.
 const CHECK_WIDTH: f32 = 16.0;
+
+#[derive(Clone, Copy)]
+enum Arrow {
+    Up,
+    Down,
+    Left,
+    Right,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dropdown {
@@ -157,16 +164,14 @@ impl NQueensApp {
         }
     }
 
-    /// Moves the highlight by `step` rows, skipping the ones that cannot be picked and
-    /// staying put when no such row lies that way.
-    fn move_highlight(&mut self, step: isize, cx: &mut Context<Self>) {
+    /// Skip disabled items and stop at the edge of the list or gallery.
+    fn move_highlight(&mut self, arrow: Arrow, cx: &mut Context<Self>) {
         let Some(open) = self.dropdown else {
             return;
         };
         let mut row = open.highlight;
-        while let Some(next) = row
-            .checked_add_signed(step)
-            .filter(|next| *next < open.which.len(self))
+        while let Some(next) =
+            appearance::neighbor(open.which, row, arrow).filter(|next| *next < open.which.len(self))
         {
             row = next;
             if open.which.row_enabled(self, row) {
@@ -263,21 +268,20 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let current = which.current(self);
+        let gallery = appearance::start(which);
         let rows = rows.into_iter().enumerate().map(|(index, row)| {
             let highlighted = index == highlight;
             let enabled = which.row_enabled(self, index);
             let tool = which.tool(index);
+            let item = Self::dropdown_item(which, index, enabled, cx);
+            if let Some(tool) = tool
+                && gallery.is_some_and(|first| index >= first)
+            {
+                return appearance::control(item, self, tool, row.label, highlighted, theme)
+                    .into_any_element();
+            }
             let checked = tool.map_or(current == Some(index), |item| item.checked(self));
-            let starts_group = index > 0
-                && matches!(
-                    tool,
-                    Some(
-                        Tool::Controls
-                            | Tool::Theme(ThemeChoice::System)
-                            | Tool::Board(BoardTheme::Walnut)
-                    )
-                );
-            let starts_group = starts_group
+            let starts_group = (index > 0 && matches!(tool, Some(Tool::Controls)))
                 || (matches!(which, Dropdown::History(_))
                     && matches!(
                         HistoryAction::ALL[index],
@@ -285,15 +289,7 @@ impl NQueensApp {
                     ))
                 || (matches!(which, Dropdown::Batch(_))
                     && matches!(BatchAction::ALL[index], BatchAction::Seed));
-            let row_div = div()
-                .id(("dropdown-row", index))
-                .debug_selector(move || match which {
-                    Dropdown::ManagePreset(item) => format!(
-                        "{} preset {item}",
-                        if index == 0 { "Rename" } else { "Delete" }
-                    ),
-                    _ => format!("dropdown-row-{index}"),
-                })
+            let row_div = item
                 .when(starts_group, |row| {
                     row.mt_1().border_t_1().border_color(rgb(theme.button))
                 })
@@ -329,12 +325,6 @@ impl NQueensApp {
                                 }))
                             },
                         )
-                        .map(|label| match tool {
-                            Some(Tool::Board(board)) => {
-                                label.items_center().child(board_swatch(board).mr_2())
-                            }
-                            _ => label,
-                        })
                         .map(|label| {
                             if which == Dropdown::Presets {
                                 label.min_w(px(0.0)).child(self.preset_details(
@@ -356,20 +346,6 @@ impl NQueensApp {
                         })
                         .child(key)
                 }));
-            let row_div = row_div.when(enabled, |row| {
-                row.cursor_pointer()
-                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                        if let Some(open) = &mut this.dropdown
-                            && open.highlight != index
-                        {
-                            open.highlight = index;
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.pick(which, index, window, cx)),
-                    )
-            });
             // Wrap a group title with its first item so scroll_to_item still uses row indices.
             let heading = match which {
                 Dropdown::Presets if index == 0 => Some(SharedString::from("Built-in")),
@@ -400,7 +376,43 @@ impl NQueensApp {
             }
         });
 
-        self.dropdown_surface(which, theme, cx).children(rows)
+        let list = self.dropdown_surface(which, theme, cx);
+        if let Some(start) = gallery {
+            appearance::layout(list, start, rows, theme)
+        } else {
+            list.children(rows)
+        }
+    }
+
+    fn dropdown_item(
+        which: Dropdown,
+        index: usize,
+        enabled: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(("dropdown-row", index))
+            .debug_selector(move || match which {
+                Dropdown::ManagePreset(item) => format!(
+                    "{} preset {item}",
+                    if index == 0 { "Rename" } else { "Delete" }
+                ),
+                _ => format!("dropdown-row-{index}"),
+            })
+            .when(enabled, |row| {
+                row.cursor_pointer()
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if let Some(open) = &mut this.dropdown
+                            && open.highlight != index
+                        {
+                            open.highlight = index;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.pick(which, index, window, cx)),
+                    )
+            })
     }
 
     fn dropdown_surface(
@@ -427,17 +439,20 @@ impl NQueensApp {
             .track_focus(&self.dropdown_focus)
             .key_context(DROPDOWN_CONTEXT)
             .on_action(cx.listener(|this, _: &HighlightPrevious, _, cx| {
-                this.move_highlight(-1, cx);
+                this.move_highlight(Arrow::Up, cx);
             }))
             .on_action(cx.listener(|this, _: &HighlightNext, _, cx| {
-                this.move_highlight(1, cx);
+                this.move_highlight(Arrow::Down, cx);
             }))
             .on_action(cx.listener(|this, _: &PickHighlighted, window, cx| {
                 if let Some(open) = this.dropdown {
                     this.pick(open.which, open.highlight, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &OpenPresetActions, window, cx| {
+            .on_action(cx.listener(|this, _: &HighlightLeft, _, cx| {
+                this.move_highlight(Arrow::Left, cx);
+            }))
+            .on_action(cx.listener(|this, _: &HighlightRight, window, cx| {
                 if let Some(OpenDropdown {
                     which: Dropdown::Presets,
                     highlight,
@@ -445,6 +460,8 @@ impl NQueensApp {
                     && let Some(index) = highlight.checked_sub(Preset::ALL.len())
                 {
                     this.toggle_dropdown(Dropdown::ManagePreset(index), window, cx);
+                } else {
+                    this.move_highlight(Arrow::Right, cx);
                 }
             }))
             .on_action(cx.listener(move |this, _: &CloseDropdown, window, cx| {

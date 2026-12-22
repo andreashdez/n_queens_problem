@@ -69,6 +69,12 @@ impl NQueensApp {
             hovered: None,
             theme,
             colors: self.board_theme.colors(),
+            options: super::BoardOptions {
+                coordinates: false,
+                guides: false,
+                badges: false,
+                ..self.board_options
+            },
         };
         let layout = Rc::clone(&self.board_layout);
         div()
@@ -101,8 +107,8 @@ impl NQueensApp {
                         board.paint(bounds, window, cx);
                         let frame = handle(view, bounds);
                         window.paint_quad(board::ring(bounds, px(1.0), board.colors.frame));
-                        window.paint_quad(fill(frame, rgb(theme.selection).alpha(0.16)));
-                        window.paint_quad(board::ring(frame, px(2.0), theme.selection));
+                        window.paint_quad(fill(frame, rgb(board.colors.selection).alpha(0.16)));
+                        window.paint_quad(board::ring(frame, px(2.0), board.colors.selection));
                     },
                 )
                 .size_full(),

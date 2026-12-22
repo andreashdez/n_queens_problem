@@ -58,15 +58,15 @@ Click the save icon beside **Preset** to name the current solver, board size and
 
 ### Inspect the board
 
-The legend below the board distinguishes safe queens from attacked ones. Hover over a square to see its column and row, counted from 1 at the top left. Attacked queens are red and show their attacker count in a cream-rimmed badge when the squares are large enough.
+The legend below the board distinguishes safe queens from attacked ones. Hover over a square to see its column and row, counted from 1 at the top left. The numbers along the top and left stay relative to the whole board as you zoom and pan. Attacked queens are red and show their attacker count in a cream-rimmed badge when the squares are large enough. On dense boards, queens become dots, then square markers. Below one pixel per square, a heatmap shows concentrations of attacked queens over individual safe pixels. Zoom in to inspect them.
 
 Click a queen to see its position, how many queens attack it, and their coordinates. Scroll horizontally through a long list of attackers. A blue tint and inset outline mark the selected queen. Soft blue highlights trace its diagonals and red outlines mark its attackers. The selection follows the column as the solver runs. A zoomed view follows the selected queen if it moves off-screen, unless you pan away. Click the queen again or click an empty square to clear the selection. Esc also clears it when the run is over.
 
-Lines connect a selected queen to its attackers. Click an attacker's coordinates to select it and bring it into view. On boards up to 64×64, turn on **Lines** to see every attacking pair, even without a selection. **Lines** and **Threats** can be used together. On narrow boards, hover over the icons for their labels.
+Lines connect a selected queen to its attackers. Other queens dim, and arrows at the edge point toward attackers outside the view. Click an attacker's coordinates to select it and bring it into view. On boards up to 64×64, turn on **Lines** to see every attacking pair, even without a selection. **Lines** and **Threats** can be used together. On narrow boards, hover over the icons for their labels.
 
 **Threats** shades each square by the number of queens attacking it along its row, column and diagonals. A queen never counts itself. The color key runs from 0 to 5 or more. Hover for an exact count, even on a large board. Zoom in to 96 squares across or fewer to see the colors.
 
-During **Step** and **10/s** playback, queens glide between rows and flash green briefly when they become safe. Faster speeds and dense boards update the pieces instantly. The frame pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
+During **Step** and **10/s** playback, queens glide between rows, conflict colors and badges fade in and out, and newly safe squares briefly turn green. Faster speeds and dense boards update the pieces instantly. The frame turns green and pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
 
 The red badge counts **attacked queens** on the displayed board, not pairs. A green check marks a solution. Use the arrows around the badge or **Tab** and **Shift-Tab** to inspect the next or previous attacked queen. When zoomed in, the view moves to the inspected queen.
 
@@ -126,9 +126,9 @@ If the CSV cannot be saved, an alert says why.
 
 ### Theme and saved settings
 
-Use **Appearance** (the sliders icon) or the **View** menu to choose **Walnut** (the default), **Sage**, or **Slate**. You can switch board colors during a run without changing the search, zoom, or selected queen. The rounded frame glows green when the board is solved.
+Use **Appearance** (the sliders icon) or the **View** menu to choose **Walnut** (the default), **Sage**, **Slate**, **Maple**, **Graphite**, or **Midnight**. Graphite and Midnight use light queens. The window can independently follow the **System** theme or stay **Dark** or **Light**. The title bar always follows the system.
 
-The same menu lets the window follow the **System theme** or stay **Dark** or **Light**. The title bar always follows the system.
+In **Appearance**, choose **Classic**, **Modern**, or **Outline** queens. Toggle **Coordinates**, **Row and column guides on hover**, and **Conflict badges** independently. Guides also mark a selected queen's row and column. Use the arrow keys to navigate the gallery, Enter or Space to choose, and Esc to dismiss. The app remembers these choices. Changing them preserves the run, zoom, and selection.
 
 The app remembers the run settings, speed, board colors, window theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. The run history is saved beside it in `history.json`. Missing or invalid values in either file fall back to the defaults; delete a file to start over. If a file is not valid JSON, the app starts without it and keeps the old file with a `.json.bad` extension.
 

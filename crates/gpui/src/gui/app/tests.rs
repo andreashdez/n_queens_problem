@@ -908,7 +908,7 @@ fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(1160.0), px(540.0)));
     settle(cx);
     slots(cx);
-    cx.simulate_keystrokes("down enter");
+    cx.simulate_keystrokes("right enter");
     settle(cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.theme_choice),
@@ -977,7 +977,7 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
     );
     open(Dropdown::Tools(Menu::Appearance), cx);
     assert_eq!(highlight(cx), Some(0));
-    cx.simulate_keystrokes("down enter");
+    cx.simulate_keystrokes("right enter");
     assert_eq!(
         app.read_with(cx, |app, _| app.theme_choice),
         ThemeChoice::Dark
@@ -1479,7 +1479,13 @@ fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
         app.apply_preset(Preset::MinConflicts, cx);
         app.select_speed(Speed::Fast, cx);
         app.select_theme(ThemeChoice::Light, cx);
-        app.select_board_theme(BoardTheme::Slate, cx);
+        app.select_board_theme(BoardTheme::Midnight, cx);
+        app.board_options = BoardOptions {
+            style: crate::gui::theme::QueenStyle::Outline,
+            coordinates: false,
+            guides: true,
+            badges: false,
+        };
     });
     assert!(!path.exists(), "nothing is written before the save delay");
     // Changes are written together once the save delay has passed.
@@ -1489,7 +1495,11 @@ fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
     let saved = Store::new(path.clone()).load();
     assert_eq!(saved.speed, "fast");
     assert_eq!(saved.theme, "light");
-    assert_eq!(saved.board_theme, "slate");
+    assert_eq!(saved.board_theme, "midnight");
+    assert_eq!(
+        saved.board_options,
+        app.read_with(cx, |app, _| app.board_options)
+    );
     assert!(saved.window_width.is_some());
     let expected = app.read_with(cx, |app, _| app.config);
     assert_eq!(saved.run.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE), expected);
@@ -1499,7 +1509,8 @@ fn settings_changes_are_saved_and_restored(cx: &mut TestAppContext) {
         assert_eq!(app.config, expected);
         assert_eq!(app.speed, Speed::Fast);
         assert_eq!(app.theme_choice, ThemeChoice::Light);
-        assert_eq!(app.board_theme, BoardTheme::Slate);
+        assert_eq!(app.board_theme, BoardTheme::Midnight);
+        assert_eq!(app.board_options, saved.board_options);
         assert!(app.store.is_none(), "an app without a store saves nothing");
     });
 
@@ -2568,6 +2579,8 @@ fn the_board_palette_can_change_while_inspecting_a_run(cx: &mut TestAppContext) 
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
     cx.simulate_keystrokes("tab cmd-=");
+    // Let the selection finish fading in before waiting for a quiet frame.
+    cx.executor().advance_clock(Duration::from_millis(200));
     let (progress, selected, viewport) = app.read_with(cx, |app, _| {
         assert_eq!(app.board_theme, BoardTheme::Walnut);
         assert!(app.is_paused());
@@ -2580,7 +2593,7 @@ fn the_board_palette_can_change_while_inspecting_a_run(cx: &mut TestAppContext) 
     settle(cx);
     let toggle = cx.debug_bounds("appearance").unwrap();
     cx.simulate_click(toggle.center(), Modifiers::none());
-    cx.simulate_keystrokes("down down down down enter");
+    cx.simulate_keystrokes("down right enter");
     app.read_with(cx, |app, _| {
         assert_eq!(app.board_theme, BoardTheme::Sage);
         assert_eq!(app.theme_choice, ThemeChoice::System);
@@ -2594,6 +2607,37 @@ fn the_board_palette_can_change_while_inspecting_a_run(cx: &mut TestAppContext) 
         app.read_with(cx, |app, _| app.board_theme),
         BoardTheme::Sage
     );
+    let original = app.read_with(cx, |app, _| app.board_bounds.get().unwrap());
+    for id in [
+        "dropdown-row-8",
+        "dropdown-row-11",
+        "dropdown-row-12",
+        "dropdown-row-13",
+        "dropdown-row-14",
+    ] {
+        cx.simulate_click(toggle.center(), Modifiers::none());
+        settle(cx);
+        let item = cx.debug_bounds(id).expect(id);
+        cx.simulate_click(item.center(), Modifiers::none());
+        settle(cx);
+    }
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.board_theme, BoardTheme::Midnight);
+        assert_eq!(
+            app.saved().board_options,
+            BoardOptions {
+                style: crate::gui::theme::QueenStyle::Outline,
+                coordinates: false,
+                guides: true,
+                badges: false,
+            }
+        );
+        assert!(app.board_bounds.get().unwrap().size.width > original.size.width);
+        assert_eq!(app.theme_choice, ThemeChoice::System);
+        assert_eq!(selected, app.selected_queen);
+        assert_eq!(viewport, app.viewport());
+        assert!(Rc::ptr_eq(&progress, app.progress.as_ref().unwrap()));
+    });
     cx.dispatch_action(super::keys::actions::BoardSlate);
     app.read_with(cx, |app, _| {
         assert_eq!(app.board_theme, BoardTheme::Slate);

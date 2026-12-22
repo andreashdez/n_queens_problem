@@ -153,6 +153,7 @@ impl NQueensApp {
                 |line| line.child(self.threat_key().debug_selector(|| "threat-key".to_owned())),
             )
             .when(!self.overlays.threats && selected.is_none(), |line| {
+                let colors = self.board_theme.colors();
                 let legend = |color, name: &'static str| {
                     div()
                         .flex()
@@ -164,12 +165,12 @@ impl NQueensApp {
                                 .rounded_full()
                                 .bg(rgb(color))
                                 .border_1()
-                                .border_color(rgb(self.board_theme.colors().light)),
+                                .border_color(rgb(colors.rim)),
                         )
                         .child(name)
                 };
-                line.child(legend(theme.queen, "Safe"))
-                    .child(legend(theme.attacked_queen, "Attacked"))
+                line.child(legend(colors.queen, "Safe"))
+                    .child(legend(colors.attacked, "Attacked"))
             })
             .when_some(selected, |line, (column, row)| {
                 line.child(self.selection_line(column, row, attackers, narrow, theme, cx))

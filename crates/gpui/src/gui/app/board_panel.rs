@@ -11,27 +11,28 @@ use gpui::{
 };
 use n_queens_problem::{ga::StopReason, run::Progress};
 
-use super::{NQueensApp, SCROLL_LINE, Speed, ZOOM_PER_PIXEL, inspector::INSPECTOR_HEIGHT};
+use super::{
+    NQueensApp, SCROLL_LINE, Speed, ZOOM_PER_PIXEL, inspector::INSPECTOR_HEIGHT, solver_label,
+};
 use crate::gui::{
     board::{self, BoardView, Viewport},
     theme::Theme,
+    widgets::board_size,
 };
 
 /// The smallest side the board shrinks to in a short window; it grows to fill a
 /// larger one.
-const MIN_BOARD_PIXELS: f32 = 360.0;
-/// The frame drawn around the board, wide enough to read as solved in its color.
-const BORDER: f32 = 3.0;
-const FRAME_RADIUS: f32 = 8.0;
-const MIN_FRAMED_PIXELS: f32 = MIN_BOARD_PIXELS + BORDER + BORDER;
+const MIN_FRAMED_PIXELS: f32 = 366.0;
+const BORDER: f32 = 5.0;
+const FRAME_RADIUS: f32 = 10.0;
+const LABEL_WIDTH: f32 = 34.0;
+const LABEL_HEIGHT: f32 = 20.0;
 /// The gap between the stats stack and the board beside it.
 pub(super) const STACK_GAP: f32 = 16.0;
 /// The gap between the control bar, the board, and a stats row under it.
 pub(super) const GAP: f32 = 16.0;
 /// How far the pointer may move with the button down and still click a square.
 const DRAG_THRESHOLD: f32 = 4.0;
-/// The opacity of the panel color behind the prompt on an empty board.
-const PLACEHOLDER_ALPHA: u32 = 0xe6;
 
 /// Where a press on the board started: dragging pans from there, and a press that
 /// stays put is a click.
@@ -217,6 +218,93 @@ impl NQueensApp {
         }
     }
 
+    fn board_prompt(&self, theme: &Theme) -> Option<Div> {
+        let shortcut = |key: &'static str, action: &'static str| {
+            div()
+                .flex()
+                .gap_1()
+                .items_center()
+                .child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(theme.button))
+                        .border_1()
+                        .border_color(rgb(theme.muted_text).alpha(0.35))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(key),
+                )
+                .child(action)
+        };
+        let message = if self.timeline.unavailable {
+            "Board unavailable".to_owned()
+        } else if self.timeline.loading() {
+            "Reconstructing board…".to_owned()
+        } else if self.progress.is_none() && self.is_idle() && self.error.is_none() {
+            format!(
+                "{} · {}",
+                board_size(self.config.size),
+                solver_label(self.config.solver)
+            )
+        } else {
+            return None;
+        };
+        let colors = self.board_theme.colors();
+        let card = div()
+            .debug_selector(|| "board-prompt".into())
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_3()
+            .px_5()
+            .py_4()
+            .rounded_xl()
+            .shadow_md()
+            .border_1()
+            .border_color(rgb(theme.text).alpha(0.12))
+            .bg(rgb(theme.panel).alpha(0.95))
+            .text_color(rgb(theme.text))
+            .text_sm()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(
+                        div()
+                            .rounded_md()
+                            .p_1()
+                            .bg(rgb(colors.light))
+                            .child(board::queen_preview(self.board_options.style, colors)),
+                    )
+                    .child(message),
+            )
+            .child(div().flex().gap_4().items_center().text_xs().map(|row| {
+                if self.timeline.inspecting() {
+                    row.child(shortcut("Esc", "Return to latest"))
+                } else {
+                    row.child(shortcut("Space", "Run"))
+                        .child(shortcut("→", "Step"))
+                }
+            }));
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .when(self.board_options.coordinates, |layer| {
+                    layer.pl(px(LABEL_WIDTH)).pt(px(LABEL_HEIGHT))
+                })
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(card),
+        )
+    }
+
     fn board_canvas(
         &mut self,
         hovered: Option<(usize, usize)>,
@@ -224,42 +312,28 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> gpui::Stateful<Div> {
-        let message = if self.timeline.unavailable {
-            Some("This board could not be reconstructed · Esc to return")
-        } else if self.timeline.loading() {
-            Some("Reconstructing board…")
-        } else if self.progress.is_none() && self.is_idle() && self.error.is_none() {
-            Some("Press Space or click Run to place the queens")
-        } else {
-            None
-        };
-        let placeholder = message.map(|message| {
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .px_3()
-                        .py_1()
-                        .rounded_md()
-                        .bg(rgba((theme.panel << 8) | PLACEHOLDER_ALPHA))
-                        .text_color(rgb(theme.text))
-                        .child(message),
-                )
-        });
+        let placeholder = self.board_prompt(theme);
         if cx.reduce_motion() {
             self.reset_motion();
         }
+        let now = cx.background_executor().now();
+        let animate =
+            !cx.reduce_motion() && (!self.is_playing() || self.playback_speed() == Speed::Slow);
+        let selected = self.board_motion.focus(self.selected_queen, now, animate);
+        let attackers = if selected == self.selected_queen {
+            attackers
+        } else {
+            selected.map_or_else(Vec::new, |column| {
+                board::attackers(self.positions(), column)
+            })
+        };
+        let options = self.board_options;
         let board = BoardView {
-            animation: self.board_motion.frame(cx.background_executor().now()),
+            animation: self.board_motion.frame(now),
             viewport: self.viewport(),
             progress: self.displayed().cloned(),
-            selected: self.selected_queen,
+            selected,
+            options,
             attackers,
             overlays: self.overlays,
             hovered,
@@ -301,7 +375,7 @@ impl NQueensApp {
             .child(
                 canvas(
                     move |bounds, _, _| {
-                        let frame = centered_square(bounds);
+                        let frame = board_frame(bounds, options.coordinates);
                         let squares = frame.inset(px(BORDER));
                         board_bounds.set(Some(squares));
                         (frame, squares)
@@ -412,24 +486,38 @@ fn paint_board(
         .as_deref()
         .is_some_and(|p| p.stop_reason == Some(StopReason::Solved));
     let frame_color = if solved {
-        board.theme.solved
+        board.colors.solved
     } else {
         board.colors.frame
     };
     if board.animation.active() {
         window.request_animation_frame();
     }
-    paint_frame(
-        frame,
-        frame_color,
-        solved,
-        board.animation.pulse.unwrap_or_default(),
-        window,
-    );
+    let radius = px(FRAME_RADIUS);
+    let shadow = BoxShadow::new(px(0.0), px(4.0), rgb(board.colors.frame).alpha(0.23).into())
+        .blur_radius(px(11.0));
+    let contact = BoxShadow::new(px(0.0), px(1.0), rgba(0x0000_0024).into()).blur_radius(px(3.0));
+    window.paint_drop_shadows(frame, radius.into(), &[shadow, contact]);
+    if solved && let Some(pulse) = board.animation.pulse {
+        let glow = BoxShadow::new(
+            px(0.0),
+            px(0.0),
+            rgb(frame_color).alpha(0.38 * pulse).into(),
+        )
+        .blur_radius(px(10.0))
+        .spread_radius(px(3.0 * pulse));
+        window.paint_drop_shadows(frame, radius.into(), &[glow]);
+    }
+    window.paint_quad(fill(frame, rgb(frame_color)).corner_radii(radius));
     board.paint(squares, window, cx);
     // Draw over the clipped board so the inner corners stay round
     // even when a zoomed square or selection reaches an edge.
     window.paint_quad(board::ring(frame, px(BORDER), frame_color).corner_radii(px(FRAME_RADIUS)));
+    window.paint_quad(
+        board::ring(squares.dilate(px(1.0)), px(1.0), board.colors.light)
+            .border_color(rgb(board.colors.light).alpha(0.55))
+            .corner_radii(px(FRAME_RADIUS - BORDER + 1.0)),
+    );
     window.paint_inset_shadows(
         squares,
         px(FRAME_RADIUS - BORDER).into(),
@@ -437,25 +525,6 @@ fn paint_board(
             .blur_radius(px(3.0))
             .inset()],
     );
-}
-
-/// Keep the same frame and hit area in all states. A solved board gains a
-/// soft green glow in addition to the colored rim.
-fn paint_frame(frame: Bounds<Pixels>, color: u32, solved: bool, pulse: f32, window: &mut Window) {
-    let radius = px(FRAME_RADIUS);
-    let shadow = BoxShadow::new(px(0.0), px(3.0), rgba(0x0000_0040).into()).blur_radius(px(7.0));
-    window.paint_drop_shadows(frame, radius.into(), &[shadow]);
-    if solved {
-        let glow = BoxShadow::new(
-            px(0.0),
-            px(0.0),
-            rgb(color).alpha(pulse.mul_add(0.34, 0.4)).into(),
-        )
-        .blur_radius(px(pulse.mul_add(5.0, 9.0)))
-        .spread_radius(px(pulse.mul_add(2.0, 1.0)));
-        window.paint_drop_shadows(frame, radius.into(), &[glow]);
-    }
-    window.paint_quad(fill(frame, rgb(color)).corner_radii(radius));
 }
 
 /// Where the stats go: in a stack beside the board, or in a row under it.
@@ -522,8 +591,14 @@ fn measure(
     .size_full()
 }
 
-/// The largest square with whole-pixel sides and corner that fits centered in `bounds`.
-fn centered_square(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+/// Reserve the axes before centering. Painting, zooming and hit testing all
+/// use the same inset playing surface, never the label gutters.
+fn board_frame(mut bounds: Bounds<Pixels>, coordinates: bool) -> Bounds<Pixels> {
+    if coordinates {
+        bounds.origin += point(px(LABEL_WIDTH), px(LABEL_HEIGHT));
+        bounds.size.width -= px(LABEL_WIDTH);
+        bounds.size.height -= px(LABEL_HEIGHT);
+    }
     let side = bounds.size.width.min(bounds.size.height).floor();
     let origin = point(
         (bounds.left() + (bounds.size.width - side) / 2.0).floor(),

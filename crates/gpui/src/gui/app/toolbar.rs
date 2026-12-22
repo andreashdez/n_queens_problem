@@ -13,7 +13,7 @@ use gpui::{
 use super::{Dropdown, NQueensApp, Panel, Row, driver::Phase, keys, tip};
 use crate::gui::{
     export,
-    theme::{BoardTheme, Theme, ThemeChoice},
+    theme::{BoardOptions, BoardTheme, QueenStyle, Theme, ThemeChoice},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +32,10 @@ pub(super) enum Tool {
     Charts,
     Theme(ThemeChoice),
     Board(BoardTheme),
+    Style(QueenStyle),
+    Coordinates,
+    Guides,
+    Badges,
 }
 
 impl Menu {
@@ -48,6 +52,15 @@ impl Menu {
             Tool::Board(BoardTheme::Walnut),
             Tool::Board(BoardTheme::Sage),
             Tool::Board(BoardTheme::Slate),
+            Tool::Board(BoardTheme::Maple),
+            Tool::Board(BoardTheme::Graphite),
+            Tool::Board(BoardTheme::Midnight),
+            Tool::Style(QueenStyle::Classic),
+            Tool::Style(QueenStyle::Modern),
+            Tool::Style(QueenStyle::Outline),
+            Tool::Coordinates,
+            Tool::Guides,
+            Tool::Badges,
         ];
         let (export, view) = ITEMS.split_at(2);
         let (panels, appearance) = view.split_at(2);
@@ -72,6 +85,10 @@ impl Tool {
             Self::Charts => !app.panels.charts_hidden,
             Self::Theme(theme) => app.theme_choice == theme,
             Self::Board(board) => app.board_theme == board,
+            Self::Style(style) => app.board_options.style == style,
+            Self::Coordinates => app.board_options.coordinates,
+            Self::Guides => app.board_options.guides,
+            Self::Badges => app.board_options.badges,
         }
     }
 
@@ -88,6 +105,10 @@ impl Tool {
             Self::Charts => app.toggle_panel(Panel::Charts, window, cx),
             Self::Theme(theme) => app.select_theme(theme, cx),
             Self::Board(board) => app.select_board_theme(board, cx),
+            Self::Style(style) => app.change_board_options(cx, |o| o.style = style),
+            Self::Coordinates => app.change_board_options(cx, |o| o.coordinates = !o.coordinates),
+            Self::Guides => app.change_board_options(cx, |o| o.guides = !o.guides),
+            Self::Badges => app.change_board_options(cx, |o| o.badges = !o.badges),
         }
     }
 
@@ -106,38 +127,20 @@ impl Tool {
             Self::CliCommand => ("Copy CLI command", Some("⇧⌘C")),
             Self::Controls => ("Show Controls", None),
             Self::Charts => ("Show Charts", None),
-            Self::Theme(ThemeChoice::System) => ("System theme", None),
-            Self::Theme(ThemeChoice::Dark) => ("Dark theme", None),
-            Self::Theme(ThemeChoice::Light) => ("Light theme", None),
+            Self::Theme(ThemeChoice::System) => ("System", None),
+            Self::Theme(ThemeChoice::Dark) => ("Dark", None),
+            Self::Theme(ThemeChoice::Light) => ("Light", None),
             Self::Board(board) => (board.label(), None),
+            Self::Style(style) => (style.label(), None),
+            Self::Coordinates => ("Coordinates", None),
+            Self::Guides => ("Row and column guides on hover", None),
+            Self::Badges => ("Conflict badges", None),
         };
         Row {
             label: label.into(),
             shortcut,
         }
     }
-}
-
-/// A preview of the actual square colors in the appearance menu.
-pub(super) fn board_swatch(choice: BoardTheme) -> Div {
-    let colors = choice.colors();
-    let square = |color| div().size(px(7.0)).bg(rgb(color));
-    div()
-        .flex()
-        .flex_col()
-        .flex_shrink_0()
-        .child(
-            div()
-                .flex()
-                .child(square(colors.light))
-                .child(square(colors.dark)),
-        )
-        .child(
-            div()
-                .flex()
-                .child(square(colors.dark))
-                .child(square(colors.light)),
-        )
 }
 
 impl NQueensApp {
@@ -222,6 +225,16 @@ impl NQueensApp {
     pub(super) fn select_board_theme(&mut self, choice: BoardTheme, cx: &mut Context<Self>) {
         self.board_theme = choice;
         keys::check_view_menu(self);
+        self.persist(cx);
+        cx.notify();
+    }
+
+    fn change_board_options(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut BoardOptions),
+    ) {
+        change(&mut self.board_options);
         self.persist(cx);
         cx.notify();
     }
@@ -321,7 +334,7 @@ impl NQueensApp {
                 "appearance",
                 icons::APPEARANCE,
                 "Appearance",
-                "Window theme and board colors",
+                "Window theme, board, queens and display options",
             ),
             Menu::More => ("more", icons::MORE, "More", "Export, panels and appearance"),
         };

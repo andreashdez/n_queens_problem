@@ -11,35 +11,29 @@
 //! [`Viewport`] zooms in on part of the board, and only the squares in view are painted.
 
 mod connections;
+mod coordinates;
 mod motion;
+mod pieces;
 pub(super) mod threats;
 
 pub use motion::{BoardFrame, BoardMotion};
+pub use pieces::queen_preview;
 use std::{ops::Range, rc::Rc};
 
 use gpui::{
-    App, Background, BorderStyle, Bounds, ContentMask, PathBuilder, Pixels, Point, ShapedLine,
-    SharedString, TextAlign, TextRun, TransformationMatrix, Window, fill, point, px, quad, rgb,
-    rgba, size, transparent_black,
+    App, Background, BorderStyle, Bounds, ContentMask, PathBuilder, Pixels, Point, Rgba,
+    ShapedLine, SharedString, TextAlign, TextRun, Window, fill, point, px, quad, rgb, rgba, size,
+    transparent_black,
 };
 use n_queens_problem::run::Progress;
 
-use super::theme::{BoardColors, Theme};
-
-/// Both the board and the icon generator use the same Bold queen. GPUI
-/// caches each SVG alpha mask by name and size, independently of its tint.
-const QUEEN: &[u8] = include_bytes!("../../../../assets/queen.svg");
-const QUEEN_OUTLINE: &[u8] = concat!(
-    r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" stroke="black" stroke-width="2.4">"#,
-    include_str!("../../../../assets/queen.svg"),
-    "</svg>"
-).as_bytes();
+use super::theme::{BoardColors, BoardOptions, Theme};
 /// Below this many pixels per square, a queen is drawn as a dot.
 pub const MIN_QUEEN_SQUARE: f32 = 14.0;
 /// Below this many pixels per square, attacked queens show no conflict count.
-const MIN_BADGE_SQUARE: f32 = 28.0;
+const MIN_BADGE_SQUARE: f32 = 26.0;
 /// A queen dot's diameter relative to its square.
-const DOT_SCALE: f32 = 0.6;
+const DOT_SCALE: f32 = 0.72;
 /// The smallest queen dot, in pixels, that gets a rim.
 const MIN_RIMMED_DOT: f32 = 4.0;
 /// Below this many pixels per square, the board shows no checker pattern and queens
@@ -53,12 +47,11 @@ pub const MIN_MARKER_SQUARE: f32 = 1.0;
 const HEAT_CELL: f32 = 8.0;
 /// The heatmap's shades of the attacked-queen color, as alpha, from the cells with
 /// the fewest attacked queens to the fullest. Each shade is one path.
-const HEAT_ALPHAS: [u32; 4] = [0x66, 0x99, 0xcc, 0xff];
+const HEAT_ALPHAS: [u32; 5] = [0x70, 0x94, 0xb8, 0xdc, 0xff];
 /// The smallest box a hover, selection, or attacker ring outlines, in pixels.
 const MIN_RING: f32 = 8.0;
 /// A conflict-count badge's diameter relative to its square.
-const BADGE_SCALE: f32 = 0.29;
-const IVORY: u32 = 0xfa_e8_cb;
+const BADGE_SCALE: f32 = 0.26;
 /// Above this size only the inspected queen's connections are drawn.
 pub const MAX_CONNECTION_SIZE: u16 = 64;
 /// The fewest squares across a zoomed-in board.
@@ -185,6 +178,7 @@ pub struct BoardView {
     pub hovered: Option<(usize, usize)>,
     pub theme: &'static Theme,
     pub colors: BoardColors,
+    pub options: BoardOptions,
 }
 
 impl BoardView {
@@ -207,6 +201,9 @@ impl BoardView {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             self.paint_in_view(bounds, window, cx);
         });
+        if self.options.coordinates {
+            coordinates::labels(self, bounds, window, cx);
+        }
     }
 
     fn paint_in_view(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -229,7 +226,7 @@ impl BoardView {
         let rows = view.visible(view.top);
         let in_view =
             |(column, row): &(usize, usize)| columns.contains(column) && rows.contains(row);
-        let theme = self.theme;
+        let focus_alpha = self.animation.focus_alpha;
 
         window.paint_quad(fill(bounds, rgb(self.colors.light)));
         if side >= MIN_CHECKER_SQUARE {
@@ -239,12 +236,18 @@ impl BoardView {
                     .filter(move |column| (row + column) % 2 == 1)
                     .map(move |column| square(column, row))
             });
-            paint_rects(dark, rgb(self.colors.dark), window);
+            // Fade out the pattern before it competes with dots and markers.
+            let contrast =
+                (side / 18.0).min(1.0) * if self.progress.is_none() { 0.68 } else { 1.0 };
+            paint_rects(dark, rgb(self.colors.dark).alpha(contrast), window);
         }
 
         let positions = self.positions();
         if self.overlays.threats && !positions.is_empty() && threats::visible(view) {
             threats::paint(positions, view, side, square, window);
+        }
+        if self.options.guides {
+            coordinates::guides(self, bounds, window);
         }
         let piece = |column, row| self.piece_bounds(column, row, side, &rows, square);
         let selected = self.selected.and_then(|column| {
@@ -260,7 +263,8 @@ impl BoardView {
             self.paint_diagonals(tinted, side, window);
             if side >= MIN_QUEEN_SQUARE {
                 window.paint_quad(
-                    fill(focus, rgb(theme.selection).alpha(0.19)).corner_radii(corner(side)),
+                    fill(focus, rgb(self.colors.selection).alpha(0.19 * focus_alpha))
+                        .corner_radii(corner(side)),
                 );
             }
         }
@@ -274,23 +278,24 @@ impl BoardView {
             *column < squares && *row < squares && selected != Some((*column, *row))
         }) {
             let hovered = at_least(square(column, row), px(MIN_RING));
-            window.paint_quad(ring(hovered, px(2.0), self.colors.frame));
+            window.paint_quad(
+                ring(hovered, px(1.5), self.colors.selection).corner_radii(corner(side)),
+            );
         }
 
         let conflicts = self.conflicts();
-        let queens: Vec<_> = positions
-            .iter()
-            .enumerate()
-            .map(|(column, row)| (column, usize::from(*row)))
-            .filter(in_view)
-            .map(|(column, row)| {
-                let conflicts = conflicts.get(column).copied().unwrap_or(0);
-                (column, piece(column, row), conflicts)
-            })
-            .collect();
-        let badge = (side >= MIN_BADGE_SQUARE).then(|| px((side * BADGE_SCALE).clamp(11.0, 32.0)));
+        if positions.is_empty() {
+            return;
+        }
+        let mut queens = Vec::with_capacity(columns.len());
+        for column in columns {
+            let row = usize::from(positions[column]);
+            if rows.contains(&row) {
+                queens.push((column, piece(column, row), conflicts[column]));
+            }
+        }
         if side >= MIN_QUEEN_SQUARE {
-            self.paint_queens(&queens, badge, window, cx);
+            self.paint_queens(&queens, window, cx);
         } else if side >= MIN_CHECKER_SQUARE {
             self.paint_dots(&queens, px(side * DOT_SCALE), window);
         } else if side >= MIN_MARKER_SQUARE {
@@ -302,8 +307,21 @@ impl BoardView {
         if let Some((_, _, focus)) = focus {
             self.paint_rings(&queens, focus, side, window);
         }
-        if let Some(diameter) = badge {
-            paint_badges(&queens, diameter, theme, window, cx);
+        if self.options.badges && side >= MIN_BADGE_SQUARE {
+            let diameter = px((side * BADGE_SCALE).clamp(9.0, 30.0));
+            for &(column, square, conflicts) in &queens {
+                let (count, alpha) = self.animation.attack(column, conflicts);
+                if alpha > 0.0 {
+                    paint_badge(
+                        square,
+                        count,
+                        diameter,
+                        alpha * self.emphasis(column),
+                        window,
+                        cx,
+                    );
+                }
+            }
         }
     }
 
@@ -315,16 +333,19 @@ impl BoardView {
         window: &mut Window,
     ) {
         let width = px((side * 0.06).clamp(1.0, 3.0));
+        let outline = |bounds, color| {
+            ring(bounds, width, color)
+                .border_color(rgb(color).alpha(self.animation.focus_alpha))
+                .corner_radii(corner(side))
+        };
         for attacker in &self.attackers {
             // Visible queens retain column order even as they slide between rows.
             if let Ok(index) = queens.binary_search_by_key(attacker, |queen| queen.0) {
                 let bounds = focus_bounds(queens[index].1, side);
-                window.paint_quad(
-                    ring(bounds, width, self.theme.attacked_queen).corner_radii(corner(side)),
-                );
+                window.paint_quad(outline(bounds, self.colors.attacked));
             }
         }
-        window.paint_quad(ring(focus, width, self.theme.selection).corner_radii(corner(side)));
+        window.paint_quad(outline(focus, self.colors.selection));
     }
 
     /// The badge and attacker outline move with the piece. A zoomed view never
@@ -356,7 +377,7 @@ impl BoardView {
         side: f32,
         window: &mut Window,
     ) {
-        let tint = rgba(self.theme.diagonal);
+        let tint = rgb(self.colors.diagonal).alpha(0.27 * self.animation.focus_alpha);
         if side < MIN_QUEEN_SQUARE {
             // Keep the single batched path and at least one pixel per square at low zoom.
             paint_rects(squares.map(|rect| at_least(rect, px(1.0))), tint, window);
@@ -371,58 +392,53 @@ impl BoardView {
         }
     }
 
-    /// A small shadow and a continuous ivory outline keep the crown legible
-    /// on both square colors. The shape stays the same when a conflict changes.
-    fn paint_queens(
-        &self,
-        queens: &[(usize, Bounds<Pixels>, u32)],
-        badge: Option<Pixels>,
-        window: &mut Window,
-        cx: &App,
-    ) {
-        for (column, square, conflicts) in queens {
-            if let Some((_, opacity)) = self.animation.resolved.iter().find(|(x, _)| x == column) {
-                let side = f32::from(square.size.width);
-                window.paint_quad(
-                    fill(
-                        focus_bounds(*square, side),
-                        rgb(0x54_ea_95).alpha(0.46 * opacity),
-                    )
-                    .corner_radii(corner(side))
-                    .border_widths(px(1.5))
-                    .border_color(rgb(0x0b_74_49).alpha(0.85 * opacity)),
-                );
-            }
-            let ink = if *conflicts > 0 {
-                self.theme.attacked_queen
-            } else {
-                self.theme.queen
-            };
-            let icon = icon_bounds(*square, *conflicts, badge);
-            let drop = (icon.size.height * 0.025).clamp(px(0.5), px(2.0));
-            let shadow = icon + point(px(0.0), drop);
-            for (bounds, name, svg, color) in [
-                (shadow, "queen-outline", QUEEN_OUTLINE, rgba(0x211c_1a38)),
-                (icon, "queen-outline", QUEEN_OUTLINE, rgb(IVORY)),
-                (icon, "queen", QUEEN, rgb(ink)),
-            ] {
-                if let Err(error) = window.paint_svg(
-                    bounds,
-                    name.into(),
-                    Some(svg),
-                    TransformationMatrix::default(),
-                    color.into(),
-                    cx,
-                ) {
-                    log::warn!("could not paint queen: {error}");
-                }
-            }
+    fn emphasis(&self, column: usize) -> f32 {
+        if self.selected.is_some_and(|x| x != column)
+            && self.attackers.binary_search(&column).is_err()
+        {
+            1.0 - 0.36 * self.animation.focus_alpha
+        } else {
+            1.0
         }
     }
 
-    /// Every dot gets the same `diameter`, though rounding makes squares differ by a
-    /// pixel. Dots large enough get a rim of the light-square color, for contrast on
-    /// dark squares.
+    fn paint_queens(&self, queens: &[(usize, Bounds<Pixels>, u32)], window: &mut Window, cx: &App) {
+        let safe = rgb(self.colors.queen);
+        let attacked = rgb(self.colors.attacked);
+        for &(column, square, conflicts) in queens {
+            let side = f32::from(square.size.width);
+            let emphasis = self.emphasis(column);
+            let (_, attack) = self.animation.attack(column, conflicts);
+            let backdrop =
+                |color: Rgba| fill(focus_bounds(square, side), color).corner_radii(corner(side));
+            if attack > 0.0 && !self.overlays.threats {
+                window.paint_quad(backdrop(attacked.alpha(0.15 * attack * emphasis)));
+            }
+            if let Some((_, opacity)) = self.animation.resolved.iter().find(|(x, _)| *x == column) {
+                window.paint_quad(backdrop(rgb(self.colors.solved).alpha(0.32 * opacity)));
+            }
+            let ink = safe.blend(attacked.alpha(attack)).alpha(emphasis);
+            // Reserve the same corner on every square so changing counts never
+            // resize or nudge a queen. Only compact squares need a lateral shift.
+            let icon = if self.options.badges && side >= MIN_BADGE_SQUARE {
+                let compact = ((44.0 - side) / 18.0).clamp(0.0, 1.0);
+                let offset = point(px(-2.0 * compact), px(side * 0.04 + 2.0 * compact));
+                square.inset(px(side * 0.07 + 0.8 * compact)) + offset
+            } else {
+                square
+            };
+            pieces::paint(
+                icon,
+                self.options.style,
+                ink,
+                rgb(self.colors.rim).alpha(emphasis),
+                window,
+                cx,
+            );
+        }
+    }
+
+    /// Keep a consistent diameter even when rounded squares differ by one pixel.
     fn paint_dots(
         &self,
         queens: &[(usize, Bounds<Pixels>, u32)],
@@ -434,12 +450,13 @@ impl BoardView {
         } else {
             px(0.0)
         };
-        for (_, square, conflicts) in queens {
+        for (column, square, conflicts) in queens {
             let color = if *conflicts > 0 {
-                self.theme.attacked_queen
+                self.colors.attacked
             } else {
-                self.theme.queen
+                self.colors.queen
             };
+            let emphasis = self.emphasis(*column);
             let dot = Bounds::new(
                 point(
                     square.left() + (square.size.width - diameter) / 2.0,
@@ -448,10 +465,10 @@ impl BoardView {
                 size(diameter, diameter),
             );
             window.paint_quad(
-                fill(dot, rgb(color))
+                fill(dot, rgb(color).alpha(emphasis))
                     .corner_radii(diameter / 2.0)
                     .border_widths(rim)
-                    .border_color(rgb(self.colors.light)),
+                    .border_color(rgb(self.colors.rim).alpha(emphasis)),
             );
         }
     }
@@ -460,11 +477,16 @@ impl BoardView {
     /// Markers can overlap on boards finer than the screen, so attacked queens go
     /// last to keep conflicts visible.
     fn paint_markers(&self, queens: &[(usize, Bounds<Pixels>, u32)], window: &mut Window) {
-        for (attacked, color) in [(false, self.theme.queen), (true, self.theme.attacked_queen)] {
+        for (attacked, color) in [(false, self.colors.queen), (true, self.colors.attacked)] {
+            let minimum = px(if attacked {
+                MIN_MARKER + 1.0
+            } else {
+                MIN_MARKER
+            });
             let mut markers = queens
                 .iter()
                 .filter(|(_, _, conflicts)| (*conflicts > 0) == attacked)
-                .map(|(_, square, _)| at_least(*square, px(MIN_MARKER)))
+                .map(|(_, square, _)| pixel_marker(*square, minimum))
                 .peekable();
             if markers.peek().is_some() {
                 paint_rects(markers, rgb(color), window);
@@ -483,10 +505,10 @@ impl BoardView {
         let mut safe = queens
             .iter()
             .filter(|(_, _, conflicts)| *conflicts == 0)
-            .map(|(_, square, _)| at_least(*square, px(1.0)))
+            .map(|(_, square, _)| pixel_marker(*square, px(1.0)))
             .peekable();
         if safe.peek().is_some() {
-            paint_rects(safe, rgb(self.theme.queen), window);
+            paint_rects(safe, rgb(self.colors.queen).alpha(0.82), window);
         }
 
         let width: f32 = bounds.size.width.into();
@@ -519,7 +541,7 @@ impl BoardView {
                 .map(|(index, _)| cell_bounds(index))
                 .peekable();
             if cells.peek().is_some() {
-                let color = (self.theme.attacked_queen << 8) | alpha;
+                let color = (self.colors.attacked << 8) | alpha;
                 paint_rects(cells, rgba(color), window);
             }
         }
@@ -541,19 +563,11 @@ fn heat_shade(count: u32, fullest: u32) -> Option<usize> {
     Some(shade.clamp(1, shades) - 1)
 }
 
-/// Leave room for the badge above the right crown tip, or above the whole
-/// crown for a wide count. Keep the foot on the same baseline as its neighbors.
-fn icon_bounds(square: Bounds<Pixels>, conflicts: u32, badge: Option<Pixels>) -> Bounds<Pixels> {
-    let Some(diameter) = badge.filter(|_| conflicts > 0) else {
-        return square;
-    };
-    let side = square.size.height;
-    // The SVG's foot is at 86% of its height. The right and center tips
-    // are 56% and 70% of its height above that foot, respectively.
-    let clearance = if conflicts < 10 { 0.56 } else { 0.70 };
-    let available = (side * 0.86 - diameter - px(2.0)) / clearance;
-    let shrink = (side - available).max(px(0.0));
-    square.inset(shrink / 2.0) + point(px(0.0), shrink * 0.36)
+fn pixel_marker(square: Bounds<Pixels>, minimum: Pixels) -> Bounds<Pixels> {
+    let mut marker = at_least(square, minimum);
+    marker.origin.x = marker.origin.x.round();
+    marker.origin.y = marker.origin.y.round();
+    marker
 }
 
 fn corner(side: f32) -> Pixels {
@@ -570,53 +584,51 @@ fn focus_bounds(square: Bounds<Pixels>, side: f32) -> Bounds<Pixels> {
 
 /// Each attacked queen's conflict count at its square's top-right corner,
 /// so conflicts read without relying on color.
-fn paint_badges(
-    queens: &[(usize, Bounds<Pixels>, u32)],
+fn paint_badge(
+    square: Bounds<Pixels>,
+    conflicts: u32,
     diameter: Pixels,
-    theme: &Theme,
+    alpha: f32,
     window: &mut Window,
     cx: &mut App,
 ) {
-    for (_, square, conflicts) in queens.iter().filter(|(_, _, conflicts)| *conflicts > 0) {
-        let count = shape(
-            &conflicts.to_string(),
-            diameter * 0.78,
-            theme.on_accent,
-            window,
-        );
-        // Grow into a pill for multi-digit counts, keeping a cream rim on every side.
-        let width = diameter
-            .max(count.width + diameter * 0.4)
-            .min(square.size.width - px(2.0));
-        let disc = Bounds::new(
-            point(square.right() - width - px(1.0), square.top() + px(1.0)),
-            size(width, diameter),
-        );
-        window.paint_quad(
-            fill(disc.dilate(px(1.0)), rgb(IVORY)).corner_radii(diameter / 2.0 + px(1.0)),
-        );
-        window.paint_quad(fill(disc, rgb(theme.attacked_queen)).corner_radii(diameter / 2.0));
-        let origin = point(disc.left() + (width - count.width) / 2.0, disc.top());
-        if let Err(error) = count.paint(origin, diameter, TextAlign::Left, None, window, cx) {
-            log::warn!("could not paint conflict count: {error}");
-        }
+    let scale = match conflicts {
+        1..=9 => 0.76,
+        10..=99 => 0.69,
+        _ => 0.61,
+    };
+    let white = rgb(0xff_fa_f1).alpha(alpha);
+    let count = shape(conflicts.to_string(), diameter * scale, white, window);
+    let width = diameter
+        .max(count.width + diameter * 0.4)
+        .min(square.size.width - px(2.0));
+    let rim = (diameter * 0.08).max(px(0.8));
+    let disc = Bounds::new(
+        point(square.right() - width - rim, square.top() + rim),
+        size(width, diameter),
+    );
+    window.paint_quad(fill(disc.dilate(rim), white).corner_radii(diameter / 2.0 + rim));
+    window.paint_quad(fill(disc, rgb(0x99_21_36).alpha(alpha)).corner_radii(diameter / 2.0));
+    let origin = point(disc.left() + (width - count.width) / 2.0, disc.top());
+    if let Err(error) = count.paint(origin, diameter, TextAlign::Left, None, window, cx) {
+        log::warn!("could not paint conflict count: {error}");
     }
 }
 
-fn shape(text: &str, font_size: Pixels, color: u32, window: &Window) -> ShapedLine {
+fn shape(text: String, font_size: Pixels, color: Rgba, window: &Window) -> ShapedLine {
     let mut font = window.text_style().font();
     font.weight = gpui::FontWeight::SEMIBOLD;
     let run = TextRun {
         len: text.len(),
         font,
-        color: rgb(color).into(),
+        color: color.into(),
         background_color: None,
         underline: None,
         strikethrough: None,
     };
     window
         .text_system()
-        .shape_line(SharedString::from(text.to_owned()), font_size, &[run], None)
+        .shape_line(SharedString::from(text), font_size, &[run], None)
 }
 
 /// An outline drawn inside `bounds`.
@@ -742,22 +754,6 @@ const fn floor_index(value: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn badges_clear_the_crown_and_keep_the_foot_aligned() {
-        for side in [28.0_f32, 31.0, 38.0, 80.0] {
-            let square = Bounds::new(point(px(0.0), px(0.0)), size(px(side), px(side)));
-            let badge = px((side * BADGE_SCALE).clamp(11.0, 32.0));
-            assert_eq!(icon_bounds(square, 0, Some(badge)), square);
-            assert_eq!(icon_bounds(square, 1, None), square);
-            for (count, tip) in [(1, 0.30), (21, 0.16)] {
-                let icon = icon_bounds(square, count, Some(badge));
-                assert!(icon.top() + icon.size.height * tip >= badge + px(1.99));
-                let foot = icon.top() + icon.size.height * 0.86;
-                assert!((foot - square.size.height * 0.86).abs() < px(0.01));
-            }
-        }
-    }
 
     #[test]
     fn edges_span_the_board_without_gaps() {
@@ -893,7 +889,7 @@ mod tests {
             Some(0),
             "one attacked queen still shows"
         );
-        assert_eq!(heat_shade(500, 1_000), Some(1));
+        assert_eq!(heat_shade(500, 1_000), Some(2));
         assert_eq!(heat_shade(1_000, 1_000), Some(HEAT_ALPHAS.len() - 1));
     }
 }

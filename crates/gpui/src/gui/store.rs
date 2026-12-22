@@ -19,7 +19,7 @@ use n_queens_problem::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use super::{history::SavedHistory, presets::Preset};
+use super::{history::SavedHistory, presets::Preset, theme::BoardOptions};
 
 /// The seed a first launch starts with.
 pub const DEFAULT_SEED: u64 = 42;
@@ -36,6 +36,7 @@ pub struct Saved {
     pub speed: String,
     pub theme: String,
     pub board_theme: String,
+    pub board_options: BoardOptions,
     pub log_scale: bool,
     /// The window's size in logical pixels, if it was ever recorded.
     pub window_width: Option<f32>,
@@ -68,6 +69,7 @@ impl Default for Saved {
             speed: "slow".to_owned(),
             theme: "system".to_owned(),
             board_theme: "walnut".to_owned(),
+            board_options: BoardOptions::default(),
             log_scale: true,
             window_width: None,
             window_height: None,

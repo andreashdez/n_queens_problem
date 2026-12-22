@@ -60,7 +60,7 @@ use super::{
     presets::Preset,
     settings::{Direction, Section, Setting},
     store::{PanelPreferences, Saved, SavedConfig, Store},
-    theme::{BoardTheme, Theme, ThemeChoice},
+    theme::{BoardOptions, BoardTheme, Theme, ThemeChoice},
     widgets::{compact_button, format_elapsed, group_digits, tabular_figures, tip},
 };
 
@@ -209,6 +209,7 @@ pub struct NQueensApp {
 
     theme_choice: ThemeChoice,
     board_theme: BoardTheme,
+    board_options: BoardOptions,
     /// Where settings are saved; `None` keeps them in memory only, as in tests.
     store: Option<Store>,
     /// The window's size, saved so the next launch opens at the same size.
@@ -332,6 +333,7 @@ impl NQueensApp {
             shown_runs: [true; 2],
             plot_bounds: Rc::default(),
             board_theme: BoardTheme::from_name(&saved.board_theme),
+            board_options: saved.board_options,
             theme_choice: ThemeChoice::from_name(&saved.theme).unwrap_or(ThemeChoice::System),
             store: None,
             window_size: None,
@@ -348,6 +350,7 @@ impl NQueensApp {
             speed: self.speed.name().to_owned(),
             theme: self.theme_choice.name().to_owned(),
             board_theme: self.board_theme.label().to_ascii_lowercase(),
+            board_options: self.board_options,
             log_scale: self.log_scale,
             window_width: self.window_size.map(|size| size.width.into()),
             window_height: self.window_size.map(|size| size.height.into()),
