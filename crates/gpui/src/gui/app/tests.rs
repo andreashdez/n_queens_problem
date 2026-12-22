@@ -644,7 +644,7 @@ fn controls_fit_the_active_tab_and_scroll_before_squeezing_the_charts(cx: &mut T
     let batch = cx.debug_bounds("controls-panel").unwrap();
     assert!(batch.bottom() < cx.debug_bounds("charts-panel").unwrap().top());
     assert_eq!(
-        app.read_with(cx, |app, _| app.side_scroll.max_offset().y),
+        app.read_with(cx, |app, _| app.batch.scroll.max_offset().y),
         px(0.0)
     );
 
@@ -785,6 +785,11 @@ fn sidebar_tabs_keep_their_size_with_full_history_and_a_running_batch(cx: &mut T
     header(360.0, SideTab::Batch, "clear-batch", view);
     let clear = view.debug_bounds("clear-batch").unwrap().center();
     view.simulate_click(clear, Modifiers::none());
+    view.simulate_prompt_answer("Cancel");
+    settle(view);
+    assert!(app.read_with(view, |app, _| app.batch.can_clear()));
+    view.simulate_click(clear, Modifiers::none());
+    view.simulate_prompt_answer("Clear batch");
     settle(view);
     assert!(!app.read_with(view, |app, _| app.batch.can_clear()));
     assert!(view.debug_bounds("batch-distribution").is_none());
@@ -1711,6 +1716,163 @@ fn sorting_a_batch_preserves_the_seed_loaded_from_a_row(cx: &mut TestAppContext)
                 .all(|pair| pair[0].elapsed <= pair[1].elapsed)
         );
     });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn batch_filters_keep_the_original_results_and_row_actions_use_full_seeds(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings());
+        cx.set_reduce_motion(true);
+    });
+    let config = RunConfig::new(Solver::MinConflicts, 12, u64::MAX);
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let saved = Saved {
+            run: SavedConfig::from(&config),
+            speed: Speed::Max.name().to_owned(),
+            ..Saved::default()
+        };
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1220.), px(1500.)));
+    app.update(cx, |app, cx| app.show_side_tab(SideTab::Batch, cx));
+    settle(cx);
+    let click = |name, cx: &mut VisualTestContext| {
+        let button = cx.debug_bounds(name).expect(name);
+        cx.simulate_click(button.center(), Modifiers::none());
+        settle(cx);
+    };
+    click("batch-count-10", cx);
+    cx.simulate_keystrokes("left left");
+    assert_eq!(app.read_with(cx, |app, _| app.batch.count), 5);
+    click("batch-run", cx);
+    click("batch-count-50", cx);
+    assert_eq!(app.read_with(cx, |app, _| app.batch.count), 5);
+    finish_batch(&app, cx);
+    settle(cx);
+    click("batch-disclosure", cx);
+    assert!(cx.debug_bounds("batch-distribution").is_none());
+    click("batch-disclosure", cx);
+    click("batch-bin-0", cx);
+    assert!(cx.debug_bounds("batch-range").is_some());
+    click("batch-range", cx);
+    click("batch-row-2", cx);
+    click("batch-filter-Unsolved", cx);
+    assert!(cx.debug_bounds("batch-no-matches").is_some());
+    assert!(cx.debug_bounds("batch-row-2").is_none());
+    assert!(cx.debug_bounds("batch-distribution").is_some());
+    click("batch-export", cx);
+    let path = std::env::temp_dir().join(format!("n_queens_batch_{}.csv", std::process::id()));
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    settle(cx);
+    let csv = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(
+        csv.lines()
+            .skip(1)
+            .map(|row| row.split(',').nth(1).unwrap())
+            .collect::<Vec<_>>(),
+        ["0", "1", "2", "3", "18446744073709551615"]
+    );
+    click("batch-filter-Unsolved", cx);
+    cx.simulate_keystrokes("left");
+    settle(cx);
+    let more = "batch-more-18446744073709551615";
+    click(more, cx);
+    click("dropdown-row-2", cx);
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        u64::MAX.to_string()
+    );
+    click(more, cx);
+    click("dropdown-row-3", cx);
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        crate::gui::export::cli_command(&config)
+    );
+    assert_eq!(app.read_with(cx, |app, _| app.config.seed), 2);
+    click(more, cx);
+    click("dropdown-row-1", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config, config);
+        assert_eq!(
+            app.progress.as_ref().unwrap().stop_reason,
+            Some(StopReason::Solved)
+        );
+    });
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn batch_headings_and_execution_stay_reachable_at_minimum_size(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let mut saved = Saved::default();
+        saved.panels.sidebar_width = Some(360.0);
+        NQueensApp::new_in_window(window, cx, None, &saved)
+    });
+    cx.simulate_resize(gpui::size(px(1160.), px(700.)));
+    app.update(cx, |app, cx| {
+        app.show_side_tab(SideTab::Batch, cx);
+        app.config = RunConfig::new(Solver::MinConflicts, 12, u64::MAX);
+        app.batch.count = 100;
+        app.start_batch(cx);
+    });
+    finish_batch(&app, cx);
+    settle(cx);
+    let execution = cx.debug_bounds("batch-execution").unwrap();
+    assert!(cx.debug_bounds("batch-export").unwrap().right() <= execution.right());
+    app.update(cx, |app, cx| {
+        app.batch.scroll.scroll_to_bottom();
+        cx.notify();
+    });
+    settle(cx);
+    assert_eq!(cx.debug_bounds("batch-execution"), Some(execution));
+    let heading = cx.debug_bounds("batch-sort-seed").unwrap();
+    let last = cx.debug_bounds("batch-row-18446744073709551615").unwrap();
+    let panel = cx.debug_bounds("controls-panel").unwrap();
+    assert!(execution.bottom() <= heading.top() && heading.bottom() <= last.top());
+    assert!(last.bottom() <= panel.bottom() && last.size.height == px(32.0));
+    assert!(
+        cx.debug_bounds("batch-more-18446744073709551615")
+            .unwrap()
+            .right()
+            <= last.right()
+    );
+    cx.simulate_click(heading.center(), Modifiers::none());
+    settle(cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.batch.results[0].seed, u64::MAX);
+        assert_eq!(app.config.seed, u64::MAX);
+        assert!(app.progress.is_none());
+    });
+    assert!(cx.debug_bounds("charts-panel").unwrap().size.height >= px(360.0));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn failed_batch_without_results_can_be_replaced(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    cx.simulate_resize(gpui::size(px(1160.), px(700.)));
+    app.update(cx, |app, cx| {
+        app.show_side_tab(SideTab::Batch, cx);
+        app.config.ga.population = 0;
+        app.start_batch(cx);
+    });
+    finish_batch(&app, cx);
+    settle(cx);
+    assert!(cx.debug_bounds("batch-Failed").is_some());
+    assert!(cx.debug_bounds("batch-export").is_none());
+    app.update(cx, |app, cx| {
+        app.config = RunConfig::new(Solver::MinConflicts, 12, 42);
+        app.start_batch(cx);
+    });
+    finish_batch(&app, cx);
+    settle(cx);
+    assert!(cx.debug_bounds("batch-Complete").is_some());
+    assert!(cx.debug_bounds("batch-export").is_some());
 }
 
 #[gpui::test]

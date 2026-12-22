@@ -181,6 +181,8 @@ pub struct NQueensApp {
     differences_scroll: ScrollHandle,
     /// The side panel's tab strip, focused by clicking a tab so ← and → move through it.
     side_tabs_focus: FocusHandle,
+    batch_count_focus: FocusHandle,
+    batch_filter_focus: FocusHandle,
     /// The open dropdown list, if any.
     dropdown: Option<OpenDropdown>,
     /// Focused while a dropdown list is open, so it takes the arrow keys.
@@ -306,6 +308,8 @@ impl NQueensApp {
             side_scroll: ScrollHandle::new(),
             differences_scroll: ScrollHandle::new(),
             side_tabs_focus: cx.focus_handle(),
+            batch_count_focus: cx.focus_handle(),
+            batch_filter_focus: cx.focus_handle(),
             dropdown: None,
             dropdown_focus: cx.focus_handle(),
             chart_tab: ChartTab::Run,

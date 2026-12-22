@@ -9,7 +9,7 @@ use super::{
 };
 use crate::gui::{
     theme::Theme,
-    widgets::{label, scroll_indicator, tip},
+    widgets::{scroll_indicator, tip},
 };
 
 impl NQueensApp {
@@ -19,23 +19,7 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        // The panel takes the height its tab needs, leaving the rest to the charts;
-        // past what the window allows, the tab's contents scroll under the tabs.
-        let body = div()
-            .id("side-panel")
-            .track_scroll(&self.side_scroll)
-            .overflow_y_scroll()
-            .min_h(px(0.0))
-            .flex()
-            .flex_col()
-            .gap_1()
-            .map(|panel| match self.side_tab {
-                SideTab::Settings => self.render_settings(panel, width, theme, cx),
-                SideTab::History => self.render_history(panel, width, theme, cx),
-                SideTab::Batch => self.render_batch(panel, theme, cx),
-            });
-
-        div()
+        let panel = div()
             .debug_selector(|| "controls-panel".to_owned())
             .flex_shrink_1()
             .min_h(px(0.0))
@@ -55,16 +39,34 @@ impl NQueensApp {
             .when(
                 self.side_tab == SideTab::History && !self.runs.is_empty(),
                 |panel| panel.child(self.comparison_strip(width, theme, cx)),
-            )
-            .child(
-                div()
-                    .relative()
-                    .min_h(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .child(body)
-                    .child(scroll_indicator(self.side_scroll.clone(), theme)),
-            )
+            );
+
+        // Batch has a separate scroll position and a pinned execution bar.
+        if self.side_tab == SideTab::Batch {
+            return self.render_batch(panel, width, theme, cx);
+        }
+        let body = div()
+            .id("side-panel")
+            .track_scroll(&self.side_scroll)
+            .overflow_y_scroll()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap_1();
+        let body = if self.side_tab == SideTab::Settings {
+            self.render_settings(body, width, theme, cx)
+        } else {
+            self.render_history(body, width, theme, cx)
+        };
+        panel.child(
+            div()
+                .relative()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .child(body)
+                .child(scroll_indicator(self.side_scroll.clone(), theme)),
+        )
     }
 
     /// The button beside the tabs: Defaults for the settings, Clear otherwise.
@@ -134,7 +136,7 @@ impl NQueensApp {
                     .tooltip(tip(
                         theme,
                         if can_clear {
-                            "Clear the batch's results"
+                            "Clear the batch's results…"
                         } else if self.batch.is_running() {
                             "Wait for the batch to finish, or cancel it"
                         } else {
@@ -142,18 +144,11 @@ impl NQueensApp {
                         },
                     ))
                     .when(can_clear, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| this.clear_batch(cx)))
+                        button.on_click(
+                            cx.listener(|this, _, window, cx| this.confirm_clear_batch(window, cx)),
+                        )
                     })
             }
         }
     }
-}
-
-pub(super) fn setting_row(theme: &Theme, name: &'static str) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(label(theme, name))
 }

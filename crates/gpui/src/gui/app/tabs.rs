@@ -23,7 +23,7 @@ impl ChartTab {
 
 /// The tab `step` places from `current` in `all`, skipping the ones `available`
 /// rejects and stopping at the ends; `None` when there is none to move to.
-fn stepped<T: Copy + PartialEq>(
+pub(super) fn stepped<T: Copy + PartialEq>(
     all: &[T],
     current: T,
     step: isize,

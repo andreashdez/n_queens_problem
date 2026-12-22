@@ -3,14 +3,21 @@
 
 use std::cmp::Ordering;
 
-use gpui::{Context, Div, FontWeight, div, prelude::*, px, relative, rgb, rgba};
-use n_queens_problem::ga::StopReason;
+use gpui::{ClipboardItem, Context, Div, FontWeight, div, prelude::*, px, relative, rgb};
+use n_queens_problem::{Solver, ga::StopReason};
 
-use super::{BatchRun, NQueensApp, Theme};
+use super::{BatchRun, NQueensApp, RunConfig, Theme};
 use crate::gui::{
-    app::{LOCKED_TIP, outcome},
+    app::{
+        Dropdown, LOCKED_TIP, Row, outcome,
+        stats::status_badge,
+        toolbar::{icons, tool_button},
+    },
+    export,
     widgets::{format_elapsed, group_digits, tip},
 };
+
+const MORE_WIDTH: f32 = 28.0;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Column {
@@ -31,22 +38,24 @@ impl Column {
         Self::Elapsed,
     ];
 
+    /// Share the same track widths between headers and rows. At the narrowest
+    /// sidebar the four minimums leave 60 px for the seed, plus the More button.
     fn cell(self) -> Div {
-        let width = match self {
-            Self::Seed => 0.23,
-            Self::Outcome => 0.22,
-            Self::Step => 0.17,
-            Self::Best => 0.18,
-            Self::Elapsed => 0.20,
+        let cell = div().px(px(2.0));
+        let (fraction, minimum) = match self {
+            Self::Seed => return cell.flex_1().min_w(px(0.0)),
+            Self::Outcome => (0.21, 72.0),
+            Self::Step => (0.17, 57.0),
+            Self::Best => (0.15, 48.0),
+            Self::Elapsed => (0.19, 63.0),
         };
-        div()
-            .w(relative(width))
-            .min_w(px(0.0))
-            .px(px(2.0))
-            .map(|cell| match self {
-                Self::Outcome => cell.text_center(),
-                _ => cell.text_right(),
-            })
+        cell.flex_shrink_0()
+            .w(relative(fraction))
+            .min_w(px(minimum))
+    }
+
+    fn number(self, value: String) -> Div {
+        self.cell().text_right().truncate().child(value)
     }
 
     fn compare(self, a: &BatchRun, b: &BatchRun) -> Ordering {
@@ -94,21 +103,112 @@ impl Sort {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::gui::app) enum BatchAction {
+    Load,
+    Run,
+    Seed,
+    Command,
+}
+
+impl BatchAction {
+    pub(in crate::gui::app) const ALL: [Self; 4] =
+        [Self::Load, Self::Run, Self::Seed, Self::Command];
+
+    fn row(self) -> Row {
+        let label = match self {
+            Self::Load => "Load settings and seed",
+            Self::Run => "Run on board",
+            Self::Seed => "Copy seed",
+            Self::Command => "Copy CLI command",
+        };
+        Row {
+            label: label.into(),
+            shortcut: None,
+        }
+    }
+
+    pub(in crate::gui::app) const fn enabled(self, app: &NQueensApp) -> bool {
+        match self {
+            Self::Load | Self::Run => app.is_idle(),
+            Self::Seed | Self::Command => true,
+        }
+    }
+
+    pub(in crate::gui::app) fn pick(
+        self,
+        seed: u64,
+        app: &mut NQueensApp,
+        cx: &mut Context<NQueensApp>,
+    ) {
+        let Some((config, _)) = app.batch.shown else {
+            return;
+        };
+        match self {
+            Self::Load => app.load_batch_run(seed, cx),
+            Self::Run => {
+                app.load_batch_run(seed, cx);
+                app.run(cx);
+            }
+            Self::Seed => cx.write_to_clipboard(ClipboardItem::new_string(seed.to_string())),
+            Self::Command => {
+                cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(&RunConfig {
+                    seed,
+                    ..config
+                })))
+            }
+        }
+    }
+}
+
+fn cells() -> Div {
+    div()
+        .flex()
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
+        .items_center()
+        .text_xs()
+        .whitespace_nowrap()
+}
+
 impl NQueensApp {
-    pub(super) fn batch_table(
+    fn batch_step_name(&self) -> &'static str {
+        let solver = self
+            .batch
+            .shown
+            .as_ref()
+            .map_or(self.config.solver, |(config, _)| config.solver);
+        match solver {
+            Solver::Ga => "Epoch",
+            Solver::MinConflicts => "Pass",
+        }
+    }
+
+    pub(super) fn batch_headings(
         &self,
-        step: &'static str,
+        width: f32,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
         let sort = &self.batch.sort;
+        let step = self.batch_step_name();
+        let compact = width < 420.0;
         let headers = Column::ALL.map(|column| {
             let (id, name, key) = match column {
                 Column::Seed => ("batch-sort-seed", "Seed", "seed"),
-                Column::Outcome => ("batch-sort-outcome", "Outcome", "outcome"),
+                Column::Outcome => (
+                    "batch-sort-outcome",
+                    if compact { "Result" } else { "Outcome" },
+                    "outcome",
+                ),
                 Column::Step => ("batch-sort-step", step, step),
                 Column::Best => ("batch-sort-best", "Best", "best conflicts"),
-                Column::Elapsed => ("batch-sort-elapsed", "Elapsed", "solver time"),
+                Column::Elapsed => (
+                    "batch-sort-elapsed",
+                    if compact { "Time" } else { "Elapsed" },
+                    "solver time",
+                ),
             };
             let selected = sort.column == column;
             let direction = if selected && !sort.descending {
@@ -120,7 +220,13 @@ impl NQueensApp {
                 .cell()
                 .id(id)
                 .debug_selector(move || id.to_owned())
-                .py_1()
+                .flex()
+                .h_full()
+                .items_center()
+                .map(|cell| match column {
+                    Column::Outcome => cell.justify_center(),
+                    _ => cell.justify_end(),
+                })
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme.button_hover)))
                 .tooltip(tip(theme, format!("Sort by {key}, {direction}")))
@@ -130,90 +236,139 @@ impl NQueensApp {
                     batch.sort.apply(&mut batch.results);
                     cx.notify();
                 }))
-                .map(|cell| {
-                    if selected {
-                        let arrow = if sort.descending { '↓' } else { '↑' };
-                        cell.text_color(rgb(theme.changed_text))
-                            .child(format!("{name} {arrow}"))
+                .when(selected, |cell| {
+                    let arrow = if sort.descending {
+                        icons::DOWN
                     } else {
-                        cell.child(name)
-                    }
+                        icons::UP
+                    };
+                    cell.text_color(rgb(theme.changed_text))
+                        .child(arrow.paint(theme.changed_text))
                 })
+                .child(name)
         });
         div()
             .flex()
-            .flex_col()
-            .text_xs()
-            .child(
-                div()
-                    .flex()
-                    .bg(rgb(theme.background))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .children(headers),
-            )
-            .children(
-                self.batch
-                    .results
-                    .iter()
-                    .map(|run| self.batch_row(run, theme, cx)),
-            )
+            .flex_shrink_0()
+            .h(px(24.0))
+            .pr(px(MORE_WIDTH))
+            .bg(rgb(theme.background))
+            .text_color(rgb(theme.muted_text))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(cells().children(headers))
     }
 
-    fn batch_row(
+    pub(super) fn batch_row(
         &self,
         run: &BatchRun,
+        width: f32,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let seed = run.seed;
+        let loaded = self.config.seed == seed
+            && self
+                .batch
+                .shown
+                .is_some_and(|(config, _)| self.config == RunConfig { seed, ..config });
         let (status, color) = outcome(run.stop_reason, theme);
-        let idle = self.is_idle();
-        let action = if idle {
-            "Click to load this seed and settings, then press Run to watch it on the board"
-        } else {
-            LOCKED_TIP
+        let label = match run.stop_reason {
+            StopReason::EpochLimit => "Limit",
+            StopReason::Unsolvable if width < 480.0 => "None",
+            _ => status,
         };
-        // Allow long seeds to break only between groups of digits.
-        let digits = group_digits(seed);
-        let seed_text = if seed > 999_999_999 {
-            digits.replace('\u{202f}', " ")
+        let marker = if run.solved() {
+            div().child(icons::CHECK.paint(theme.solved))
         } else {
-            digits
+            div().size(px(6.0)).rounded_full().bg(color)
         };
+        let badge = status_badge(label, color, marker)
+            .h(px(20.0))
+            .px_1()
+            .gap(px(2.0))
+            .text_size(px(11.0));
         let elapsed = if run.elapsed.as_millis() == 0 {
             format!("{} µs", run.elapsed.as_micros())
         } else {
             format_elapsed(run.elapsed)
         };
+        let idle = self.is_idle();
+        let action = if idle {
+            "Click to load settings and seed"
+        } else {
+            LOCKED_TIP
+        };
+        let step = self.batch_step_name();
+        let iteration = group_digits(run.iteration);
+        let best = group_digits(run.best_conflicts);
+        let hint = format!(
+            "Seed {seed} · {status}\n{step} {iteration} · Best {best} · {elapsed}\n{action}"
+        );
+        // Keep the menu outside the load target, including its deferred list.
+        let values = cells()
+            .id("batch-values")
+            .tooltip(tip(theme, hint))
+            .when(idle, |row| {
+                row.cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
+            })
+            .child(Column::Seed.number(group_digits(seed)))
+            .child(Column::Outcome.cell().flex().justify_center().child(badge))
+            .child(Column::Step.number(iteration))
+            .child(
+                Column::Best
+                    .number(best)
+                    .when(run.best_conflicts != 0, |cell| {
+                        cell.text_color(rgb(theme.warning))
+                    }),
+            )
+            .child(Column::Elapsed.number(elapsed));
+        let menu = Dropdown::Batch(seed);
+        let toggle = tool_button(theme, "batch-more", icons::MORE, true, self.is_open(menu))
+            .debug_selector(move || format!("batch-more-{seed}"))
+            .w(px(MORE_WIDTH))
+            .h(px(24.0))
+            .px_1();
         div()
             .id(("batch-run", seed))
             .debug_selector(move || format!("batch-row-{seed}"))
+            .relative()
             .flex()
             .flex_shrink_0()
+            .h(px(32.0))
             .items_center()
-            .py_1()
             .border_b_1()
             .border_color(rgb(theme.chart_grid))
-            .when(!run.solved(), |row| {
-                row.bg(rgba((theme.warning << 8) | 0x20))
+            .when(loaded, |row| {
+                row.bg(rgb(theme.accent).alpha(0.11)).child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_1()
+                        .bottom_1()
+                        .w(px(3.0))
+                        .rounded_full()
+                        .bg(rgb(theme.accent)),
+                )
             })
-            .tooltip(tip(theme, format!("Seed {seed} · {status}\n{action}")))
             .when(idle, |row| {
-                row.cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme.button)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))
+                row.hover(move |style| {
+                    style.bg(if loaded {
+                        rgb(theme.accent).alpha(0.18)
+                    } else {
+                        rgb(theme.button)
+                    })
+                })
             })
-            .child(Column::Seed.cell().child(seed_text))
-            .child(Column::Outcome.cell().text_color(color).child(
-                if run.stop_reason == StopReason::EpochLimit {
-                    "Limit"
-                } else {
-                    status
-                },
+            .child(values)
+            .child(self.dropdown(
+                menu,
+                toggle,
+                "More actions for this seed",
+                BatchAction::ALL.into_iter().map(BatchAction::row),
+                theme,
+                cx,
             ))
-            .child(Column::Step.cell().child(group_digits(run.iteration)))
-            .child(Column::Best.cell().child(group_digits(run.best_conflicts)))
-            .child(Column::Elapsed.cell().child(elapsed))
     }
 }
 

@@ -89,6 +89,10 @@ icon!(
     HISTORY,
     r#"<path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.8 8M12 7v5l4 2"/>"#
 );
+icon!(
+    BATCH,
+    r#"<path stroke-width="3" d="M5 19v-8m7 8V5m7 14V8"/>"#
+);
 icon!(MINUS, r#"<path d="M4 12h16"/>"#);
 icon!(PLUS, r#"<path d="M4 12h16M12 4v16"/>"#);
 icon!(

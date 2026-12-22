@@ -107,11 +107,13 @@ Changing the solver, size, seed, preset, or a setting clears the board until you
 
 ### Batch runs
 
-The **Batch** tab runs the current settings over 5, 10, 20, 50, or 100 consecutive seeds starting at the current one, one run per CPU core at a time, while the board stays free. A dot on the tab marks a running batch. The panel reports how many runs solved, the median solver time, the median epochs or passes of the solved runs, and the median and fewest best conflicts, as the command line's `parameter_sweep` example does.
+In **Batch**, pick 5, 10, 20, 50, or 100 runs, then click **Run batch**. After clicking a count, use **←** and **→** to change it. The batch runs the current settings over consecutive seeds, one run per CPU core at a time. A dot on the tab marks a running batch. The progress bar counts finished runs, whether solved or not. You can keep using the board.
 
-The distribution chart groups solved runs by the epochs or passes they needed and shows unsolved runs separately. Click a table heading to sort by seed, outcome, steps, best conflicts or time. Click again to reverse the order. Unsuccessful runs are highlighted. Click a row to load its settings and seed, then press **Run** to watch it on the board.
+The summary keeps the batch's original board size, solver and seed range even if you change settings. It shows the success rate, median solver time and median and fewest best conflicts across finished runs. Median epochs or passes count only solved runs. Click the distribution heading to collapse it, or a bar to see runs in that range. **All**, **Solved** and **Unsolved** filter the table without changing the summary or the board.
 
-**Cancel** keeps runs that already finished. Use **Export CSV** in the Batch tab to save the results of a completed or cancelled batch before starting another batch or closing the app.
+Click a column heading to sort, and click again to reverse the order. Hover over a row to see the full seed. Click the row to load its settings and seed, or use **…** to run it on the board, copy its seed or copy its CLI command.
+
+**Cancel** keeps runs that already finished. **Export CSV** saves all finished runs in the current sort order, including filtered-out rows. **Clear** asks for confirmation. Starting another batch replaces these results; export them first if you want to keep them after that or after closing the app.
 
 ### Export and reproduce
 

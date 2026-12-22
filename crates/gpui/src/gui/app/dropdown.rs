@@ -1,5 +1,5 @@
-//! Buttons that drop down a list floating over the window: choices for the preset
-//! picker, saved preset actions, GA selection strategy, speed limit, and toolbar menus.
+//! Buttons that drop down a list floating over the window: pickers, row actions,
+//! and toolbar menus.
 //! A list takes ↑ ↓ to move its highlight, skipping rows
 //! that cannot be picked now, Enter or Space to pick the highlighted row, and Esc to
 //! close; a click elsewhere closes it too, since the window takes focus back from the
@@ -13,6 +13,7 @@ use n_queens_problem::ga::SelectionStrategy;
 
 use super::{
     NQueensApp,
+    batch_panel::table::BatchAction,
     driver::Speed,
     history_panel::HistoryAction,
     keys::{
@@ -37,6 +38,7 @@ pub(super) enum Dropdown {
     Presets,
     ManagePreset(usize),
     History(u32),
+    Batch(u64),
     Strategy,
     Speed,
     Tools(Menu),
@@ -48,6 +50,7 @@ impl Dropdown {
             Self::Presets => Preset::ALL.len() + app.custom_presets.len(),
             Self::ManagePreset(_) => 2,
             Self::History(_) => HistoryAction::ALL.len(),
+            Self::Batch(_) => BatchAction::ALL.len(),
             Self::Strategy => SelectionStrategy::ALL.len(),
             Self::Speed => Speed::ALL.len(),
             Self::Tools(menu) => menu.items().len(),
@@ -58,7 +61,7 @@ impl Dropdown {
     fn current(self, app: &NQueensApp) -> Option<usize> {
         match self {
             Self::Presets => app.matching_preset_row(),
-            Self::ManagePreset(_) | Self::History(_) => None,
+            Self::ManagePreset(_) | Self::History(_) | Self::Batch(_) => None,
             Self::Strategy => SelectionStrategy::ALL
                 .iter()
                 .position(|strategy| *strategy == app.config.ga.selection_strategy),
@@ -82,20 +85,21 @@ impl Dropdown {
 
     /// Recheck at selection time: a run can finish while a menu is open.
     fn row_enabled(self, app: &NQueensApp, row: usize) -> bool {
-        if let Self::History(id) = self {
-            return app
+        match self {
+            Self::History(id) => app
                 .runs
                 .get(id)
-                .is_some_and(|entry| HistoryAction::ALL[row].enabled(app, entry));
+                .is_some_and(|entry| HistoryAction::ALL[row].enabled(app, entry)),
+            Self::Batch(_) => BatchAction::ALL[row].enabled(app),
+            _ => self.tool(row).is_none_or(|tool| tool.enabled(app)),
         }
-        self.tool(row).is_none_or(|tool| tool.enabled(app))
     }
 
     /// Whether the list can open now: the run settings only while no run holds them.
     const fn enabled(self, app: &NQueensApp) -> bool {
         match self {
             Self::Presets | Self::ManagePreset(_) | Self::Strategy => app.is_idle(),
-            Self::Speed | Self::Tools(_) | Self::History(_) => true,
+            Self::Speed | Self::Tools(_) | Self::History(_) | Self::Batch(_) => true,
         }
     }
 }
@@ -190,6 +194,7 @@ impl NQueensApp {
             Dropdown::Tools(menu) => menu.items()[row].pick(self, window, cx),
             Dropdown::ManagePreset(index) => self.manage_preset(index, row, window, cx),
             Dropdown::History(id) => HistoryAction::ALL[row].pick(id, self, window, cx),
+            Dropdown::Batch(seed) => BatchAction::ALL[row].pick(seed, self, cx),
             Dropdown::Strategy => self.select_strategy(SelectionStrategy::ALL[row], cx),
         }
     }
@@ -277,7 +282,9 @@ impl NQueensApp {
                     && matches!(
                         HistoryAction::ALL[index],
                         HistoryAction::Seed | HistoryAction::Delete
-                    ));
+                    ))
+                || (matches!(which, Dropdown::Batch(_))
+                    && matches!(BatchAction::ALL[index], BatchAction::Seed));
             let row_div = div()
                 .id(("dropdown-row", index))
                 .debug_selector(move || match which {
@@ -312,6 +319,7 @@ impl NQueensApp {
                                 Dropdown::Tools(Menu::Export)
                                     | Dropdown::ManagePreset(_)
                                     | Dropdown::History(_)
+                                    | Dropdown::Batch(_)
                             ),
                             |label| {
                                 label.child(div().w(px(CHECK_WIDTH)).child(if checked {
@@ -368,6 +376,7 @@ impl NQueensApp {
                 Dropdown::Presets if index == Preset::ALL.len() => Some("My presets".into()),
                 Dropdown::ManagePreset(item) if index == 0 => Some(self.preset_name(item)),
                 Dropdown::History(id) if index == 0 => Some(format!("Run #{id}").into()),
+                Dropdown::Batch(seed) if index == 0 => Some(format!("Seed {seed}").into()),
                 _ => None,
             };
             if let Some(title) = heading {
@@ -408,9 +417,10 @@ impl NQueensApp {
                     .track_scroll(&self.custom_presets.scroll)
                     .overflow_y_scroll()
             })
-            .when(matches!(which, Dropdown::ManagePreset(_)), |list| {
-                list.w(px(240.0))
-            })
+            .when(
+                matches!(which, Dropdown::ManagePreset(_) | Dropdown::Batch(_)),
+                |list| list.w(px(240.0)),
+            )
             .when(matches!(which, Dropdown::History(_)), |list| {
                 list.w(px(190.0))
             })
