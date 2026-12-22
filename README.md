@@ -69,7 +69,7 @@ Lines connect a selected queen to its attackers. Other queens dim, and arrows at
 
 During **Step** and **10/s** playback, queens glide between rows, conflict colors and badges fade in and out, and newly safe squares briefly turn green. Faster speeds and dense boards update the pieces instantly. The frame turns green and pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
 
-The red badge counts **attacked queens** on the displayed board, not pairs. A green check marks a solution. Use the arrows around the badge or **A** and **Shift-A** to inspect the next or previous attacked queen. When zoomed in, the view moves to the inspected queen.
+The red badge counts **attacked queens** on the displayed board, not pairs. A green check marks a solution. Use the arrows around the badge or **A** and **Shift-A** to inspect the next or previous attacked queen. **Q** and **Shift-Q** step through every queen, safe or not. When zoomed in, the view moves to the inspected queen.
 
 Use **+** and **−** below the board to zoom around the selected queen or the center. Scrolling over the board zooms around the pointer. The closest view shows eight squares across, so smaller boards already fit at maximum detail. Drag to pan. Click the magnification or **Fit**, or double-click the board, to return to the whole board.
 
@@ -137,7 +137,9 @@ The app remembers the run settings, speed, board colors, window theme, log scale
 
 The **File**, **Edit**, **Run**, and **View** menus hold every action with its shortcut; an action that does not apply right now, such as changing the board size during a run, is greyed out and its shortcut does nothing. Hover over a button or value for a tooltip saying what it does, its shortcut, or why it is disabled. The line under the board shows inspection tips until you select a queen.
 
-**Tab** and **Shift-Tab** move through every button, field and tab strip. Space or Enter presses the outlined control, and **←** and **→** move through a tab strip. Lists and fields give the focus back when they close. After a click, Space runs again. Dragging the sidebar divider, panning the board and the minimap still need a pointer. Controls, statistics, the board and the charts have names and values for screen readers such as VoiceOver.
+**Tab** and **Shift-Tab** move through every button, field and tab strip. Space or Enter presses the outlined control, and **←** and **→** move through a tab strip. Lists and fields give the focus back when they close. After a click, Space runs again. Controls, statistics, the board and the charts have names and values for screen readers such as VoiceOver.
+
+Tab to the board to explore it by keyboard. The arrows move an outline from square to square, with the same readout as hovering, and Enter inspects the queen there or clears the selection. When zoomed in, the view follows the outline, and **Shift** with an arrow pans by half a view, so the minimap needs no pointer. Tab to the divider beside the sidebar to resize it with **←** and **→**; Enter restores its default width.
 
 | Key | Action |
 |---|---|
@@ -152,6 +154,7 @@ The **File**, **Edit**, **Run**, and **View** menus hold every action with its s
 | N | New seed |
 | G / M | Genetic algorithm / min-conflicts |
 | 1–4 | Speed limit: 10, 100, 1,000 steps a second, or full speed |
+| Q / ⇧Q | Inspect the next / previous queen |
 | A / ⇧A | Inspect the next / previous attacked queen |
 | , / . | Pin the previous / next recorded sample |
 | ⌘= / ⌘− | Zoom the board in or out |

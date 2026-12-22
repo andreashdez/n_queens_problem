@@ -2046,6 +2046,126 @@ fn tab_scrolls_the_focused_control_into_view(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn the_focused_board_is_explored_selected_and_panned_by_keyboard(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    cx.update(|window, _| window.activate_window());
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    let before = app.read_with(cx, |app, _| (app.config, app.history.len()));
+    let cursor = |cx: &VisualTestContext| app.read_with(cx, |app, _| app.cursor());
+    let selected = |cx: &VisualTestContext| app.read_with(cx, |app, _| app.selected_queen);
+
+    let board = app.read_with(cx, |app, _| app.board_description());
+    tab_to(&board, cx);
+    assert_eq!(cursor(cx), (9, 9), "it starts in the middle");
+    press("left", cx);
+    press("up", cx);
+    assert_eq!(cursor(cx), (8, 8));
+    let tree = accessibility_tree(cx);
+    let node = tree["gpui_focus"].as_str().unwrap();
+    let value = tree["nodes"][node]["aria"]["value"].as_str().unwrap();
+    assert!(value.starts_with("Column 9, row 9, "), "{value}");
+
+    // The run solved the board, so this queen is safe.
+    let row = app.read_with(cx, |app, _| usize::from(app.positions()[8]));
+    for _ in 8..row {
+        press("down", cx);
+    }
+    for _ in row..8 {
+        press("up", cx);
+    }
+    assert!(cx.debug_bounds("hover-readout").is_some());
+    press("enter", cx);
+    assert_eq!(selected(cx), Some(8));
+    assert!(
+        cx.debug_bounds("hover-readout").is_none(),
+        "the selection names the square"
+    );
+    press("enter", cx);
+    assert_eq!(selected(cx), None);
+    for _ in 0..20 {
+        press("left", cx);
+    }
+    assert_eq!(cursor(cx), (0, row), "it stops at the edge");
+    press("shift-right", cx);
+    assert_eq!(cursor(cx), (0, row), "the whole board has nothing to pan");
+
+    press("cmd-=", cx);
+    let view = app.read_with(cx, |app, _| app.viewport());
+    assert!(!view.is_full());
+    press("shift-right", cx);
+    press("shift-down", cx);
+    app.read_with(cx, |app, _| {
+        let half = view.span / 2.0;
+        assert_eq!(app.viewport(), view.pan(half, half));
+        assert_eq!(app.cursor(), app.viewport().center_square());
+    });
+    for _ in 0..20 {
+        press("left", cx);
+        app.read_with(cx, |app, _| {
+            let (column, row) = app.cursor();
+            assert!(app.viewport().contains_square(column, row));
+        });
+    }
+    assert_eq!(cursor(cx).0, 0);
+    let after = app.read_with(cx, |app, _| (app.config, app.history.len()));
+    assert_eq!(after, before, "the arrows neither resize nor step");
+
+    press("tab", cx);
+    assert_eq!(app.read_with(cx, |app, _| app.pointed_square()), None);
+    press("down", cx);
+    assert_ne!(app.read_with(cx, |app, _| app.config.size), before.0.size);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn q_steps_through_safe_queens(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    assert!(!app.read_with(cx, |app, _| app.has_conflicts()));
+    let mut select = |key| {
+        press(key, cx);
+        app.read_with(cx, |app, _| app.selected_queen)
+    };
+    assert_eq!(select("a"), None);
+    assert_eq!(select("q"), Some(0));
+    assert_eq!(select("q"), Some(1));
+    assert_eq!(select("shift-q"), Some(0));
+    assert_eq!(select("shift-q"), Some(17));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn the_focused_divider_resizes_the_sidebar(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    let saved = |cx: &VisualTestContext| app.read_with(cx, |app, _| app.panels.sidebar_width);
+    tab_to("Sidebar width", cx);
+    press("left", cx);
+    assert_eq!(saved(cx), Some(380.0));
+    assert_eq!(bounds("controls-panel", cx).size.width, px(380.0));
+    press("right", cx);
+    press("right", cx);
+    assert_eq!(saved(cx), Some(360.0), "no narrower than the smallest");
+    press("enter", cx);
+    assert_eq!(saved(cx), None);
+
+    // A window too small for the saved width does not replace it.
+    app.update(cx, |app, cx| {
+        app.panels.sidebar_width = Some(900.0);
+        cx.notify();
+    });
+    settle(cx);
+    press("left", cx);
+    assert_eq!(saved(cx), Some(900.0));
+    assert_eq!(focused_name(cx), "Sidebar width");
+    assert!(app.read_with(cx, |app, _| app.progress.is_none()));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn comma_and_period_step_the_pinned_sample(cx: &mut TestAppContext) {
     let (app, cx) = narrow_window(cx, 700.0);
     app.update(cx, NQueensApp::run);

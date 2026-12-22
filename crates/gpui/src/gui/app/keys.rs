@@ -6,7 +6,9 @@
 use gpui::{Context, KeyBinding, Menu, MenuItem, prelude::*};
 use n_queens_problem::Solver;
 
-use super::{NQueensApp, Panel, driver::Speed};
+use super::{
+    NQueensApp, Panel, board_cursor::BOARD_CONTEXT, driver::Speed, panels::DIVIDER_CONTEXT,
+};
 use crate::gui::{
     number_input,
     presets::Preset,
@@ -42,8 +44,14 @@ pub(super) mod actions {
             SpeedMedium,
             SpeedFast,
             SpeedMax,
+            NextQueen,
+            PreviousQueen,
             NextAttackedQueen,
             PreviousAttackedQueen,
+            /// Select the queen under the focused board's cursor, or clear the selection.
+            InspectSquare,
+            /// Give the sidebar its default width.
+            ResetSidebar,
             /// Pin the recorded sample after the pinned one.
             NextSample,
             /// Pin the recorded sample before the pinned one, or before the latest.
@@ -97,18 +105,35 @@ pub(super) mod actions {
     );
 }
 
+/// Move the focused board's cursor by columns and rows.
+#[derive(Clone, PartialEq, Eq, gpui::Action)]
+#[action(namespace = n_queens, no_json)]
+pub(super) struct MoveCursor(pub(super) isize, pub(super) isize);
+
+/// Pan the zoomed-in board by half views across and down.
+#[derive(Clone, PartialEq, Eq, gpui::Action)]
+#[action(namespace = n_queens, no_json)]
+pub(super) struct PanBoard(pub(super) i8, pub(super) i8);
+
+/// Widen (up) or narrow (down) the sidebar.
+#[derive(Clone, PartialEq, Eq, gpui::Action)]
+#[action(namespace = n_queens, no_json)]
+pub(super) struct StepSidebar(pub(super) Direction);
+
 pub use actions::Quit;
 use actions::{
     BoardGraphite, BoardMaple, BoardMidnight, BoardSage, BoardSlate, BoardWalnut, CancelBatch,
     CloseDropdown, CopyCliCommand, ExportCsv, FocusNext, FocusPrevious, HighlightLeft,
     HighlightNext, HighlightPrevious, HighlightRight, LargerBoard, NewSeed, NextAttackedQueen,
-    NextSample, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard, PresetHybrid,
-    PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousSample,
-    PreviousTab, ReplayRun, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard,
-    SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark,
-    ThemeLight, ThemeSystem, ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun, ZoomIn,
-    ZoomOut,
+    NextQueen, NextSample, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard, PresetHybrid,
+    PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousQueen,
+    PreviousSample, PreviousTab, ReplayRun, ResetBoard, RunBatch, SelectGa, SelectMinConflicts,
+    ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun,
+    ThemeDark, ThemeLight, ThemeSystem, ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun,
+    ZoomIn, ZoomOut,
 };
+
+pub(super) use actions::{InspectSquare, ResetSidebar};
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
 /// An open dropdown list's context. It takes the arrows, Enter, Space, and Esc.
@@ -122,6 +147,10 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     let context = Some("NQueens && !NumberField && !Dropdown && !PresetDialog");
     let dropdown = Some(DROPDOWN_CONTEXT);
     let tabs = Some(SEGMENTED_CONTEXT);
+    let board = Some(BOARD_CONTEXT);
+    let divider = Some(DIVIDER_CONTEXT);
+    // The focused board takes ↑ and ↓ to move over its squares.
+    let off_board = Some("NQueens && !NumberField && !Dropdown && !PresetDialog && !Board");
     // Tab leaves a field or a tab strip, but an open list would be left behind.
     let focusable = Some("NQueens && !Dropdown");
     let shortcuts = [
@@ -137,18 +166,22 @@ pub fn key_bindings() -> Vec<KeyBinding> {
             ToggleRun,
             Some("NQueens && !NumberField && !Dropdown && !PresetDialog && !Control"),
         ),
-        // A focused tab strip takes → to move right, keeping the other shortcuts.
+        // A focused tab strip, board, or divider takes → to move right, keeping the
+        // other shortcuts.
         KeyBinding::new(
             "right",
             StepOnce,
-            Some("NQueens && !NumberField && !Dropdown && !PresetDialog && !Segmented"),
+            Some(
+                "NQueens && !NumberField && !Dropdown && !PresetDialog && !Segmented && !Board \
+                 && !Divider",
+            ),
         ),
         KeyBinding::new("escape", StopRun, context),
         KeyBinding::new("r", ResetBoard, context),
         KeyBinding::new("shift-r", ReplayRun, context),
-        KeyBinding::new("down", SmallerBoard, context),
+        KeyBinding::new("down", SmallerBoard, off_board),
         KeyBinding::new("-", SmallerBoard, context),
-        KeyBinding::new("up", LargerBoard, context),
+        KeyBinding::new("up", LargerBoard, off_board),
         KeyBinding::new("=", LargerBoard, context),
         KeyBinding::new("n", NewSeed, context),
         KeyBinding::new("g", SelectGa, context),
@@ -161,6 +194,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd--", ZoomOut, context),
         KeyBinding::new("cmd-0", ShowWholeBoard, context),
         KeyBinding::new("f", ToggleFocusMode, context),
+        KeyBinding::new("q", NextQueen, context),
+        KeyBinding::new("shift-q", PreviousQueen, context),
         KeyBinding::new("a", NextAttackedQueen, context),
         KeyBinding::new("shift-a", PreviousAttackedQueen, context),
         KeyBinding::new(",", PreviousSample, context),
@@ -176,6 +211,18 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("escape", CloseDropdown, dropdown),
         KeyBinding::new("left", PreviousTab, tabs),
         KeyBinding::new("right", NextTab, tabs),
+        KeyBinding::new("left", MoveCursor(-1, 0), board),
+        KeyBinding::new("right", MoveCursor(1, 0), board),
+        KeyBinding::new("up", MoveCursor(0, -1), board),
+        KeyBinding::new("down", MoveCursor(0, 1), board),
+        KeyBinding::new("shift-left", PanBoard(-1, 0), board),
+        KeyBinding::new("shift-right", PanBoard(1, 0), board),
+        KeyBinding::new("shift-up", PanBoard(0, -1), board),
+        KeyBinding::new("shift-down", PanBoard(0, 1), board),
+        KeyBinding::new("enter", InspectSquare, board),
+        KeyBinding::new("left", StepSidebar(Direction::Up), divider),
+        KeyBinding::new("right", StepSidebar(Direction::Down), divider),
+        KeyBinding::new("enter", ResetSidebar, divider),
     ];
     shortcuts
         .into_iter()
@@ -223,6 +270,8 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action(SHOW_CHARTS, ToggleCharts),
             MenuItem::action("Toggle Focus Mode", ToggleFocusMode),
             MenuItem::separator(),
+            MenuItem::action("Next Queen", NextQueen),
+            MenuItem::action("Previous Queen", PreviousQueen),
             MenuItem::action("Next Attacked Queen", NextAttackedQueen),
             MenuItem::action("Previous Attacked Queen", PreviousAttackedQueen),
             MenuItem::action("Next Recorded Sample", NextSample),
@@ -367,16 +416,7 @@ impl NQueensApp {
             }))
             .on_action(cx.listener(|this, _: &SpeedFast, _, cx| this.select_speed(Speed::Fast, cx)))
             .on_action(cx.listener(|this, _: &SpeedMax, _, cx| this.select_speed(Speed::Max, cx)))
-            .when(self.has_conflicts(), |root| {
-                root.on_action(cx.listener(|this, _: &NextAttackedQueen, _, cx| {
-                    this.select_attacked_queen(true, cx);
-                }))
-                .on_action(cx.listener(
-                    |this, _: &PreviousAttackedQueen, _, cx| {
-                        this.select_attacked_queen(false, cx);
-                    },
-                ))
-            })
+            .map(|root| self.bind_queen_keys(root, cx))
             .when(self.can_step_samples(), |root| {
                 root.on_action(cx.listener(|this, _: &NextSample, _, cx| this.step_sample(1, cx)))
                     .on_action(cx.listener(|this, _: &PreviousSample, _, cx| {
@@ -413,6 +453,26 @@ impl NQueensApp {
             .map(|root| on_board::<BoardMaple>(root, BoardTheme::Maple, cx))
             .map(|root| on_board::<BoardGraphite>(root, BoardTheme::Graphite, cx))
             .map(|root| on_board::<BoardMidnight>(root, BoardTheme::Midnight, cx))
+    }
+
+    /// Handles stepping through the queens while a board shows some.
+    fn bind_queen_keys(&self, root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
+        root.when(self.displayed().is_some(), |root| {
+            root.on_action(cx.listener(|this, _: &NextQueen, _, cx| {
+                this.select_queen(true, |_| true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousQueen, _, cx| {
+                this.select_queen(false, |_| true, cx);
+            }))
+        })
+        .when(self.has_conflicts(), |root| {
+            root.on_action(cx.listener(|this, _: &NextAttackedQueen, _, cx| {
+                this.select_attacked_queen(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousAttackedQueen, _, cx| {
+                this.select_attacked_queen(false, cx);
+            }))
+        })
     }
 }
 

@@ -103,7 +103,7 @@ impl NQueensApp {
         }
     }
 
-    fn leave_board(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn leave_board(&mut self, cx: &mut Context<Self>) {
         if self.hovered_square.take().is_some() {
             cx.notify();
         }
@@ -172,9 +172,19 @@ impl NQueensApp {
         cx.notify();
     }
 
-    /// Inspects the next attacked queen to the right of the selection, or to the left
-    /// unless `forward`, wrapping around. A zoomed-in view moves to show it.
     pub(super) fn select_attacked_queen(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.select_queen(forward, |conflicts| conflicts > 0, cx);
+    }
+
+    /// Inspects the next queen `accept` takes, by its number of attackers, to the right
+    /// of the selection, or to the left unless `forward`, wrapping around. A zoomed-in
+    /// view moves to show it.
+    pub(super) fn select_queen(
+        &mut self,
+        forward: bool,
+        accept: impl Fn(u32) -> bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(progress) = self.displayed() else {
             return;
         };
@@ -197,7 +207,7 @@ impl NQueensApp {
                     (start + count - step) % count
                 }
             })
-            .find(|column| conflicts[*column] > 0)
+            .find(|column| accept(conflicts[*column]))
         else {
             return;
         };
@@ -310,6 +320,7 @@ impl NQueensApp {
         &mut self,
         hovered: Option<(usize, usize)>,
         attackers: Vec<usize>,
+        has_keys: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> gpui::Stateful<Div> {
@@ -342,10 +353,13 @@ impl NQueensApp {
             colors: self.board_theme.colors(),
         };
         let board_bounds = Rc::clone(&self.board_bounds);
-        div()
-            .id("board")
+        self.bind_board_keys(div().id("board"), cx)
+            .debug_selector(|| "board".to_owned())
             .role(Role::Image)
             .aria_label(self.board_description())
+            .when_some(hovered.filter(|_| has_keys), |area, square| {
+                area.aria_value(self.describe_square(square))
+            })
             .relative()
             .min_h(px(MIN_FRAMED_PIXELS))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
@@ -385,6 +399,10 @@ impl NQueensApp {
                     },
                     move |_, (frame, squares), window, cx| {
                         paint_board(&board, frame, squares, window, cx);
+                        if has_keys {
+                            let ring = board::ring(frame, px(2.0), board.theme.changed_text);
+                            window.paint_quad(ring.corner_radii(px(FRAME_RADIUS)));
+                        }
                     },
                 )
                 .size_full(),
@@ -399,13 +417,15 @@ impl NQueensApp {
         &mut self,
         stats: Stats,
         theme: &'static Theme,
+        window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        // A square hovered before a size change may lie off the board until the pointer moves.
-        let squares = usize::from(self.config.size);
-        let hovered = self
-            .hovered_square
-            .filter(|(column, row)| *column < squares && *row < squares);
+        let has_keys = self.board_has_keys(window);
+        let hovered = if has_keys {
+            Some(self.cursor())
+        } else {
+            self.pointed_square()
+        };
         let attackers = self.selected_queen.map_or_else(Vec::new, |column| {
             board::attackers(self.positions(), column)
         });
@@ -421,8 +441,8 @@ impl NQueensApp {
             .child(measure(&self.board_layout, |layout, bounds| {
                 layout.stats = Some(bounds.size);
             }));
-        let inspector = self.render_inspector(hovered, &attackers, side, theme, cx);
-        let area = self.board_canvas(hovered, attackers, theme, cx);
+        let inspector = self.render_inspector(hovered, &attackers, side, has_keys, theme, cx);
+        let area = self.board_canvas(hovered, attackers, has_keys, theme, cx);
         let board_column = div().flex().flex_col();
         let column = div()
             .flex()

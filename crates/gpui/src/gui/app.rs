@@ -8,6 +8,7 @@
 //! so a stray click or key cannot throw the run away.
 
 mod batch_panel;
+mod board_cursor;
 mod board_panel;
 mod charts;
 mod comparison;
@@ -165,6 +166,8 @@ pub struct NQueensApp {
     board_layout: Rc<Cell<BoardLayout>>,
     /// The part of the board in view when zoomed in; `None` shows the whole board.
     board_zoom: Option<Viewport>,
+    /// Focused by Tab, so the arrows move over the board's squares.
+    board_focus: FocusHandle,
     board_drag: Option<BoardDrag>,
     map_drag: Option<minimap::MapDrag>,
 
@@ -261,6 +264,10 @@ impl NQueensApp {
             cx.on_blur(&app.dropdown_focus, window, |this, _, cx| {
                 this.dropdown_blurred(cx);
             }),
+            // The cursor goes with the focus.
+            cx.on_blur(&app.board_focus, window, |this, _, cx| {
+                this.leave_board(cx);
+            }),
             // A focused control can go away, as Stop does when a run ends. The window
             // takes the keys then, or the shortcuts would stop working.
             cx.on_focus_lost(window, |this, window, cx| {
@@ -314,6 +321,7 @@ impl NQueensApp {
             board_bounds: Rc::default(),
             board_layout: Rc::default(),
             board_zoom: None,
+            board_focus: cx.focus_handle().tab_stop(true),
             board_drag: None,
             map_drag: None,
             editing: None,
@@ -661,10 +669,10 @@ impl Render for NQueensApp {
                     .items_center()
                     .justify_center()
                     .gap_4()
-                    .child(self.render_board(stats, theme, cx)),
+                    .child(self.render_board(stats, theme, window, cx)),
             )
             .when_some(sidebar, |root, width| {
-                root.child(self.divider(theme, cx))
+                root.child(self.divider(width, viewport, theme, cx))
                     .child(self.render_sidebar(width, theme, cx))
             })
             .children(self.render_drawer(viewport, theme, cx))

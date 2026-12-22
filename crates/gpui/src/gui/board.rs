@@ -123,6 +123,21 @@ impl Viewport {
         .clamped()
     }
 
+    /// The view moved just far enough to show the square at `(column, row)`.
+    pub fn showing(self, column: usize, row: usize) -> Self {
+        let shift = |index, start: f32| {
+            let before = as_f32(index) - start;
+            before.min(0.0) + (before + 1.0 - self.span).max(0.0)
+        };
+        self.pan(shift(column, self.left), shift(row, self.top))
+    }
+
+    /// The square in the middle of the view.
+    pub fn center_square(self) -> (usize, usize) {
+        let half = self.span / 2.0;
+        (floor_index(self.left + half), floor_index(self.top + half))
+    }
+
     fn clamped(self) -> Self {
         let last = f32::from(self.size.max(1)) - self.span;
         Self {

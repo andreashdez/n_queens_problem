@@ -5,12 +5,17 @@
 //! one panel at a time as a drawer over it. The saved panels return with the width.
 
 use gpui::{
-    Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Size, Stateful,
-    Window, div, prelude::*, px, rgb,
+    AccessibleAction, Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Orientation, Pixels, Role, Size, Stateful, Window, div, prelude::*, px, rgb,
 };
 
-use super::{NQueensApp, Theme, compact_button, keys, tip, toolbar::TOOLBAR_HEIGHT};
-use crate::gui::widgets::beside_segmented;
+use super::{
+    Direction, NQueensApp, Theme, compact_button,
+    keys::{self, ResetSidebar, StepSidebar},
+    tip,
+    toolbar::TOOLBAR_HEIGHT,
+};
+use crate::gui::widgets::{beside_segmented, control};
 
 pub(super) const PADDING: f32 = 16.0;
 pub(super) const BOTH_EDGES: f32 = 2.0 * PADDING;
@@ -20,6 +25,10 @@ const MIN_BOARD_AREA: f32 = 640.0;
 /// The narrowest window with a sidebar.
 const MIN_WIDE: f32 = BOTH_EDGES + MIN_BOARD_AREA + SIDEBAR_GAP + MIN_SIDEBAR;
 const DEFAULT_SIDEBAR: f32 = 400.0;
+/// How far one key press moves the divider.
+const SIDEBAR_STEP: f32 = 20.0;
+/// The key context of the focused divider, which takes ← and →.
+pub(super) const DIVIDER_CONTEXT: &str = "Divider";
 const DRAWER_GAP: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -28,9 +37,13 @@ pub(super) enum Panel {
     Charts,
 }
 
-fn fit_width(width: f32, viewport: Size<Pixels>) -> f32 {
+fn max_width(viewport: Size<Pixels>) -> f32 {
     let max = f32::from(viewport.width) - BOTH_EDGES - SIDEBAR_GAP - MIN_BOARD_AREA;
-    width.clamp(MIN_SIDEBAR, max.max(MIN_SIDEBAR))
+    max.max(MIN_SIDEBAR)
+}
+
+fn fit_width(width: f32, viewport: Size<Pixels>) -> f32 {
+    width.clamp(MIN_SIDEBAR, max_width(viewport))
 }
 
 impl NQueensApp {
@@ -222,10 +235,57 @@ impl NQueensApp {
             )
     }
 
-    pub(super) fn divider(&self, theme: &'static Theme, cx: &Context<Self>) -> impl IntoElement {
+    /// Widens or narrows the sidebar by one step. At either end the saved width stays,
+    /// which a smaller window may be fitting.
+    fn step_sidebar(&mut self, direction: Direction, window: &Window, cx: &mut Context<Self>) {
+        let viewport = window.viewport_size();
+        let width = self.sidebar_width(viewport);
+        let step = match direction {
+            Direction::Up => SIDEBAR_STEP,
+            Direction::Down => -SIDEBAR_STEP,
+        };
+        let next = width.map(|width| fit_width(width + step, viewport));
+        if next != width {
+            self.panels.sidebar_width = next;
+            self.persist(cx);
+            cx.notify();
+        }
+    }
+
+    fn reset_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.panels.sidebar_width = None;
+        self.persist(cx);
+        cx.notify();
+    }
+
+    /// The handle between the board and a sidebar `width` wide.
+    pub(super) fn divider(
+        &self,
+        width: f32,
+        viewport: Size<Pixels>,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let id = "sidebar-resize";
-        div()
-            .id(id)
+        let step = |direction| {
+            let app = cx.entity();
+            move |_: Option<&_>, window: &mut Window, cx: &mut gpui::App| {
+                app.update(cx, |this, cx| this.step_sidebar(direction, window, cx));
+            }
+        };
+        control(div().id(id), theme, Role::Splitter, "Sidebar width", true)
+            .key_context(DIVIDER_CONTEXT)
+            .aria_orientation(Orientation::Vertical)
+            .aria_numeric_value(width.into())
+            .aria_numeric_value_step(SIDEBAR_STEP.into())
+            .aria_min_numeric_value(MIN_SIDEBAR.into())
+            .aria_max_numeric_value(max_width(viewport).into())
+            .on_a11y_action(AccessibleAction::Increment, step(Direction::Up))
+            .on_a11y_action(AccessibleAction::Decrement, step(Direction::Down))
+            .on_action(cx.listener(|this, &StepSidebar(direction), window, cx| {
+                this.step_sidebar(direction, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ResetSidebar, _, cx| this.reset_sidebar(cx)))
             .debug_selector(move || id.to_owned())
             .group(id)
             .w(px(SIDEBAR_GAP))
@@ -235,6 +295,7 @@ impl NQueensApp {
             .items_center()
             .justify_center()
             .cursor(CursorStyle::ResizeLeftRight)
+            .rounded_md()
             .tooltip(tip(theme, "Drag to resize · Double-click to reset"))
             .child(
                 div()
@@ -252,12 +313,11 @@ impl NQueensApp {
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| {
                     if event.click_count == 2 {
-                        this.panels.sidebar_width = None;
-                        this.persist(cx);
+                        this.reset_sidebar(cx);
                     } else {
                         this.resizing = true;
+                        cx.notify();
                     }
-                    cx.notify();
                 }),
             )
     }

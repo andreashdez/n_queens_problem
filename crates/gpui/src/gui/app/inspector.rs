@@ -31,7 +31,7 @@ impl NQueensApp {
             .is_some_and(|p| p.board.get_conflicts_sum() > 0)
     }
 
-    fn selected_square(&self) -> Option<(usize, usize)> {
+    pub(super) fn selected_square(&self) -> Option<(usize, usize)> {
         let column = self.selected_queen?;
         Some((column, usize::from(*self.positions().get(column)?)))
     }
@@ -74,6 +74,8 @@ impl NQueensApp {
             return;
         };
         self.selected_queen = Some(column);
+        // The board's cursor continues from the queen.
+        self.hovered_square = None;
         let view = self.viewport();
         if !view.is_full() {
             self.set_viewport(view.centered_on(column, usize::from(row)));
@@ -204,6 +206,7 @@ impl NQueensApp {
         hovered: Option<(usize, usize)>,
         attackers: &[usize],
         side: Option<Pixels>,
+        has_keys: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
@@ -217,6 +220,8 @@ impl NQueensApp {
         };
         let narrow = density == Density::Narrow;
         let selected = self.selected_square();
+        // The selection already names its own square.
+        let hovered = hovered.filter(|square| selected != Some(*square));
         let result = if selected.is_none() {
             self.result_actions(theme, cx)
         } else {
@@ -265,6 +270,12 @@ impl NQueensApp {
             );
         let hint = if result.is_some() {
             None
+        } else if has_keys && selected.is_none() && !narrow {
+            Some(if self.viewport().is_full() {
+                "Arrows move · Enter inspects a queen"
+            } else {
+                "Arrows move · ⇧ arrows pan"
+            })
         } else {
             self.inspection_hint(selected.is_some(), hovered.is_some(), narrow)
         };
