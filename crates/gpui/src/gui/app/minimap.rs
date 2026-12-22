@@ -7,7 +7,7 @@ use gpui::{
     fill, point, prelude::*, px, rgb, size,
 };
 
-use super::{NQueensApp, Theme, Viewport, tip};
+use super::{Hinted, NQueensApp, Theme, Viewport};
 use crate::gui::board::{self, BoardFrame, BoardView};
 
 /// Even an eight-square view of a 5000-square board needs a visible handle.
@@ -83,10 +83,7 @@ impl NQueensApp {
             .size(px(104.0))
             .flex_shrink_0()
             .cursor_crosshair()
-            .tooltip(tip(
-                theme,
-                "Click to center the board or drag the blue outline",
-            ))
+            .hint(theme, "Click to center the board or drag the blue outline")
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {

@@ -6,7 +6,8 @@ use gpui::{Context, Div, ScrollHandle, div, prelude::*};
 use n_queens_problem::{Solver, ga::StopReason, run::RunConfig};
 
 use super::{
-    Direction, NQueensApp, Panel, Setting, SideTab, Slot, Theme, compact_button, group_digits, tip,
+    Direction, Hinted, NQueensApp, Panel, Setting, SideTab, Slot, Theme, compact_button,
+    group_digits,
 };
 
 /// Use the same steps and upper bounds as the settings panel, including for
@@ -77,10 +78,10 @@ impl NQueensApp {
             || {
                 compact_button(theme, "run-new-seed", "Run new seed", true)
                     .debug_selector(|| "run-new-seed".to_owned())
-                    .tooltip(tip(
+                    .hint(
                         theme,
                         "Start a fresh run with a random seed and the same settings",
-                    ))
+                    )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.new_seed(cx);
                         this.run(cx);
@@ -90,10 +91,10 @@ impl NQueensApp {
                 let limit = group_digits(config.iteration_limit());
                 compact_button(theme, "retry-limit", format!("Retry: {limit}"), true)
                     .debug_selector(|| "retry-limit".to_owned())
-                    .tooltip(tip(
+                    .hint(
                         theme,
                         format!("Raise the {unit} limit to {limit} and rerun from the same seed"),
-                    ))
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_config(|current| *current = config, cx);
                         this.run(cx);
@@ -113,7 +114,7 @@ impl NQueensApp {
                     compact_button(theme, "compare-result", "Compare", pair.is_some())
                         .text_xs()
                         .debug_selector(|| "compare-result".to_owned())
-                        .tooltip(tip(theme, compare_tip))
+                        .hint(theme, compare_tip)
                         .when_some(pair, |button, pair| {
                             button.on_click(
                                 cx.listener(move |this, _, _, cx| this.compare_result(pair, cx)),
@@ -125,7 +126,7 @@ impl NQueensApp {
                         .aria_label("Hide result actions")
                         .text_xs()
                         .debug_selector(|| "dismiss-result".to_owned())
-                        .tooltip(tip(theme, "Hide these buttons and keep the result"))
+                        .hint(theme, "Hide these buttons and keep the result")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_result = false;
                             cx.notify();

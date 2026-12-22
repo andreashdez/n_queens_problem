@@ -10,8 +10,9 @@ use n_queens_problem::run::Progress;
 use super::{NQueensApp, toolbar::TOOLBAR_HEIGHT};
 use crate::gui::{
     board::{self, Viewport, threats},
+    hints::Hinted,
     theme::Theme,
-    widgets::{board_size, control, tip},
+    widgets::{board_size, control, scroll_to_focus},
 };
 
 /// The controls and readout always take the same space so selecting a queen
@@ -340,6 +341,8 @@ impl NQueensApp {
             .child(
                 div()
                     .id(("attackers", column))
+                    .track_scroll(&self.attackers_scroll)
+                    .on_action(scroll_to_focus(self.attackers_scroll.clone(), px(0.0)))
                     .flex()
                     .flex_1()
                     .min_w_0()
@@ -361,7 +364,7 @@ impl NQueensApp {
                             .border_1()
                             .border_color(rgb(theme.button))
                             .hover(move |style| style.bg(rgb(theme.button_hover)))
-                            .tooltip(tip(theme, "Inspect this attacker"))
+                            .hint(theme, "Inspect this attacker")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.inspect_column(other, cx);
                             }))

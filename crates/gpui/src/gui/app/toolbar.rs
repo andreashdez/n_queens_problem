@@ -11,7 +11,7 @@ use gpui::{
     prelude::*, px, rgb,
 };
 
-use super::{Dropdown, NQueensApp, Panel, Row, driver::Phase, keys, tip};
+use super::{Dropdown, Hinted, NQueensApp, Panel, Row, driver::Phase, keys};
 use crate::gui::{
     export,
     theme::{BoardOptions, BoardTheme, QueenStyle, Theme, ThemeChoice},
@@ -301,14 +301,14 @@ impl NQueensApp {
                         "Focus"
                     })
                 })
-                .tooltip(tip(
+                .hint(
                     theme,
                     if self.focus_mode {
                         "Exit Focus Mode (F)"
                     } else {
                         "Enter Focus Mode (F)"
                     },
-                ))
+                )
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_focus_mode(window, cx))),
             )
     }

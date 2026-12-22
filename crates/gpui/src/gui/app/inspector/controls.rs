@@ -2,7 +2,7 @@
 
 use gpui::{Context, Div, FontWeight, Role, Stateful, div, prelude::*, px, rgb};
 
-use super::{Density, NQueensApp, Theme, board, board_size, tip};
+use super::{Density, Hinted, NQueensApp, Theme, board, board_size};
 use crate::gui::app::toolbar::{button_base, icons, separator, tool_button, toolbar_row};
 
 impl NQueensApp {
@@ -30,27 +30,23 @@ impl NQueensApp {
         });
         let connections = if lines {
             connections
-                .tooltip(tip(
-                    theme,
-                    "Show or hide lines between all attacking queens",
-                ))
+                .hint(theme, "Show or hide lines between all attacking queens")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.overlays.all_conflicts = !this.overlays.all_conflicts;
                     cx.notify();
                 }))
         } else {
             let max = board_size(board::MAX_CONNECTION_SIZE);
-            connections.tooltip(tip(
+            connections.hint(
                 theme,
                 format!("All lines are available up to {max}. Select a queen to see its lines."),
-            ))
+            )
         };
         let shaded = self.overlays.threats;
         let threats = tool_button(theme, "show-threats", "Threats", icons::THREATS, true, shaded)
             .aria_toggled(shaded.into())
             .text_xs()
-            .when(labeled, |button| button.child("Threats"))
-            .tooltip(tip(theme, "Shade squares by how many queens attack them along rows, columns and diagonals. Hover for the exact count. A queen never counts itself."))
+            .when(labeled, |button| button.child("Threats")).hint(theme, "Shade squares by how many queens attack them along rows, columns and diagonals. Hover for the exact count. A queen never counts itself.")
             .on_click(cx.listener(|this, _, _, cx| {
                 this.overlays.threats = !this.overlays.threats;
                 cx.notify();
@@ -90,14 +86,14 @@ impl NQueensApp {
                 )
             };
             tool_button(theme, id, name, icon, enabled, false)
-                .tooltip(tip(
+                .hint(
                     theme,
                     if enabled {
                         hint
                     } else {
                         "No attacked queens to inspect"
                     },
-                ))
+                )
                 .when(enabled, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| {
                         this.select_attacked_queen(forward, cx);
@@ -120,7 +116,7 @@ impl NQueensApp {
             .debug_selector(move || {
                 count.map_or_else(|| "no-board".to_owned(), |n| format!("attacked-{n}"))
             })
-            .tooltip(tip(theme, hint))
+            .hint(theme, hint)
             .flex()
             .items_center()
             .justify_center()
@@ -177,14 +173,14 @@ impl NQueensApp {
                 )
             };
             tool_button(theme, id, name, icon, enabled, false)
-                .tooltip(tip(theme, hint))
+                .hint(theme, hint)
                 .when(enabled, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| this.zoom_board(zoom_in, cx)))
                 })
         };
         let reset = |button: Stateful<Div>| {
             button
-                .tooltip(tip(theme, "Show the whole board (⌘0 or double-click)"))
+                .hint(theme, "Show the whole board (⌘0 or double-click)")
                 .when(zoomed, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.show_whole_board(cx)))
                 })

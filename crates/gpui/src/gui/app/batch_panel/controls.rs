@@ -17,7 +17,8 @@ use crate::gui::{
     },
     batch::{self, RUN_COUNTS},
     export,
-    widgets::{group_digits, label, segmented, tab_segment, tip},
+    hints::Hinted,
+    widgets::{group_digits, label, segmented, tab_segment},
 };
 
 impl Batch {
@@ -110,14 +111,14 @@ impl NQueensApp {
             .when(locked && !selected, |button| {
                 button.text_color(rgb(theme.muted_text))
             })
-            .tooltip(tip(
+            .hint(
                 theme,
                 if locked {
                     "Batch size is locked until the batch stops".to_owned()
                 } else {
                     format!("Run {size} consecutive seeds · ← and → change the count")
                 },
-            ))
+            )
             .when(!locked, |button| {
                 button.on_click(cx.listener(move |this, _, window, cx| {
                     this.batch.count = size;
@@ -175,10 +176,7 @@ impl NQueensApp {
                             .flex_1()
                             .min_w(px(0.0))
                             .truncate()
-                            .tooltip(tip(
-                                theme,
-                                format!("{count} consecutive seeds: {seed}–{last}"),
-                            ))
+                            .hint(theme, format!("{count} consecutive seeds: {seed}–{last}"))
                             .child(seeds),
                     )
                     .child(div().flex_shrink_0().child(parallel)),
@@ -213,7 +211,7 @@ impl NQueensApp {
                 .text_color(rgb(color))
                 .child(icons::STOP.paint(color))
                 .child(if enabled { "Cancel" } else { "Cancelling…" })
-                .tooltip(tip(theme, "Stop the batch and keep completed runs"))
+                .hint(theme, "Stop the batch and keep completed runs")
                 .when(enabled, |button| {
                     button
                         .cursor_pointer()
@@ -244,7 +242,7 @@ impl NQueensApp {
                 .active(move |style| style.bg(rgb(theme.accent)))
                 .child(icon.paint(theme.on_accent))
                 .child(if again { "Run again" } else { "Run batch" })
-                .tooltip(tip(theme, hint))
+                .hint(theme, hint)
                 .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
         }
     }
@@ -297,10 +295,10 @@ impl NQueensApp {
             .text_xs()
             .text_color(rgb(theme.muted_text))
             .whitespace_nowrap()
-            .tooltip(tip(
+            .hint(
                 theme,
                 format!("{status} · {done} of {total} runs complete ({percent}%)"),
-            ))
+            )
             .child(steps.map_or_else(
                 || format!("{done}/{total}"),
                 |steps| format!("{done} of {total} · {steps}"),
@@ -329,10 +327,10 @@ impl NQueensApp {
                 let export = tool_button(theme, "batch-export", name, icons::EXPORT, true, false)
                     .ml_auto()
                     .when(width >= 440.0, |button| button.child("Export CSV"))
-                    .tooltip(tip(
+                    .hint(
                         theme,
                         "Export all finished runs in sort order, including hidden rows",
-                    ))
+                    )
                     .on_click(cx.listener(|this, _, window, cx| this.export_batch(window, cx)));
                 row.child(export)
             })

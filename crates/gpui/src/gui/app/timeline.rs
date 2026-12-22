@@ -94,6 +94,7 @@ impl NQueensApp {
 
     pub(super) fn return_to_latest(&mut self) {
         self.timeline.clear();
+        self.compare_pin = None;
         self.chart_hover = None;
         self.chart_drag = None;
     }

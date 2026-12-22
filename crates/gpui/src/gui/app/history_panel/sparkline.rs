@@ -1,12 +1,12 @@
 //! Best conflicts by iteration, scaled independently from zero to the first saved best.
 
 use gpui::{
-    Bounds, Context, PathBuilder, Pixels, Rgba, Window, canvas, div, fill, point, prelude::*, px,
-    size,
+    Bounds, Context, PathBuilder, Pixels, Rgba, Role, Window, canvas, div, fill, point, prelude::*,
+    px, size,
 };
 use n_queens_problem::run::Sample;
 
-use super::{Entry, NQueensApp, Theme, group_digits, tip};
+use super::{Entry, Hinted, NQueensApp, Theme, group_digits};
 use crate::gui::chart::as_f32;
 
 pub(super) fn sparkline(
@@ -40,7 +40,9 @@ pub(super) fn sparkline(
         .w(px(width))
         .h(px(20.0))
         .flex_shrink_0()
-        .tooltip(tip(theme, hint))
+        .role(Role::Image)
+        .aria_label(hint.clone())
+        .visual_hint(theme, hint)
         .child(
             canvas(
                 |_, _, _| {},

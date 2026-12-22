@@ -6,7 +6,8 @@ use n_queens_problem::Solver;
 use super::{Span, Theme};
 use crate::gui::{
     chart::{self, Scale, as_f32},
-    widgets::{group_digits, tip},
+    hints::Hinted,
+    widgets::group_digits,
 };
 
 const LEFT: f32 = 44.0;
@@ -129,7 +130,7 @@ impl Axis {
                 .left(px(left.clamp(0.0, self.width - MARKER_GAP)))
                 .w(px(MARKER_GAP))
                 .h(px(14.0))
-                .tooltip(tip(self.theme, text))
+                .hint(self.theme, text)
         })
     }
 
@@ -161,7 +162,7 @@ impl Axis {
                     .flex()
                     .items_center()
                     .h_full()
-                    .tooltip(tip(theme, unit))
+                    .hint(theme, unit)
                     .child(if unit == "Epoch / pass" { "Step" } else { unit }),
             );
         let anchor = |fraction: f32, extent: f32| {

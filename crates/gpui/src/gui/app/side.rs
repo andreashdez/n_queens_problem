@@ -8,8 +8,9 @@ use super::{
     toolbar::{button_base, icons, tool_button},
 };
 use crate::gui::{
+    hints::Hinted,
     theme::Theme,
-    widgets::{scroll_indicator, scroll_to_focus, tip},
+    widgets::{scroll_indicator, scroll_to_focus},
 };
 
 impl NQueensApp {
@@ -83,7 +84,7 @@ impl NQueensApp {
                     .text_color(rgb(theme.muted_text))
                     .child(icons::LOCK.paint(theme.muted_text))
                     .when(show_label, |action| action.child("Locked"))
-                    .tooltip(tip(theme, LOCKED_TIP))
+                    .hint(theme, LOCKED_TIP)
             }
             SideTab::Settings => {
                 let enabled = !self.has_default_settings();
@@ -96,14 +97,14 @@ impl NQueensApp {
                     .text_color(rgb(color))
                     .child(icons::RESET.paint(color))
                     .when(show_label, |action| action.child("Defaults"))
-                    .tooltip(tip(
+                    .hint(
                         theme,
                         if enabled {
                             "Restore the library defaults, keeping the solver, size, and seed"
                         } else {
                             "The settings are the library defaults"
                         },
-                    ))
+                    )
                     .when(enabled, |button| {
                         button
                             .cursor_pointer()
@@ -119,14 +120,14 @@ impl NQueensApp {
                 let name = "Clear history";
                 tool_button(theme, "clear-history", name, icons::TRASH, can_clear, false)
                     .when(show_label, |action| action.child("Clear"))
-                    .tooltip(tip(
+                    .hint(
                         theme,
                         if can_clear {
                             "Clear all saved runs…"
                         } else {
                             "No runs yet"
                         },
-                    ))
+                    )
                     .when(can_clear, |button| {
                         button.on_click(cx.listener(|this, _, window, cx| {
                             this.confirm_history_removal(None, window, cx);
@@ -138,7 +139,7 @@ impl NQueensApp {
                 let name = "Clear batch results";
                 tool_button(theme, "clear-batch", name, icons::TRASH, can_clear, false)
                     .when(show_label, |action| action.child("Clear"))
-                    .tooltip(tip(
+                    .hint(
                         theme,
                         if can_clear {
                             "Clear the batch's results…"
@@ -147,7 +148,7 @@ impl NQueensApp {
                         } else {
                             "No batch yet"
                         },
-                    ))
+                    )
                     .when(can_clear, |button| {
                         button.on_click(
                             cx.listener(|this, _, window, cx| this.confirm_clear_batch(window, cx)),

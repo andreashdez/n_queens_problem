@@ -14,7 +14,8 @@ use crate::gui::{
         toolbar::{icons, tool_button},
     },
     export,
-    widgets::{control, format_elapsed, group_digits, selection_bar, tip},
+    hints::Hinted,
+    widgets::{control, format_elapsed, group_digits, selection_bar},
 };
 
 const MORE_WIDTH: f32 = 28.0;
@@ -229,7 +230,7 @@ impl NQueensApp {
                 })
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme.button_hover)))
-                .tooltip(tip(theme, hint))
+                .visual_hint(theme, hint)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let batch = &mut this.batch;
                     batch.sort.select(column);
@@ -307,7 +308,7 @@ impl NQueensApp {
         // Keep the menu outside the load target, including its deferred list.
         let values = cells()
             .id("batch-values")
-            .tooltip(tip(theme, hint))
+            .hint(theme, hint)
             .when(idle, |row| {
                 row.cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| this.load_batch_run(seed, cx)))

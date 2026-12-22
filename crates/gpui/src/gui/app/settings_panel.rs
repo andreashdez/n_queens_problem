@@ -7,9 +7,10 @@ use super::{
     Dropdown, NQueensApp, Row, field::Field, solver_label, strategy_label, toolbar::icons,
 };
 use crate::gui::{
+    hints::Hinted,
     settings::{Section, Setting},
     theme::Theme,
-    widgets::{board_size, control, group_digits, segment, tip},
+    widgets::{board_size, control, group_digits, segment},
 };
 
 pub(super) const ROW_HEIGHT: f32 = 30.0;
@@ -296,7 +297,7 @@ impl NQueensApp {
                 .h_full()
                 .whitespace_nowrap()
                 .text_size(px(12.0))
-                .tooltip(tip(theme, hint))
+                .hint(theme, hint)
                 .on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
         });
         row(
@@ -390,7 +391,7 @@ fn reset_button(
         .cursor_pointer()
         .hover(move |style| style.bg(rgb(theme.button)))
         .active(move |style| style.bg(rgb(theme.button_active)))
-        .tooltip(tip(theme, hint))
+        .visual_hint(theme, hint)
         .child(
             div()
                 .size(px(6.0))

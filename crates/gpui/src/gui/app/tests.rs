@@ -2166,6 +2166,181 @@ fn the_focused_divider_resizes_the_sidebar(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
+fn tab_scrolls_a_long_list_of_attackers(cx: &mut TestAppContext) {
+    use n_queens_problem::ga::chromosome::Chromosome;
+
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    app.update(cx, |app, cx| {
+        let diagonal = (0..app.config.size).collect();
+        Rc::make_mut(app.progress.as_mut().unwrap()).board = Chromosome::new(diagonal);
+        app.inspect_column(0, cx);
+    });
+    settle(cx);
+    let scrolled = |cx: &VisualTestContext| {
+        app.read_with(cx, |app, _| {
+            (
+                app.attackers_scroll.offset().x,
+                app.attackers_scroll.max_offset().x,
+            )
+        })
+    };
+    tab_to("Attacker at column 18, row 18", cx);
+    let (offset, max) = scrolled(cx);
+    assert!(max > px(0.0));
+    assert_eq!(offset, -max);
+    tab_to("Attacker at column 2, row 2", cx);
+    assert_eq!(scrolled(cx).0, px(0.0));
+}
+
+/// The hint that the keys are showing.
+fn hint(app: &Entity<NQueensApp>, cx: &VisualTestContext) -> Option<String> {
+    app.read_with(cx, |app, cx| Hints::text(app.explained?, cx))
+        .map(|text| text.to_string())
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn h_shows_every_hint_starting_at_the_focused_control(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+
+    // A disabled button is no stop for Tab, but says why it is disabled.
+    tab_to("Step", cx);
+    press("h", cx);
+    let step = hint(&app, cx).unwrap();
+    assert!(step.contains("Step") || step.contains("step"), "{step}");
+    let (button, tooltip) = (bounds("step", cx), bounds("tooltip", cx));
+    assert!(tooltip.top() > button.bottom());
+    assert_eq!(tooltip.left(), button.left());
+    press("h", cx);
+    assert_ne!(hint(&app, cx), Some(step.clone()));
+    assert_eq!(bounds("tooltip", cx).left(), bounds("stop", cx).left());
+    press("shift-h", cx);
+    assert_eq!(hint(&app, cx), Some(step));
+    press("escape", cx);
+    assert_eq!(hint(&app, cx), None);
+    assert!(cx.debug_bounds("tooltip").is_none());
+    assert_eq!(focused_name(cx), "Step", "focus stays");
+
+    run_two_seeds(&app, cx);
+    app.update(cx, |app, cx| app.show_side_tab(SideTab::History, cx));
+    settle(cx);
+    let window = cx.update(|window, _| window.viewport_size());
+    let mut seen = Vec::new();
+    let mut first = None;
+    loop {
+        press("h", cx);
+        let shown = app.read_with(cx, |app, _| app.explained);
+        if first.is_some() && first == shown {
+            break;
+        }
+        first = first.or(shown);
+        let tooltip = bounds("tooltip", cx);
+        assert!(tooltip.left() >= px(0.0) && tooltip.right() <= window.width);
+        assert!(tooltip.top() >= px(0.0) && tooltip.bottom() <= window.height);
+        seen.push(hint(&app, cx).unwrap());
+    }
+    for part in [
+        "Attacking pairs on the displayed board",
+        "No attacked queens to inspect",
+        "Best conflicts · Start:",
+    ] {
+        assert!(
+            seen.iter().any(|hint| hint.starts_with(part)),
+            "no hint starts with {part}: {seen:#?}"
+        );
+    }
+
+    // Any other key, or the pointer, puts it away.
+    press("a", cx);
+    assert_eq!(hint(&app, cx), None);
+    press("h", cx);
+    assert!(hint(&app, cx).is_some());
+    cx.simulate_mouse_move(point(px(5.0), px(5.0)), None, Modifiers::none());
+    settle(cx);
+    assert_eq!(hint(&app, cx), None);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn the_keys_read_out_and_scroll_a_comparison(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    let first = app.read_with(cx, |app, _| app.shown_entry.unwrap());
+    app.update(cx, |app, cx| {
+        app.config = RunConfig::new(Solver::MinConflicts, 12, 72);
+        app.run(cx);
+    });
+    settle(cx);
+    let second = app.read_with(cx, |app, _| app.shown_entry.unwrap());
+    app.update(cx, |app, cx| {
+        app.pick_run(Slot::A, first, cx);
+        app.pick_run(Slot::B, second, cx);
+    });
+    settle(cx);
+    let cursor = |cx: &VisualTestContext| app.read_with(cx, |app, _| app.compare_cursor());
+    let [longest, shortest] = app.read_with(cx, |app, _| {
+        let ends = app
+            .runs
+            .pair()
+            .unwrap()
+            .map(|run| run.samples.last().unwrap().iteration);
+        [ends[0].max(ends[1]), ends[0].min(ends[1])]
+    });
+    assert!(shortest < longest);
+
+    press(".", cx);
+    assert_eq!(cursor(cx), None, "nothing follows the end");
+    assert!(cx.debug_bounds("comparison-best-A").is_none());
+    press(",", cx);
+    assert_eq!(cursor(cx), Some(longest - 1));
+    assert!(cx.debug_bounds("comparison-best-A").is_some());
+    let tree = accessibility_tree(cx);
+    let described = format!("Best conflicts at Epoch / pass {}: run A ", longest - 1);
+    assert!(tree["nodes"].as_object().unwrap().values().any(|node| {
+        let label = node["aria"]["label"].as_str().unwrap_or_default();
+        label.starts_with(&described) && label.ends_with("run B —")
+    }));
+    press(".", cx);
+    assert_eq!(cursor(cx), Some(longest));
+
+    // Zoomed in, the plot follows the cursor.
+    app.update(cx, |app, cx| {
+        app.chart_span = Some(Span {
+            start: 0.0,
+            end: 2.0,
+        });
+        cx.notify();
+    });
+    press(",", cx);
+    app.read_with(cx, |app, _| {
+        let span = app.chart_span.unwrap();
+        assert!((span.start..=span.end).contains(&f64::from(longest - 1)));
+    });
+    press("escape", cx);
+    assert_eq!(cursor(cx), None);
+    assert!(cx.debug_bounds("comparison-best-A").is_none());
+
+    let size = app.read_with(cx, |app, _| app.config.size);
+    let offset =
+        |cx: &VisualTestContext| app.read_with(cx, |app, _| app.differences_scroll.offset().y);
+    tab_to("Settings that differ", cx);
+    press("up", cx);
+    assert_eq!(offset(cx), px(0.0));
+    press("down", cx);
+    assert!(offset(cx) < px(0.0));
+    assert_eq!(app.read_with(cx, |app, _| app.config.size), size);
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
 fn t_steps_through_the_restarts_and_names_them(cx: &mut TestAppContext) {
     let (app, cx) = narrow_window(cx, 700.0);
     cx.simulate_accessibility_activation();

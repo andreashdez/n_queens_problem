@@ -3,7 +3,7 @@
 use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::Solver;
 
-use super::{Dropdown, NQueensApp, Row, Theme, button_base, icons, separator, tip, tool_button};
+use super::{Dropdown, Hinted, NQueensApp, Row, Theme, button_base, icons, separator, tool_button};
 use crate::gui::{
     app::driver::{Drive, Phase, Request, Speed},
     widgets::group_digits,
@@ -47,15 +47,15 @@ impl NQueensApp {
         let stop_or_replay = if self.can_replay() {
             tool_button(theme, "replay", "Replay", icons::REPLAY, true, false)
                 .when(wide, |button| button.child("Replay"))
-                .tooltip(tip(
+                .hint(
                     theme,
                     "Replay without adding to history (⇧R). Max replays at 10 steps/s.",
-                ))
+                )
                 .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))
         } else {
             tool_button(theme, "stop", "Stop", icons::STOP, stoppable, false)
                 .when(wide, |button| button.child("Stop"))
-                .tooltip(tip(theme, stop_hint))
+                .hint(theme, stop_hint)
                 .when(stoppable, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
                 })
@@ -69,7 +69,7 @@ impl NQueensApp {
             .child(
                 tool_button(theme, "step", "Step", icons::STEP, can_step, false)
                     .when(wide, |button| button.child("Step"))
-                    .tooltip(tip(theme, step_tip))
+                    .hint(theme, step_tip)
                     .when(can_step, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| this.step(cx)))
                     }),
@@ -78,7 +78,7 @@ impl NQueensApp {
             .child(
                 tool_button(theme, "reset", "Reset", icons::RESET, can_reset, false)
                     .when(wide, |button| button.child("Reset"))
-                    .tooltip(tip(theme, reset_tip))
+                    .hint(theme, reset_tip)
                     .when(can_reset, |button| {
                         button.on_click(cx.listener(|this, _, _, cx| this.reset(cx)))
                     }),
@@ -118,7 +118,7 @@ impl NQueensApp {
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon.paint(theme.on_accent))
             .child(label)
-            .tooltip(tip(theme, hint))
+            .hint(theme, hint)
             .when(!enabled, |button| button.opacity(0.5))
             .when(enabled, |button| {
                 button

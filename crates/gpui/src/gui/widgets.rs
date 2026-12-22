@@ -10,11 +10,14 @@ use std::{
 
 use gpui::{
     AnyView, App, Bounds, BoxShadow, Context, Div, ElementId, FocusHandle, FontFeatures, Pixels,
-    Role, ScrollHandle, SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px,
-    rgb, size, transparent_black,
+    Point, Role, ScrollHandle, SharedString, Stateful, Window, canvas, div, fill, point,
+    prelude::*, px, rgb, size, transparent_black,
 };
 
-use super::theme::Theme;
+use super::{
+    hints::{Hints, StepHint},
+    theme::Theme,
+};
 
 /// The shortest scroll thumb, in pixels, so a long list keeps a thumb to see.
 const MIN_THUMB: f32 = 24.0;
@@ -67,10 +70,12 @@ pub fn control(
         .focus_visible(move |style| style.shadow(vec![ring]))
 }
 
-/// Answers [`RevealFocus`] with where `element` was last painted.
+/// Answers [`RevealFocus`] with where `element` was last painted, and has [`StepHint`]
+/// start there.
 fn revealed(element: Stateful<Div>) -> Stateful<Div> {
     let painted = Rc::new(Cell::new(None));
     let bounds = Rc::clone(&painted);
+    let focused = Rc::clone(&painted);
     element
         .child(
             canvas(
@@ -87,6 +92,10 @@ fn revealed(element: Stateful<Div>) -> Stateful<Div> {
                 window.dispatch_action(Box::new(ScrollToFocus(bounds)), cx);
             }
         })
+        .on_action(move |_: &StepHint, _, cx| {
+            Hints::note_focus(focused.get(), cx);
+            cx.propagate();
+        })
 }
 
 /// Scrolls the area tracked by `handle` just far enough to show the focused control,
@@ -99,23 +108,40 @@ pub fn scroll_to_focus(
     const MARGIN: Pixels = px(4.0);
     move |ScrollToFocus(control), window, _| {
         let view = handle.bounds();
-        let above = view.top() + header + MARGIN - control.top();
-        let below = control.bottom() + MARGIN - view.bottom();
-        let shift = if above > px(0.0) {
-            above
-        } else if below > px(0.0) {
-            -below
-        } else {
-            return;
+        let shift = |before: Pixels, after: Pixels| {
+            if before > px(0.0) {
+                before
+            } else {
+                -after.max(px(0.0))
+            }
         };
-        let mut offset = handle.offset();
-        offset.y = (offset.y + shift).clamp(-handle.max_offset().y, px(0.0));
-        handle.set_offset(offset);
+        let across = shift(
+            view.left() + MARGIN - control.left(),
+            control.right() + MARGIN - view.right(),
+        );
+        let down = shift(
+            view.top() + header + MARGIN - control.top(),
+            control.bottom() + MARGIN - view.bottom(),
+        );
+        scroll_by(&handle, point(across, down), window);
+    }
+}
+
+/// Moves the content of the area tracked by `handle`, as far as it goes.
+pub fn scroll_by(handle: &ScrollHandle, shift: Point<Pixels>, window: &mut Window) {
+    let (offset, max) = (handle.offset(), handle.max_offset());
+    let next = point(
+        (offset.x + shift.x).clamp(-max.x, px(0.0)),
+        (offset.y + shift.y).clamp(-max.y, px(0.0)),
+    );
+    if next != offset {
+        handle.set_offset(next);
         window.refresh();
     }
 }
 
-/// Builds a tooltip showing `text`, for an element's `.tooltip()`.
+/// Builds a tooltip showing `text`. [`Hinted::hint`](super::hints::Hinted::hint) shows
+/// it without a pointer too.
 pub fn tip(
     theme: &'static Theme,
     text: impl Into<SharedString>,
@@ -134,18 +160,23 @@ struct Tooltip {
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .max_w(px(280.0))
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(self.theme.button))
-            .bg(rgb(self.theme.panel))
-            .text_xs()
-            .text_color(rgb(self.theme.text))
-            .child(self.text.clone())
+        tooltip_box(self.text.clone(), self.theme)
     }
+}
+
+pub fn tooltip_box(text: SharedString, theme: &Theme) -> Div {
+    div()
+        .debug_selector(|| "tooltip".to_owned())
+        .max_w(px(280.0))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .border_1()
+        .border_color(rgb(theme.button))
+        .bg(rgb(theme.panel))
+        .text_xs()
+        .text_color(rgb(theme.text))
+        .child(text)
 }
 
 /// A button. A disabled one is dimmed and ignores the pointer; give it no click handler.

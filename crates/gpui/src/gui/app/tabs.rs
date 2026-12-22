@@ -9,8 +9,9 @@ use super::{
     keys::actions::{NextTab, PreviousTab},
 };
 use crate::gui::{
+    hints::Hinted,
     theme::Theme,
-    widgets::{segmented, tab_segment, tip},
+    widgets::{segmented, tab_segment},
 };
 
 impl SideTab {
@@ -108,19 +109,16 @@ impl NQueensApp {
                     } else {
                         theme.running
                     };
-                    segment
-                        .relative()
-                        .tooltip(tip(theme, "Batch running"))
-                        .child(
-                            div()
-                                .debug_selector(|| "batch-running".to_owned())
-                                .absolute()
-                                .top(px(3.0))
-                                .right(px(1.0))
-                                .size(px(5.0))
-                                .rounded_full()
-                                .bg(rgb(color)),
-                        )
+                    segment.relative().hint(theme, "Batch running").child(
+                        div()
+                            .debug_selector(|| "batch-running".to_owned())
+                            .absolute()
+                            .top(px(3.0))
+                            .right(px(1.0))
+                            .size(px(5.0))
+                            .rounded_full()
+                            .bg(rgb(color)),
+                    )
                 },
             )
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -167,7 +165,7 @@ impl NQueensApp {
                 tab == shown,
                 enabled,
             )
-            .tooltip(tip(theme, tip_text))
+            .hint(theme, tip_text)
             .when(enabled, |segment| {
                 segment.on_click(cx.listener(move |this, _, window, cx| {
                     this.show_chart_tab(tab, cx);

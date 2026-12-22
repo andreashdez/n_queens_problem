@@ -10,7 +10,8 @@ use super::{Filter, NQueensApp, Summary, Theme, run_count};
 use crate::gui::{
     app::{solver_label, toolbar::icons},
     batch::{self, Bin},
-    widgets::{board_size, control, elapsed_parts, group_digits, tip},
+    hints::Hinted,
+    widgets::{board_size, control, elapsed_parts, group_digits},
 };
 
 impl NQueensApp {
@@ -62,7 +63,7 @@ impl NQueensApp {
                             .min_w(px(0.0))
                             .text_right()
                             .truncate()
-                            .tooltip(tip(theme, seeds.clone()))
+                            .hint(theme, seeds.clone())
                             .child(seeds),
                     ),
             )
@@ -102,14 +103,14 @@ impl NQueensApp {
             .rounded_md()
             .cursor_pointer()
             .hover(|style| style.bg(rgb(theme.button_hover)))
-            .tooltip(tip(
+            .hint(
                 theme,
                 if collapsed {
                     "Show distribution"
                 } else {
                     "Hide distribution"
                 },
-            ))
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.batch.distribution_collapsed = !this.batch.distribution_collapsed;
                 cx.notify();
@@ -220,7 +221,7 @@ impl NQueensApp {
                     .font_weight(FontWeight::SEMIBOLD)
             })
             .hover(move |style| style.bg(rgb(color).alpha(if selected { 0.24 } else { 0.10 })))
-            .tooltip(tip(theme, hint))
+            .visual_hint(theme, hint)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.filter_batch(
                     if this.batch.filter == filter {

@@ -96,11 +96,11 @@ The app caches changes to the best board within an 8 MiB budget. Runs reopened f
 - **Log scale** (on by default) keeps small best counts readable next to the population average. While every count shown is 10 or more, the axis starts just below the lowest one instead of at 0.
 - Click a legend entry to hide or show its series. Collapse **Diversity** to give conflicts more space. The headings still show the average and the diversity at the cursor; the statistics beside the board show the epoch or pass and the best count.
 - **Restarts** toggles the triangular markers. Hover over one for its iteration or the range it covers, or press **T** and **Shift-T** to pin the next or previous restart; the line below the plots names it. Zoom in to separate nearby markers. Saved history can combine several restarts into one sample.
-- In **Compare A/B**, hover to see both best counts. A dash means the run has already ended. Click **Differences** to collapse or expand the settings table.
+- In **Compare A/B**, hover or press **,** and **.** to see both best counts at one point. Esc returns to the outcomes. A dash means the run has already ended. Click **Differences** to collapse or expand the settings table.
 
 ### Run history
 
-**History** saves the last 10 finished or stopped runs, including their settings, best board and up to 1,024 chart samples each. The highlighted row is the run on the board. Click a row to show it or use **Rerun** to repeat its search. Each miniature chart shows how best conflicts changed, scaled to that run. Hover for the starting and final counts.
+**History** saves the last 10 finished or stopped runs, including their settings, best board and up to 1,024 chart samples each. The highlighted row is the run on the board. Click a row to show it or use **Rerun** to repeat its search. Each miniature chart shows how best conflicts changed, scaled to that run. Hover over it, or press **H**, for the starting and final counts.
 
 Pick **A** on one run and **B** on another to open **Compare A/B**. The strip above the list stays visible as you scroll. Click a filled slot to remove it, swap the two runs, or reset both picks. The comparison notes whether the seeds match and warns when board sizes or solvers differ. Scroll the table below the chart to see which settings differ. A dash means a setting does not apply.
 
@@ -135,11 +135,11 @@ The app remembers the run settings, speed, board colors, window theme, log scale
 
 ### Menus, tooltips, and keyboard shortcuts
 
-The **File**, **Edit**, **Run**, and **View** menus hold every action with its shortcut; an action that does not apply right now, such as changing the board size during a run, is greyed out and its shortcut does nothing. Hover over a button or value for a tooltip saying what it does, its shortcut, or why it is disabled. The line under the board shows inspection tips until you select a queen.
+The **File**, **Edit**, **Run**, and **View** menus hold every action with its shortcut; an action that does not apply right now, such as changing the board size during a run, is greyed out and its shortcut does nothing. Hover over a button or value for a tooltip saying what it does, its shortcut, or why it is disabled. **H** and **Shift-H** show the same tooltips one after another, starting at the focused control; any other key puts them away. The line under the board shows inspection tips until you select a queen.
 
 **Tab** and **Shift-Tab** move through every button, field and tab strip. Space or Enter presses the outlined control, and **←** and **→** move through a tab strip. Lists and fields give the focus back when they close. After a click, Space runs again. Controls, statistics, the board and the charts have names and values for screen readers such as VoiceOver.
 
-Tab to the board to explore it by keyboard. The arrows move an outline from square to square, with the same readout as hovering, and Enter inspects the queen there or clears the selection. When zoomed in, the view follows the outline, and **Shift** with an arrow pans by half a view, so the minimap needs no pointer. Tab to the divider beside the sidebar to resize it with **←** and **→**; Enter restores its default width.
+Tab to the board to explore it by keyboard. The arrows move an outline from square to square, with the same readout as hovering, and Enter inspects the queen there or clears the selection. When zoomed in, the view follows the outline, and **Shift** with an arrow pans by half a view, so the minimap needs no pointer. Tab to the divider beside the sidebar to resize it with **←** and **→**; Enter restores its default width. **↑** and **↓** scroll the focused table of differences between two runs.
 
 | Key | Action |
 |---|---|
@@ -147,7 +147,7 @@ Tab to the board to explore it by keyboard. The arrows move an outline from squa
 | Space | Run, pause, or resume, or press the focused control |
 | F | Enter or leave Focus mode |
 | → | Step one epoch or pass |
-| Esc | Close the drawer, leave timeline inspection, stop playback, or clear the board selection |
+| Esc | Put a tooltip away, close the drawer, leave timeline inspection, stop playback, or clear the board selection |
 | R | Reset the board |
 | ⇧R | Replay the displayed result |
 | ↑ / ↓ (or = / −) | Larger or smaller board, in the same steps as − and + |
@@ -156,7 +156,8 @@ Tab to the board to explore it by keyboard. The arrows move an outline from squa
 | 1–4 | Speed limit: 10, 100, 1,000 steps a second, or full speed |
 | Q / ⇧Q | Inspect the next / previous queen |
 | A / ⇧A | Inspect the next / previous attacked queen |
-| , / . | Pin the previous / next recorded sample |
+| H / ⇧H | Show the next / previous tooltip |
+| , / . | Pin the previous / next recorded sample, or move the cursor of a comparison |
 | T / ⇧T | Pin the next / previous restart |
 | ⌘= / ⌘− | Zoom the board in or out |
 | ⌘0 | Fit the whole board |

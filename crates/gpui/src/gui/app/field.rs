@@ -15,10 +15,11 @@ use super::{
     toolbar::{icons, tool_button},
 };
 use crate::gui::{
+    hints::Hinted,
     number_input::{Cancel, Confirm, Decrement, Increment, NumberField, NumberInput},
     settings::{Direction, Setting},
     theme::Theme,
-    widgets::{control, group_digits, tip},
+    widgets::{control, group_digits},
 };
 
 /// The most digits a field takes: `u64::MAX`, the largest seed, has 20.
@@ -257,7 +258,7 @@ impl NQueensApp {
                     false,
                 )
                 .h_full()
-                .tooltip(tip(theme, "Pick a random seed (N)"))
+                .hint(theme, "Pick a random seed (N)")
                 .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
             );
         }
@@ -305,14 +306,14 @@ impl NQueensApp {
                 color
             }));
         if let Some(reason) = disabled {
-            return element.tooltip(tip(theme, reason)).child(shown);
+            return element.hint(theme, reason).child(shown);
         }
         let element = element
             .cursor_text()
             .when(!editing, |value| {
                 value.hover(move |style| style.bg(rgb(theme.button)))
             })
-            .tooltip(tip(theme, field.hint(&self.config)))
+            .hint(theme, field.hint(&self.config))
             .on_click(cx.listener(move |this, _, window, cx| this.start_edit(field, window, cx)));
         if !editing {
             return element.child(shown);
@@ -368,7 +369,7 @@ impl NQueensApp {
         tool_button(theme, id, format!("{action} {name}"), icon, enabled, false)
             .h_full()
             .debug_selector(move || format!("{id}-{name}"))
-            .tooltip(tip(theme, hint))
+            .hint(theme, hint)
             .when(enabled, |button| {
                 button.on_click(cx.listener(move |this, _, _, cx| match field {
                     Field::Size => this.resize(direction, cx),

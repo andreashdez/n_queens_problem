@@ -15,11 +15,12 @@ use super::{
     toolbar::{icons, tool_button},
 };
 use crate::gui::{
+    hints::Hinted,
     number_input::{Cancel, Confirm, NumberField, NumberInput},
     presets::Preset,
     store::{SavedConfig, SavedPreset},
     theme::Theme,
-    widgets::{board_size, button, label, option_button, tip},
+    widgets::{board_size, button, label, option_button},
 };
 
 const MAX_NAME: usize = 32;
@@ -254,10 +255,10 @@ impl NQueensApp {
             false,
         )
         .debug_selector(|| "Save preset".to_owned())
-        .tooltip(tip(
+        .hint(
             theme,
             "Save this solver, board size and settings as a named preset",
-        ))
+        )
         .on_click(cx.listener(|this, _, window, cx| this.name_preset(None, window, cx)));
         row(
             theme,
@@ -345,7 +346,7 @@ impl NQueensApp {
                                 .rounded_md()
                                 .cursor_pointer()
                                 .hover(move |style| style.bg(rgb(color).alpha(0.15)))
-                                .tooltip(tip(theme, "Rename or delete this preset (→)"))
+                                .hint(theme, "Rename or delete this preset (→)")
                                 .child(icons::MORE.paint(color))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();

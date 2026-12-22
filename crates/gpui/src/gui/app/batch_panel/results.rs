@@ -10,9 +10,8 @@ use crate::gui::{
         tabs::stepped,
         toolbar::icons,
     },
-    widgets::{
-        control, group_digits, scroll_indicator, scroll_to_focus, segmented, tab_segment, tip,
-    },
+    hints::Hinted,
+    widgets::{control, group_digits, scroll_indicator, scroll_to_focus, segmented, tab_segment},
 };
 
 /// The table headings, which cover the top of the rows while they stick.
@@ -104,10 +103,10 @@ impl NQueensApp {
                             .text_color(rgb(theme.changed_text))
                             .cursor_pointer()
                             .hover(move |style| style.bg(rgb(theme.button_hover)))
-                            .tooltip(tip(
+                            .hint(
                                 theme,
                                 format!("Solved in {range} steps · Click to clear the filter"),
-                            ))
+                            )
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.filter_batch(Filter::All, cx)),
                             )

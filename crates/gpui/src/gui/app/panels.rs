@@ -6,13 +6,12 @@
 
 use gpui::{
     AccessibleAction, Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Orientation, Pixels, Role, Size, Stateful, Window, div, prelude::*, px, rgb,
+    Orientation, Pixels, Role, Size, Stateful, Window, canvas, div, prelude::*, px, rgb,
 };
 
 use super::{
-    Direction, NQueensApp, Theme, compact_button,
+    Direction, Hinted, Hints, NQueensApp, Theme, compact_button,
     keys::{self, ResetSidebar, StepSidebar},
-    tip,
     toolbar::TOOLBAR_HEIGHT,
 };
 use crate::gui::widgets::{beside_segmented, control};
@@ -191,6 +190,11 @@ impl NQueensApp {
                         .border_1()
                         .border_color(rgb(theme.button))
                         .shadow_lg()
+                        .child(
+                            canvas(|area, _, cx| Hints::cover(area, cx), |_, (), _, _| {})
+                                .absolute()
+                                .size_full(),
+                        )
                         .child(match panel {
                             Panel::Controls => self.render_side_panel(width, theme, cx),
                             Panel::Charts => self.render_charts(width, theme, cx),
@@ -228,7 +232,7 @@ impl NQueensApp {
                 compact_button(theme, id, "×", true)
                     .aria_label(hint)
                     .debug_selector(move || id.to_owned())
-                    .tooltip(tip(theme, hint))
+                    .visual_hint(theme, hint)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.toggle_panel(panel, window, cx);
                     })),
@@ -296,7 +300,10 @@ impl NQueensApp {
             .justify_center()
             .cursor(CursorStyle::ResizeLeftRight)
             .rounded_md()
-            .tooltip(tip(theme, "Drag to resize · Double-click to reset"))
+            .hint(
+                theme,
+                "Drag or focus and press ← → to resize · Double-click or press Enter to reset",
+            )
             .child(
                 div()
                     .w(px(3.0))

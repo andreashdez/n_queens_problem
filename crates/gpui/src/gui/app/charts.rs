@@ -13,7 +13,7 @@ use gpui::{
 };
 use n_queens_problem::{Solver, run::Sample};
 
-use super::{BOTH_EDGES, ChartDrag, ChartTab, NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL};
+use super::{BOTH_EDGES, ChartDrag, ChartTab, NQueensApp, SCROLL_LINE, ZOOM_PER_PIXEL, comparison};
 use crate::gui::{
     chart::{self, Plot, Span},
     history::{self, Entry},
@@ -61,23 +61,67 @@ impl NQueensApp {
         self.chart_span = span.filter(|span| *span != full);
     }
 
-    /// The iteration under the pointer, which is all that hovering changes on screen.
+    /// The iteration the keys picked, while the panel compares two runs.
+    pub(super) fn compare_cursor(&self) -> Option<u32> {
+        self.compared().and(self.compare_pin)
+    }
+
+    /// The iteration under the pointer, or else the one the keys picked in a comparison.
     fn hovered_iteration(&self, span: Span) -> Option<u32> {
-        let fraction = self.chart_hover?;
         if self.compared().is_some() {
-            Some(chart::iteration(span.at(fraction).round()))
+            self.chart_hover
+                .map(|fraction| chart::iteration(span.at(fraction).round()))
+                .or(self.compare_pin)
         } else {
-            chart::sample_at(&self.history, span, fraction).map(|sample| sample.iteration)
+            chart::sample_at(&self.history, span, self.chart_hover?).map(|sample| sample.iteration)
         }
     }
 
-    /// Whether there is a recorded sample to pin, which a comparison has no single one of.
+    /// Whether there is a recorded sample to pin.
     pub(super) fn can_step_samples(&self) -> bool {
-        !self.history.is_empty() && self.compared().is_none()
+        !self.history.is_empty() || self.compared().is_some()
     }
 
-    /// Pins the sample `step` places from the pinned one, or from the latest.
+    /// Moves a comparison's cursor to the nearest iteration that either run recorded,
+    /// after the cursor or before it. It starts at the end of the longer run.
+    fn step_comparison(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(pair) = self.compared() else {
+            return;
+        };
+        let at = self
+            .compare_pin
+            .unwrap_or_else(|| self.chart_last_iteration());
+        let iterations = pair.into_iter().filter_map(|run| {
+            let samples = &run.samples;
+            let index = if forward {
+                samples.partition_point(|sample| sample.iteration <= at)
+            } else {
+                samples
+                    .partition_point(|sample| sample.iteration < at)
+                    .checked_sub(1)?
+            };
+            samples.get(index).map(|sample| sample.iteration)
+        });
+        let next = if forward {
+            iterations.min()
+        } else {
+            iterations.max()
+        };
+        if let Some(iteration) = next {
+            self.reveal_iteration(iteration);
+            self.compare_pin = next;
+            self.chart_hover = None;
+            cx.notify();
+        }
+    }
+
+    /// Pins the sample `step` places from the pinned one, or from the latest. In a
+    /// comparison, the cursor moves over both runs instead.
     pub(super) fn step_sample(&mut self, step: isize, cx: &mut Context<Self>) {
+        if self.compared().is_some() {
+            self.step_comparison(step > 0, cx);
+            return;
+        }
         let index = self.timeline.pin.map_or_else(
             || self.history.len().saturating_sub(1),
             |pin| {
@@ -95,7 +139,7 @@ impl NQueensApp {
 
     /// Whether there is a restart to pin.
     pub(super) fn can_step_restarts(&self) -> bool {
-        self.can_step_samples() && !self.history.restarts().is_empty()
+        self.compared().is_none() && !self.history.restarts().is_empty()
     }
 
     /// Pins the next restart after the pinned sample, or the one before it unless
@@ -121,17 +165,21 @@ impl NQueensApp {
         self.pin_sample(self.history[index], cx);
     }
 
-    /// Keep a stepped pin visible even when the plot is zoomed in.
     fn pin_sample(&mut self, sample: Sample, cx: &mut Context<Self>) {
+        self.reveal_iteration(sample.iteration);
+        self.timeline.pin = Some(sample);
+        self.inspect_sample(Some(sample), cx);
+        cx.notify();
+    }
+
+    /// Pans a zoomed-in plot to show `iteration`.
+    fn reveal_iteration(&mut self, iteration: u32) {
         let span = self.visible_span();
-        let iteration = f64::from(sample.iteration);
+        let iteration = f64::from(iteration);
         if !(span.start..=span.end).contains(&iteration) {
             let shift = (iteration - span.at(0.5)) / span.width();
             self.set_span(Some(span.pan(shift, self.chart_last_iteration())));
         }
-        self.timeline.pin = Some(sample);
-        self.inspect_sample(Some(sample), cx);
-        cx.notify();
     }
 
     /// The two Progress plots share one cursor. Comparisons keep their own
@@ -235,7 +283,7 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> Div {
         let compared = self.compared();
-        let panel = div()
+        let mut panel = div()
             .debug_selector(|| "charts-panel".to_owned())
             .flex_1()
             .flex_basis(px(360.0))
@@ -256,9 +304,8 @@ impl NQueensApp {
         let span = self.visible_span();
         let last = self.chart_last_iteration();
         let axis = Axis::new(span, width - BOTH_EDGES, theme);
-        let mut panel = panel;
         let conflicts;
-        let mut description = "Best conflicts of runs A and B by iteration".to_owned();
+        let description;
         // The sample the headings read out; a comparison has its own summary.
         let mut read = None;
         let mut diversity = None;
@@ -268,6 +315,7 @@ impl NQueensApp {
         if let Some(pair) = compared {
             unit = history::iteration_name(pair);
             cursor = self.hovered_iteration(span);
+            description = comparison::description(pair, unit, cursor);
             panel = panel.child(self.comparison_summary(pair, cursor, theme));
             conflicts = chart::compare_plot(
                 pair.map(|entry| entry.samples.as_slice()),

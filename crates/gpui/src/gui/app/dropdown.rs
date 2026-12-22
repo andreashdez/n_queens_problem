@@ -27,7 +27,7 @@ use super::{
     },
     toolbar::{Menu, Tool},
 };
-use crate::gui::{presets::Preset, theme::Theme, widgets::tip};
+use crate::gui::{hints::Hinted, presets::Preset, theme::Theme};
 
 /// The width of the check mark column, so the labels line up.
 const CHECK_WIDTH: f32 = 16.0;
@@ -262,7 +262,7 @@ impl NQueensApp {
         toggle
             .relative()
             .aria_expanded(open.is_some())
-            .when(open.is_none(), |toggle| toggle.tooltip(tip(theme, tooltip)))
+            .when(open.is_none(), |toggle| toggle.hint(theme, tooltip))
             .when(enabled, |toggle| {
                 // On press, not click: the window would otherwise take focus from an open
                 // list first, closing it, and the click would open it again.

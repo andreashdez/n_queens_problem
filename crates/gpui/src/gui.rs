@@ -5,6 +5,7 @@ mod batch;
 mod board;
 mod chart;
 mod export;
+mod hints;
 mod history;
 mod number_input;
 mod presets;

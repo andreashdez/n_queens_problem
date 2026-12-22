@@ -9,7 +9,8 @@ use crate::gui::{
         Panel,
         toolbar::{button_base, icons, tool_button},
     },
-    widgets::{control, group_digits, tip},
+    hints::Hinted,
+    widgets::{control, group_digits},
 };
 
 pub(super) fn empty_state(theme: &'static Theme) -> Div {
@@ -86,7 +87,7 @@ fn legend(
         .cursor_pointer()
         .hover(move |style| style.bg(rgb(theme.button_hover)))
         .active(move |style| style.bg(rgb(theme.button_active)))
-        .tooltip(tip(theme, hint))
+        .hint(theme, hint)
         .child(div().w(px(14.0)).h(px(2.0)).rounded_full().bg(rgb(swatch)))
         .child(div().when(!shown, gpui::Styled::line_through).child(name))
 }
@@ -108,14 +109,14 @@ impl NQueensApp {
         )
         .aria_toggled(self.chart_view.log_scale.into())
         .child(if width >= 420.0 { "Log scale" } else { "Log" })
-        .tooltip(tip(
+        .hint(
             theme,
             if self.chart_view.log_scale {
                 "Logarithmic conflicts · Click for a linear axis"
             } else {
                 "Linear conflicts · Click for a logarithmic axis"
             },
-        ))
+        )
         .on_click(cx.listener(|this, _, _, cx| {
             this.chart_view.log_scale = !this.chart_view.log_scale;
             this.persist(cx);
@@ -195,11 +196,11 @@ impl NQueensApp {
         .px_1()
         .text_xs()
         .when(width >= 420.0, |button| button.child("Restarts"))
-        .tooltip(tip(
+        .hint(
             theme,
             "Toggle restart markers · T and ⇧T pin the next and previous restart · \
-             Saved samples can combine several restarts",
-        ))
+         Saved samples can combine several restarts",
+        )
         .on_click(cx.listener(|this, _, _, cx| {
             this.chart_view.shown.restarts = !this.chart_view.shown.restarts;
             cx.notify();
@@ -253,10 +254,10 @@ impl NQueensApp {
             .cursor_pointer()
             .hover(move |style| style.bg(rgb(theme.button_hover)))
             .active(move |style| style.bg(rgb(theme.button_active)))
-            .tooltip(tip(
+            .hint(
                 theme,
                 "Share of distinct boards in the population · Click to expand or collapse",
-            ))
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chart_view.diversity_collapsed = !this.chart_view.diversity_collapsed;
                 cx.notify();
@@ -292,8 +293,8 @@ impl NQueensApp {
     ) -> Div {
         let zoomed = self.chart_span.is_some();
         let hint = match (comparing, zoomed) {
-            (true, true) => "Drag to pan · Hover to compare",
-            (true, false) => "Hover to compare · Scroll to zoom",
+            (true, true) => "Drag to pan · Hover or press , . to compare",
+            (true, false) => "Hover or press , . to compare",
             (false, true) => "Drag to pan · Shift-drag to scrub",
             (false, false) => "Hover to preview · Drag to pin",
         };
@@ -318,7 +319,7 @@ impl NQueensApp {
                     .copied();
                 tool_button(theme, id, hint, icon, next.is_some(), false)
                     .px_1()
-                    .tooltip(tip(theme, hint))
+                    .visual_hint(theme, hint)
                     .when_some(next, |button, sample| {
                         button.on_click(
                             cx.listener(move |this, _, _, cx| this.pin_sample(sample, cx)),
@@ -341,7 +342,7 @@ impl NQueensApp {
                         .rounded_md()
                         .bg(rgb(theme.accent).alpha(0.14))
                         .text_color(rgb(theme.changed_text))
-                        .tooltip(tip(theme, text.clone()))
+                        .visual_hint(theme, text.clone())
                         .child(text),
                 )
                 .child(step(
@@ -364,7 +365,7 @@ impl NQueensApp {
                         .text_color(rgb(theme.changed_text))
                         .hover(move |style| style.bg(rgb(theme.button_hover)))
                         .active(move |style| style.bg(rgb(theme.button_active)))
-                        .tooltip(tip(theme, "Return to the latest board (Esc)"))
+                        .visual_hint(theme, "Return to the latest board (Esc)")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.return_to_latest();
                             cx.notify();
@@ -377,7 +378,7 @@ impl NQueensApp {
                     .id("chart-hint")
                     .min_w(px(0.0))
                     .truncate()
-                    .tooltip(tip(theme, hint))
+                    .hint(theme, hint)
                     .when(width < 400.0, |text| text.text_size(px(11.0)))
                     .child(hint),
             );
@@ -393,13 +394,15 @@ impl NQueensApp {
         let anchor = self
             .timeline
             .pin
-            .map_or(0.5, |pin| span.fraction(pin.iteration).clamp(0.0, 1.0));
+            .map(|pin| pin.iteration)
+            .or_else(|| self.compare_cursor())
+            .map_or(0.5, |at| span.fraction(at).clamp(0.0, 1.0));
         let step = |id, icon, factor, hint: &'static str| {
             let next = span.zoom(anchor, factor, last);
             let enabled = next != self.chart_span;
             tool_button(theme, id, hint, icon, enabled, false)
                 .px_1()
-                .tooltip(tip(theme, hint))
+                .visual_hint(theme, hint)
                 .when(enabled, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| {
                         this.set_span(next);
@@ -440,7 +443,7 @@ impl NQueensApp {
                 } else {
                     theme.muted_text
                 }))
-                .tooltip(tip(theme, "Show the entire timeline"))
+                .visual_hint(theme, "Show the entire timeline")
                 .when(zoomed, |button| {
                     button
                         .cursor_pointer()

@@ -10,6 +10,7 @@ use super::{
     NQueensApp, Panel, board_cursor::BOARD_CONTEXT, driver::Speed, panels::DIVIDER_CONTEXT,
 };
 use crate::gui::{
+    hints::StepHint,
     number_input,
     presets::Preset,
     settings::Direction,
@@ -119,6 +120,11 @@ pub(super) struct MoveCursor(pub(super) isize, pub(super) isize);
 #[action(namespace = n_queens, no_json)]
 pub(super) struct PanBoard(pub(super) i8, pub(super) i8);
 
+/// Scroll the focused table by one row.
+#[derive(Clone, PartialEq, Eq, gpui::Action)]
+#[action(namespace = n_queens, no_json)]
+pub(super) struct ScrollRows(pub(super) Direction);
+
 /// Widen (up) or narrow (down) the sidebar.
 #[derive(Clone, PartialEq, Eq, gpui::Action)]
 #[action(namespace = n_queens, no_json)]
@@ -142,6 +148,8 @@ pub(super) use actions::{InspectSquare, ResetSidebar};
 pub(super) const KEY_CONTEXT: &str = "NQueens";
 /// An open dropdown list's context. It takes the arrows, Enter, Space, and Esc.
 pub(super) const DROPDOWN_CONTEXT: &str = "Dropdown";
+/// A focused table's context. It takes ↑ and ↓.
+pub(super) const TABLE_CONTEXT: &str = "Table";
 
 /// The window's keyboard shortcuts, and the keys of its number fields, dropdowns, and
 /// tab strips. The menus show the shortcuts.
@@ -153,8 +161,10 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     let tabs = Some(SEGMENTED_CONTEXT);
     let board = Some(BOARD_CONTEXT);
     let divider = Some(DIVIDER_CONTEXT);
-    // The focused board takes ↑ and ↓ to move over its squares.
-    let off_board = Some("NQueens && !NumberField && !Dropdown && !PresetDialog && !Board");
+    let table = Some(TABLE_CONTEXT);
+    // The focused board takes ↑ and ↓ to move over its squares, and a table to scroll.
+    let vertical =
+        Some("NQueens && !NumberField && !Dropdown && !PresetDialog && !Board && !Table");
     // Tab leaves a field or a tab strip, but an open list would be left behind.
     let focusable = Some("NQueens && !Dropdown");
     let shortcuts = [
@@ -183,9 +193,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("escape", StopRun, context),
         KeyBinding::new("r", ResetBoard, context),
         KeyBinding::new("shift-r", ReplayRun, context),
-        KeyBinding::new("down", SmallerBoard, off_board),
+        KeyBinding::new("down", SmallerBoard, vertical),
         KeyBinding::new("-", SmallerBoard, context),
-        KeyBinding::new("up", LargerBoard, off_board),
+        KeyBinding::new("up", LargerBoard, vertical),
         KeyBinding::new("=", LargerBoard, context),
         KeyBinding::new("n", NewSeed, context),
         KeyBinding::new("g", SelectGa, context),
@@ -204,6 +214,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-a", PreviousAttackedQueen, context),
         KeyBinding::new(",", PreviousSample, context),
         KeyBinding::new(".", NextSample, context),
+        KeyBinding::new("h", StepHint { forward: true }, context),
+        KeyBinding::new("shift-h", StepHint { forward: false }, context),
         KeyBinding::new("t", NextRestart, context),
         KeyBinding::new("shift-t", PreviousRestart, context),
         KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
@@ -226,6 +238,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-up", PanBoard(0, -1), board),
         KeyBinding::new("shift-down", PanBoard(0, 1), board),
         KeyBinding::new("enter", InspectSquare, board),
+        KeyBinding::new("up", ScrollRows(Direction::Up), table),
+        KeyBinding::new("down", ScrollRows(Direction::Down), table),
         KeyBinding::new("left", StepSidebar(Direction::Up), divider),
         KeyBinding::new("right", StepSidebar(Direction::Down), divider),
         KeyBinding::new("enter", ResetSidebar, divider),
@@ -275,6 +289,8 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action(SHOW_CONTROLS, ToggleControls),
             MenuItem::action(SHOW_CHARTS, ToggleCharts),
             MenuItem::action("Toggle Focus Mode", ToggleFocusMode),
+            MenuItem::action("Next Hint", StepHint { forward: true }),
+            MenuItem::action("Previous Hint", StepHint { forward: false }),
             MenuItem::separator(),
             MenuItem::action("Next Queen", NextQueen),
             MenuItem::action("Previous Queen", PreviousQueen),
@@ -458,9 +474,12 @@ impl NQueensApp {
             .map(|root| on_board::<BoardMidnight>(root, BoardTheme::Midnight, cx))
     }
 
-    /// Handles stepping through the run on the board.
+    /// Handles stepping through the hints, and the charts' runs.
     fn bind_timeline_keys(&self, root: gpui::Div, cx: &Context<Self>) -> gpui::Div {
-        root.when(self.can_step_samples(), |root| {
+        root.on_action(cx.listener(|this, step: &StepHint, _, cx| {
+            this.step_hint(step.forward, cx);
+        }))
+        .when(self.can_step_samples(), |root| {
             root.on_action(cx.listener(|this, _: &NextSample, _, cx| this.step_sample(1, cx)))
                 .on_action(cx.listener(|this, _: &PreviousSample, _, cx| {
                     this.step_sample(-1, cx);

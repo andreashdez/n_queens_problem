@@ -1,18 +1,28 @@
 //! Run summaries and the differences table for the comparison chart.
 
-use gpui::{Context, Div, FontWeight, Role, SharedString, div, prelude::*, px, relative, rgb};
+use gpui::{
+    Context, Div, FontWeight, Role, SharedString, div, point, prelude::*, px, relative, rgb,
+};
 use n_queens_problem::{Solver, run::RunConfig};
 
-use super::{NQueensApp, outcome, solver_label, strategy_label, toolbar::icons};
+use super::{
+    NQueensApp,
+    keys::{ScrollRows, TABLE_CONTEXT},
+    outcome, solver_label, strategy_label,
+    toolbar::icons,
+};
 use crate::gui::{
     chart,
+    hints::Hinted,
     history::{self, Entry, Slot},
-    settings::Setting,
+    settings::{Direction, Setting},
     theme::Theme,
-    widgets::{board_size, control, format_elapsed, group_digits, scroll_indicator, tip},
+    widgets::{board_size, control, format_elapsed, group_digits, scroll_by, scroll_indicator},
 };
 
 const ROW_HEIGHT: f32 = 19.0;
+/// The rows on screen; more scroll.
+const ROWS: u8 = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Difference {
@@ -56,6 +66,25 @@ fn differences(pair: [&RunConfig; 2]) -> Vec<Difference> {
     rows
 }
 
+/// The comparison plot in words, for assistive technology.
+pub(super) fn description(pair: [&Entry; 2], unit: &str, cursor: Option<u32>) -> String {
+    cursor.map_or_else(
+        || "Best conflicts of runs A and B by iteration".to_owned(),
+        |iteration| {
+            let [a, b] = pair.map(|run| best_at(run, iteration));
+            format!("Best conflicts at {unit} {iteration}: run A {a}, run B {b}")
+        },
+    )
+}
+
+/// A run's best count at `iteration`, or a dash once the run has ended.
+fn best_at(run: &Entry, iteration: u32) -> String {
+    chart::sample_near(&run.samples, f64::from(iteration)).map_or_else(
+        || "—".to_owned(),
+        |sample| group_digits(sample.best_conflicts),
+    )
+}
+
 impl NQueensApp {
     pub(super) fn comparison_summary(
         &self,
@@ -86,10 +115,7 @@ impl NQueensApp {
             // Only the middle line changes as the cursor moves.
             let status = div().font_weight(FontWeight::SEMIBOLD);
             let status = if let Some(iteration) = hovered {
-                let best = chart::sample_near(&run.samples, f64::from(iteration)).map_or_else(
-                    || "—".to_owned(),
-                    |sample| group_digits(sample.best_conflicts),
-                );
+                let best = best_at(run, iteration);
                 status
                     .debug_selector(move || format!("comparison-best-{name}"))
                     .text_color(color)
@@ -130,7 +156,7 @@ impl NQueensApp {
                                 .truncate()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(color)
-                                .tooltip(tip(theme, title.clone()))
+                                .hint(theme, title.clone())
                                 .child(title),
                         )
                         .child(board_size(run.config.size)),
@@ -141,7 +167,7 @@ impl NQueensApp {
                         .id("comparison-metrics")
                         .text_size(px(11.0))
                         .truncate()
-                        .tooltip(tip(theme, metrics.clone()))
+                        .hint(theme, metrics.clone())
                         .child(metrics),
                 )
         });
@@ -197,14 +223,14 @@ impl NQueensApp {
             .rounded_md()
             .cursor_pointer()
             .hover(|style| style.bg(rgb(theme.button_hover)))
-            .tooltip(tip(
+            .hint(
                 theme,
                 if collapsed {
                     "Show setting differences"
                 } else {
                     "Hide setting differences"
                 },
-            ))
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 this.chart_view.differences_collapsed = !this.chart_view.differences_collapsed;
                 cx.notify();
@@ -231,19 +257,27 @@ impl NQueensApp {
                     .child(format!("B #{}", group_digits(pair[1].id))),
             );
         panel.child(header).when(!collapsed, |panel| {
-            panel.child(self.difference_rows(changes, theme))
+            panel.child(self.difference_rows(changes, theme, cx))
         })
     }
 
-    fn difference_rows(&self, changes: Vec<Difference>, theme: &'static Theme) -> Div {
+    fn difference_rows(
+        &self,
+        changes: Vec<Difference>,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let scrolls = changes.len() > usize::from(ROWS);
         let rows = changes.into_iter().enumerate().map(|(index, change)| {
             let [a, b] = change.values;
             table_row()
                 .id(("comparison-row", index))
+                .role(Role::ListItem)
+                .aria_label(format!("{}: A {a}, B {b}", change.name))
                 .h(px(ROW_HEIGHT))
                 .border_t_1()
                 .border_color(rgb(theme.button).alpha(0.6))
-                .tooltip(tip(theme, format!("{}\nA: {a}\nB: {b}", change.name)))
+                .visual_hint(theme, format!("{}\nA: {a}\nB: {b}", change.name))
                 .child(
                     div()
                         .flex_1()
@@ -255,14 +289,23 @@ impl NQueensApp {
                 .child(value_cell().child(a))
                 .child(value_cell().child(b))
         });
+        let list = div().id("comparison-rows");
+        let name = "Settings that differ";
         div()
             .relative()
             .child(
-                div()
-                    .id("comparison-rows")
+                control(list, theme, Role::List, name, scrolls)
+                    .key_context(TABLE_CONTEXT)
+                    .on_action(cx.listener(|this, ScrollRows(direction), window, _| {
+                        let shift = match direction {
+                            Direction::Up => px(ROW_HEIGHT),
+                            Direction::Down => px(-ROW_HEIGHT),
+                        };
+                        scroll_by(&this.differences_scroll, point(px(0.0), shift), window);
+                    }))
                     .debug_selector(|| "comparison-rows".to_owned())
                     .track_scroll(&self.differences_scroll)
-                    .max_h(px(ROW_HEIGHT * 2.0))
+                    .max_h(px(ROW_HEIGHT * f32::from(ROWS)))
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
@@ -308,7 +351,7 @@ fn comparison_notes(pair: [&Entry; 2], theme: &'static Theme) -> Div {
                 .gap_2()
                 .text_size(px(11.0))
                 .text_color(rgb(theme.muted_text))
-                .tooltip(tip(theme, details))
+                .hint(theme, details)
                 .child(div().flex_1().min_w(px(0.0)).truncate().child(seeds))
                 .when(a.config.size != b.config.size, |row| {
                     row.child(

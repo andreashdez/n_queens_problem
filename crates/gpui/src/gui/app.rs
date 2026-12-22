@@ -34,7 +34,7 @@ use std::{cell::Cell, collections::HashSet, rc::Rc, time::Duration};
 
 use gpui::{
     Bounds, Context, Entity, FocusHandle, Focusable, MouseButton, Pixels, Rgba, ScrollHandle,
-    SharedString, Size, Subscription, Task, Window, div, prelude::*, px, rgb,
+    SharedString, Size, Subscription, Task, Window, canvas, div, prelude::*, px, rgb,
 };
 use n_queens_problem::{
     Solver,
@@ -56,13 +56,14 @@ use self::{
 use super::{
     board::{BoardMotion, Overlays, Viewport},
     chart::{Samples, Shown, Span},
+    hints::{self, Hinted, Hints, StepHint},
     history::{RunHistory, Slot},
     number_input::NumberInput,
     presets::Preset,
     settings::{Direction, Section, Setting},
     store::{PanelPreferences, Saved, SavedConfig, Store},
     theme::{BoardOptions, BoardTheme, Theme, ThemeChoice},
-    widgets::{compact_button, group_digits, tabular_figures, tip},
+    widgets::{compact_button, group_digits, tabular_figures},
 };
 
 const MIN_BOARD_SIZE: u16 = 4;
@@ -193,6 +194,9 @@ pub struct NQueensApp {
     /// Where the side panel's tab is scrolled to, for its scroll indicator.
     side_scroll: ScrollHandle,
     differences_scroll: ScrollHandle,
+    attackers_scroll: ScrollHandle,
+    /// The hint the keyboard is showing.
+    explained: Option<hints::Shown>,
     /// The side panel's tab strip, focused by clicking a tab so ← and → move through it.
     side_tabs_focus: FocusHandle,
     batch_count_focus: FocusHandle,
@@ -210,6 +214,8 @@ pub struct NQueensApp {
 
     /// The pointer's position across the charts, from 0.0 to 1.0, while it is over them.
     chart_hover: Option<f32>,
+    /// The iteration the keys picked in a comparison; hovering reads out another.
+    compare_pin: Option<u32>,
     /// The iterations the charts show when zoomed in; `None` follows the whole run.
     chart_span: Option<Span>,
     chart_drag: Option<ChartDrag>,
@@ -273,6 +279,14 @@ impl NQueensApp {
             cx.on_focus_lost(window, |this, window, cx| {
                 this.focus_handle.focus(window, cx);
             }),
+            // Any other key puts the hint away.
+            cx.observe_keystrokes(|this, event, _, cx| {
+                let steps = |action: &dyn gpui::Action| action.as_any().is::<StepHint>();
+                if this.explained.is_some() && !event.action.as_deref().is_some_and(steps) {
+                    this.explained = None;
+                    cx.notify();
+                }
+            }),
             cx.observe_window_bounds(window, |this, window, _| {
                 this.window_size = Some(window.window_bounds().get_bounds().size);
                 this.window_resized(window.viewport_size().width);
@@ -303,6 +317,7 @@ impl NQueensApp {
     }
 
     fn from_saved(cx: &mut Context<Self>, saved: &Saved) -> Self {
+        cx.default_global::<Hints>();
         Self {
             config: saved.run.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE),
             speed: Speed::from_name(&saved.speed).unwrap_or(Speed::Slow),
@@ -338,6 +353,8 @@ impl NQueensApp {
             expanded_sections: HashSet::from([Section::General, Section::Algorithm]),
             side_scroll: ScrollHandle::new(),
             differences_scroll: ScrollHandle::new(),
+            attackers_scroll: ScrollHandle::new(),
+            explained: None,
             side_tabs_focus: cx.focus_handle().tab_stop(true),
             batch_count_focus: cx.focus_handle().tab_stop(true),
             batch_filter_focus: cx.focus_handle().tab_stop(true),
@@ -347,6 +364,7 @@ impl NQueensApp {
             chart_tab: ChartTab::Run,
             chart_tabs_focus: cx.focus_handle().tab_stop(true),
             chart_hover: None,
+            compare_pin: None,
             chart_span: None,
             chart_drag: None,
             chart_view: ChartView {
@@ -388,6 +406,11 @@ impl NQueensApp {
             .take()
             .unwrap_or_else(|| self.focus_handle.clone())
             .focus(window, cx);
+    }
+
+    fn step_hint(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.explained = Hints::step(self.explained, forward, cx);
+        cx.notify();
     }
 
     /// What the settings file should hold now.
@@ -659,6 +682,13 @@ impl Render for NQueensApp {
             .justify_center()
             .bg(rgb(theme.background))
             .text_color(rgb(theme.text))
+            .when(self.explained.is_some(), |root| {
+                root.on_mouse_move(cx.listener(|this, _, _, cx| {
+                    this.explained = None;
+                    cx.notify();
+                }))
+            })
+            .child(canvas(|_, _, cx| Hints::clear(cx), |_, (), _, _| {}).absolute())
             .child(
                 div()
                     .flex_1()
@@ -681,6 +711,7 @@ impl Render for NQueensApp {
                 root.child(Self::map_overlay(drag, cx))
             })
             .children(self.preset_dialog(theme, cx))
+            .children(self.explained.map(|shown| hints::overlay(shown, theme)))
     }
 }
 

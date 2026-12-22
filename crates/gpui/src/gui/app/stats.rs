@@ -17,8 +17,9 @@ use super::{
     toolbar::TOOLBAR_HEIGHT,
 };
 use crate::gui::{
+    hints::Hinted,
     theme::Theme,
-    widgets::{elapsed_parts, group_digits, tip},
+    widgets::{elapsed_parts, group_digits},
 };
 pub(super) use motion::Motion;
 
@@ -87,7 +88,7 @@ impl Panel {
             .role(Role::Label)
             .aria_label(label)
             .debug_selector(|| label.to_owned())
-            .tooltip(tip(self.theme, hint))
+            .hint(self.theme, hint)
             .relative()
             .flex()
             .flex_col()

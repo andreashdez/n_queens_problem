@@ -14,9 +14,10 @@ use super::{
     toolbar::{icons, tool_button},
 };
 use crate::gui::{
+    hints::Hinted,
     history::{CAPACITY, Entry, Slot},
     theme::Theme,
-    widgets::{board_size, control, format_elapsed, group_digits, selection_bar, tip},
+    widgets::{board_size, control, format_elapsed, group_digits, selection_bar},
 };
 pub(super) use actions::HistoryAction;
 use sparkline::sparkline;
@@ -55,7 +56,7 @@ fn value(id: &'static str, text: impl Into<SharedString>, theme: &'static Theme)
         .flex_1()
         .min_w(px(0.0))
         .truncate()
-        .tooltip(tip(theme, text.clone()))
+        .hint(theme, text.clone())
         .child(text)
 }
 
@@ -92,7 +93,7 @@ fn title(entry: &Entry, badge: Div, width: f32, theme: &'static Theme) -> Div {
                 .flex_1()
                 .min_w(px(0.0))
                 .truncate()
-                .tooltip(tip(theme, solver))
+                .hint(theme, solver)
                 .child(if compact { short } else { solver }),
         )
         .child(badge)
@@ -191,7 +192,7 @@ impl NQueensApp {
                 .text_xs()
                 .text_color(rgb(color))
                 .bg(rgb(color).alpha(0.12))
-                .tooltip(tip(theme, hint))
+                .visual_hint(theme, hint)
                 .child(div().truncate().child(label))
                 .when_some(selection, |chip, id| {
                     chip.cursor_pointer()
@@ -226,7 +227,7 @@ impl NQueensApp {
                     pair,
                     false,
                 )
-                .tooltip(tip(theme, "Swap A and B"))
+                .hint(theme, "Swap A and B")
                 .when(pair, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| {
                         this.runs.swap_comparison();
@@ -245,7 +246,7 @@ impl NQueensApp {
                     false,
                 )
                 .when(width >= 420.0, |button| button.child("Reset"))
-                .tooltip(tip(theme, "Reset comparison without deleting any runs"))
+                .hint(theme, "Reset comparison without deleting any runs")
                 .when(picked, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| {
                         this.runs.reset_comparison();
@@ -386,7 +387,7 @@ impl NQueensApp {
                 .rounded_sm()
                 .cursor_pointer()
                 .font_weight(FontWeight::SEMIBOLD)
-                .tooltip(tip(theme, hint))
+                .hint(theme, hint)
                 .when(selected, |button| {
                     button.bg(rgb(color).alpha(0.16)).text_color(rgb(color))
                 })
@@ -398,14 +399,14 @@ impl NQueensApp {
         let name = format!("Rerun run {id}");
         let rerun = tool_button(theme, "history-rerun", name, icons::REPLAY, idle, false)
             .debug_selector(move || format!("rerun-{id}"))
-            .tooltip(tip(
+            .hint(
                 theme,
                 if idle {
                     "Rerun with the same settings and seed"
                 } else {
                     "Stop or reset the run first"
                 },
-            ))
+            )
             .when(idle, |button| {
                 button.on_click(cx.listener(move |this, _, _, cx| this.rerun(id, cx)))
             });
