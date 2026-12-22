@@ -2,7 +2,9 @@
 
 use std::{fs, time::Instant};
 
-use gpui::{Context, Div, FontWeight, Stateful, Window, canvas, div, fill, prelude::*, px, rgb};
+use gpui::{
+    Context, Div, FontWeight, Role, Stateful, Window, canvas, div, fill, prelude::*, px, rgb,
+};
 use n_queens_problem::Solver;
 
 use super::{BATCH_POLL, Batch, NQueensApp, Theme, run_count};
@@ -15,7 +17,7 @@ use crate::gui::{
     },
     batch::{self, RUN_COUNTS},
     export,
-    widgets::{group_digits, label, segment, segmented, tip},
+    widgets::{group_digits, label, segmented, tab_segment, tip},
 };
 
 impl Batch {
@@ -91,7 +93,7 @@ impl NQueensApp {
         let count = batch.count;
         let options = RUN_COUNTS.map(|size| {
             let selected = size == count;
-            segment(
+            tab_segment(
                 theme,
                 ("batch-count", size),
                 size.to_string(),
@@ -124,7 +126,8 @@ impl NQueensApp {
                 }))
             })
         });
-        let selector = segmented(theme, "batch-counts", &self.batch_count_focus, options)
+        let focus = &self.batch_count_focus;
+        let selector = segmented(theme, "batch-counts", "Runs in a batch", focus, options)
             .flex_1()
             .h(px(30.0))
             .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_batch_count(-1, cx)))
@@ -204,7 +207,7 @@ impl NQueensApp {
             } else {
                 theme.muted_text
             };
-            button_base("batch-cancel")
+            button_base(theme, "batch-cancel", "Cancel batch", enabled)
                 .px_2()
                 .bg(rgb(color).alpha(0.12))
                 .text_color(rgb(color))
@@ -226,7 +229,12 @@ impl NQueensApp {
             } else {
                 "Run the current settings across consecutive seeds without changing the board"
             };
-            button_base("batch-run")
+            let name = if again {
+                "Run batch again"
+            } else {
+                "Run batch"
+            };
+            button_base(theme, "batch-run", name, true)
                 .px_2()
                 .cursor_pointer()
                 .bg(rgb(theme.accent))
@@ -283,6 +291,9 @@ impl NQueensApp {
         });
         let progress = div()
             .id("batch-progress")
+            .role(Role::ProgressIndicator)
+            .aria_label("Batch progress")
+            .aria_value(format!("{done} of {total} runs"))
             .text_xs()
             .text_color(rgb(theme.muted_text))
             .whitespace_nowrap()
@@ -314,7 +325,8 @@ impl NQueensApp {
                 .h(px(22.0))
                 .px_1();
             row.child(badge).child(progress).when(done > 0, |row| {
-                let export = tool_button(theme, "batch-export", icons::EXPORT, true, false)
+                let name = "Export batch CSV";
+                let export = tool_button(theme, "batch-export", name, icons::EXPORT, true, false)
                     .ml_auto()
                     .when(width >= 440.0, |button| button.child("Export CSV"))
                     .tooltip(tip(

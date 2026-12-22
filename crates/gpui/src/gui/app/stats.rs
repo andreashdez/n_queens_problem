@@ -4,8 +4,8 @@
 mod motion;
 
 use gpui::{
-    Context, Div, FontWeight, Rgba, SharedString, Stateful, Window, div, prelude::*, px, relative,
-    rgb,
+    Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, Window, div, prelude::*, px,
+    relative, rgb,
 };
 use n_queens_problem::Solver;
 
@@ -84,6 +84,8 @@ impl Panel {
         let divider = || div().absolute().bg(rgb(self.theme.button));
         div()
             .id(label)
+            .role(Role::Label)
+            .aria_label(label)
             .debug_selector(|| label.to_owned())
             .tooltip(tip(self.theme, hint))
             .relative()
@@ -127,6 +129,19 @@ impl Panel {
             .child(value.map_or_else(|| SharedString::from("—"), SharedString::from))
     }
 
+    /// A cell with one number, or a dash for none.
+    fn number_cell(
+        &self,
+        index: u16,
+        label: &'static str,
+        hint: &'static str,
+        value: Option<String>,
+    ) -> Stateful<Div> {
+        self.cell(index, label, hint)
+            .when_some(value.clone(), StatefulInteractiveElement::aria_value)
+            .child(self.number(value))
+    }
+
     fn unit(&self, text: impl Into<SharedString>) -> Div {
         div()
             .text_size(px(11.0))
@@ -146,6 +161,7 @@ impl Panel {
             label,
             "State of the live run, even while previewing or pinning a different step",
         )
+        .aria_value(status)
         .child(status_badge(
             status,
             color,
@@ -163,6 +179,7 @@ impl Panel {
             .displayed()
             .map_or_else(|| app.config.iteration_limit(), |p| p.iteration_limit);
         let used = animated.unwrap_or_else(|| fraction(iteration, limit));
+        let cell = cell.aria_value(format!("{iteration} of {limit}"));
         let count = self
             .number(Some(group_digits(iteration)))
             .when(limit >= 100_000, |value| value.text_size(px(15.0)));
@@ -205,7 +222,7 @@ impl Panel {
             return cell.child(self.number(None));
         };
         let (time, unit) = elapsed_parts(progress.elapsed);
-        cell.child(
+        cell.aria_value(format!("{time} {unit}")).child(
             div()
                 .flex()
                 .items_baseline()
@@ -223,42 +240,34 @@ impl Panel {
                 Solver::MinConflicts => "Latest pass",
             };
             return panel
-                .child(
-                    self.cell(
-                        3,
-                        latest,
-                        "Latest step of the run, independent of the displayed sample",
-                    )
-                    .child(self.number(progress.map(|p| group_digits(p.iteration)))),
-                )
-                .child(
-                    self.cell(4, "Latest best", "Fewest conflicts in the live run so far")
-                        .child(
-                            self.number(
-                                progress.map(|p| group_digits(p.board.get_conflicts_sum())),
-                            ),
-                        ),
-                )
+                .child(self.number_cell(
+                    3,
+                    latest,
+                    "Latest step of the run, independent of the displayed sample",
+                    progress.map(|p| group_digits(p.iteration)),
+                ))
+                .child(self.number_cell(
+                    4,
+                    "Latest best",
+                    "Fewest conflicts in the live run so far",
+                    progress.map(|p| group_digits(p.board.get_conflicts_sum())),
+                ))
                 .child(self.elapsed(app, 5, "Run time"));
         }
         panel
             .child(self.elapsed(app, 3, "Solver time"))
-            .child(
-                self.cell(
-                    4,
-                    "Restarts",
-                    "Number of times the solver restarted this search",
-                )
-                .child(self.number(progress.map(|p| group_digits(p.restarts)))),
-            )
-            .child(
-                self.cell(
-                    5,
-                    rate_label(app.config.solver),
-                    "Average steps per second of solver time, excluding pauses and playback delays",
-                )
-                .child(self.number(progress.and_then(iteration_rate))),
-            )
+            .child(self.number_cell(
+                4,
+                "Restarts",
+                "Number of times the solver restarted this search",
+                progress.map(|p| group_digits(p.restarts)),
+            ))
+            .child(self.number_cell(
+                5,
+                rate_label(app.config.solver),
+                "Average steps per second of solver time, excluding pauses and playback delays",
+                progress.and_then(iteration_rate),
+            ))
     }
 }
 
@@ -297,6 +306,7 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .child(panel.status(self))
             .child(panel.cell(1, "Best conflicts", "Attacking pairs on the displayed board. ↓ is the improvement from the start. Flat counts steps without a new best. ≥ and ≤ mark bounds in saved history.")
+                .when_some(self.displayed_best(), |cell, best| cell.aria_value(best.to_string()))
                 .child(self.conflict_stat(theme, frame.flash)))
             .child(panel.iteration(self, frame.budget))
             .when(!self.focus_mode, |surface| panel.details(surface, self));

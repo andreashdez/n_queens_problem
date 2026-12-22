@@ -4,14 +4,14 @@ mod controls;
 
 use std::rc::Rc;
 
-use gpui::{Context, Div, FontWeight, Pixels, div, point, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Pixels, Role, div, point, prelude::*, px, rgb};
 use n_queens_problem::run::Progress;
 
 use super::{NQueensApp, toolbar::TOOLBAR_HEIGHT};
 use crate::gui::{
     board::{self, Viewport, threats},
     theme::Theme,
-    widgets::{board_size, tip},
+    widgets::{board_size, control, tip},
 };
 
 /// The controls and readout always take the same space so selecting a queen
@@ -36,7 +36,39 @@ impl NQueensApp {
         Some((column, usize::from(*self.positions().get(column)?)))
     }
 
-    /// Both Tab and an attacker link follow the column to its current row.
+    /// The board in words, for assistive technology.
+    pub(super) fn board_description(&self) -> String {
+        let attacked = self
+            .attacked_count()
+            .map(|count| format!("{count} attacked"));
+        let selected = self.selected_square().map(|(column, row)| {
+            format!("queen selected at column {}, row {}", column + 1, row + 1)
+        });
+        [
+            Some(format!("{} board", board_size(self.config.size))),
+            attacked,
+            selected,
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ")
+    }
+
+    /// A conflict is a pair. Count each queen only once, including on previews.
+    fn attacked_count(&self) -> Option<usize> {
+        self.displayed().map(|progress| {
+            let board = &progress.board;
+            if board.get_conflicts_sum() == 0 {
+                0
+            } else {
+                board.get_conflicts().iter().filter(|&&n| n != 0).count()
+            }
+        })
+    }
+
+    /// Both the attacked-queen keys and an attacker link follow the column to its
+    /// current row.
     pub(super) fn inspect_column(&mut self, column: usize, cx: &mut Context<Self>) {
         let Some(&row) = self.positions().get(column) else {
             return;
@@ -163,7 +195,7 @@ impl NQueensApp {
         } else if narrow || !self.has_conflicts() {
             Some("Click a queen")
         } else {
-            Some("Click a queen to inspect · Tab cycles conflicts")
+            Some("Click a queen to inspect · A cycles conflicts")
         }
     }
 
@@ -304,8 +336,8 @@ impl NQueensApp {
                     .gap_1()
                     .children(attackers.iter().enumerate().map(|(index, &other)| {
                         let row = usize::from(positions[other]);
-                        div()
-                            .id(("attacker", other))
+                        let name = format!("Attacker at column {}, row {}", other + 1, row + 1);
+                        control(div().id(("attacker", other)), theme, Role::Link, name, true)
                             .when(index == 0, |link| {
                                 link.debug_selector(|| "first-attacker".to_owned())
                             })

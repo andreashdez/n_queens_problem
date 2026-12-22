@@ -13,7 +13,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
     InspectorElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ShapedLine, Style, TextAlign, TextInputAction,
+    MouseUpEvent, Pixels, Point, Role, ShapedLine, Style, TextAlign, TextInputAction,
     TextInputConfiguration, TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, point,
     prelude::*, px, rgb, size,
 };
@@ -322,7 +322,7 @@ pub struct NumberInput {
 impl NumberInput {
     pub fn new(max_len: usize, cx: &Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             buffer: TextBuffer::new(max_len),
             flagged: false,
             selecting: false,
@@ -652,11 +652,19 @@ impl NumberField {
 impl RenderOnce for NumberField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let input = &self.input;
+        let buffer = &input.read(cx).buffer;
+        let (name, numbers_only) = if buffer.numbers_only {
+            ("New value", true)
+        } else {
+            ("Name", false)
+        };
         div()
+            .id("text-input")
+            .role(Role::TextInput)
+            .aria_label(name)
+            .aria_value(buffer.text.clone())
             .track_focus(&input.focus_handle(cx))
-            .when(!input.read(cx).buffer.numbers_only, |field| {
-                field.w_full().overflow_hidden()
-            })
+            .when(!numbers_only, |field| field.w_full().overflow_hidden())
             .key_context(KEY_CONTEXT)
             .cursor(CursorStyle::IBeam)
             .on_action(window.listener_for(input, NumberInput::backspace))

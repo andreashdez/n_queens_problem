@@ -3,8 +3,8 @@
 //! and Esc cancels.
 
 use gpui::{
-    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Stateful, Window, div, prelude::*,
-    px, rgb,
+    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Role, Stateful, Window, div,
+    prelude::*, px, rgb,
 };
 use n_queens_problem::run::RunConfig;
 
@@ -18,7 +18,7 @@ use crate::gui::{
     number_input::{Cancel, Confirm, Decrement, Increment, NumberField, NumberInput},
     settings::{Direction, Setting},
     theme::Theme,
-    widgets::{group_digits, tip},
+    widgets::{control, group_digits, tip},
 };
 
 /// The most digits a field takes: `u64::MAX`, the largest seed, has 20.
@@ -135,6 +135,7 @@ impl NQueensApp {
             return;
         }
         if self.editing != Some(field) {
+            self.remember_focus(window, cx);
             self.editing = Some(field);
             let digits = field.digits(&self.config);
             self.field_input
@@ -168,8 +169,7 @@ impl NQueensApp {
         };
         match field.applied(&self.config, self.field_input.read(cx).text()) {
             Some(config) => {
-                self.editing = None;
-                self.focus_handle.focus(window, cx);
+                self.end_edit(window, cx);
                 self.update_config(|current| *current = config, cx);
             }
             None => self.field_input.update(cx, NumberInput::flag),
@@ -178,9 +178,16 @@ impl NQueensApp {
     }
 
     fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.editing = None;
-        self.focus_handle.focus(window, cx);
+        self.end_edit(window, cx);
         cx.notify();
+    }
+
+    /// Hands focus back, unless it has already moved on, as with Tab.
+    fn end_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editing = None;
+        if self.field_input.focus_handle(cx).is_focused(window) {
+            self.restore_focus(window, cx);
+        }
     }
 
     /// When the field loses focus: keeps a value it takes, and drops any other.
@@ -241,10 +248,17 @@ impl NQueensApp {
         };
         if field == Field::Seed {
             return group.child(value).child(divider()).child(
-                tool_button(theme, "new-seed", icons::SHUFFLE, true, false)
-                    .h_full()
-                    .tooltip(tip(theme, "Pick a random seed (N)"))
-                    .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
+                tool_button(
+                    theme,
+                    "new-seed",
+                    "Random seed",
+                    icons::SHUFFLE,
+                    true,
+                    false,
+                )
+                .h_full()
+                .tooltip(tip(theme, "Pick a random seed (N)"))
+                .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
             );
         }
         group
@@ -266,8 +280,11 @@ impl NQueensApp {
     ) -> Stateful<Div> {
         let editing = self.editing == Some(field);
         let disabled = field.disabled_reason(self);
-        let element = div()
-            .id(field.id())
+        // While typing, Tab stops at the number input inside instead.
+        let stops = disabled.is_none() && !editing;
+        let element = div().id(field.id());
+        let element = control(element, theme, Role::SpinButton, field.name(), stops)
+            .aria_value(shown.clone())
             .debug_selector(move || field.name().to_owned())
             .flex()
             .flex_1()
@@ -348,7 +365,7 @@ impl NQueensApp {
             (_, _, Field::Size, Direction::Up) => "Larger board (↑ or =)".to_owned(),
             _ => format!("{action} {name}"),
         };
-        tool_button(theme, id, icon, enabled, false)
+        tool_button(theme, id, format!("{action} {name}"), icon, enabled, false)
             .h_full()
             .debug_selector(move || format!("{id}-{name}"))
             .tooltip(tip(theme, hint))

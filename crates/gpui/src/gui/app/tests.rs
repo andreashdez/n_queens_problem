@@ -584,7 +584,7 @@ fn focus_mode_preserves_board_inspection_and_playback(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
-    cx.simulate_keystrokes("tab cmd-=");
+    cx.simulate_keystrokes("a cmd-=");
     settle(cx);
     let (board, selected, zoom) = app.read_with(cx, |app, _| {
         (
@@ -1845,6 +1845,227 @@ fn run_two_seeds(app: &Entity<NQueensApp>, cx: &mut VisualTestContext) -> RunCon
     first
 }
 
+/// Presses and releases a key, which is what clicks a focused control.
+#[cfg(debug_assertions)]
+fn press(key: &'static str, cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes(key);
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse(key).unwrap(),
+    });
+    settle(cx);
+}
+
+/// What assistive technology sees. The window must have accessibility active.
+#[cfg(debug_assertions)]
+fn accessibility_tree(cx: &mut VisualTestContext) -> serde_json::Value {
+    let json = cx.update(|window, _| window.debug_a11y_tree_json());
+    serde_json::from_str(&json.unwrap()).unwrap()
+}
+
+/// The accessible name of the control with keyboard focus; empty for none.
+#[cfg(debug_assertions)]
+fn focused_name(cx: &mut VisualTestContext) -> String {
+    let tree = accessibility_tree(cx);
+    let node = tree["gpui_focus"].as_str().unwrap_or_default();
+    let name = &tree["nodes"][node]["aria"]["label"];
+    name.as_str().unwrap_or_default().to_owned()
+}
+
+/// Presses Tab until the control called `name` has focus.
+#[cfg(debug_assertions)]
+fn tab_to(name: &str, cx: &mut VisualTestContext) {
+    for _ in 0..200 {
+        press("tab", cx);
+        if focused_name(cx) == name {
+            return;
+        }
+    }
+    panic!("Tab never reached {name}");
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn tab_reaches_every_control_and_each_has_a_name(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    run_two_seeds(&app, cx);
+    app.update(cx, |app, cx| {
+        app.batch.count = 5;
+        app.start_batch(cx);
+    });
+    finish_batch(&app, cx);
+    for tab in [SideTab::Settings, SideTab::History, SideTab::Batch] {
+        app.update(cx, |app, cx| app.show_side_tab(tab, cx));
+        cx.update(|window, cx| app.read(cx).focus_handle.clone().focus(window, cx));
+        settle(cx);
+        let mut reached = Vec::new();
+        loop {
+            press("tab", cx);
+            let name = focused_name(cx);
+            assert!(!name.is_empty(), "a nameless stop after {reached:?}");
+            if reached.first() == Some(&name) {
+                break;
+            }
+            reached.push(name);
+        }
+
+        let tree = accessibility_tree(cx);
+        for node in tree["nodes"].as_object().unwrap().values() {
+            let aria = &node["aria"];
+            let actions = aria["on_action"].as_array();
+            let takes = |action| actions.is_some_and(|all| all.iter().any(|name| name == action));
+            if takes("Click") {
+                let name = aria["label"].as_str().unwrap_or_default();
+                assert!(!name.is_empty(), "{node}");
+                // Rows and tabs are clicked too, but have a menu or a strip for the keys.
+                assert!(
+                    !takes("Focus") || reached.iter().any(|reached| reached == name),
+                    "Tab misses {name}: {reached:?}"
+                );
+            }
+        }
+        if tab == SideTab::Batch {
+            assert!(
+                reached.last().unwrap().starts_with("More actions for seed"),
+                "the rows come after the charts: {reached:?}"
+            );
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn a_focused_control_takes_space_and_gets_focus_back(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    // Focus changes reach blur listeners only in the active window.
+    cx.update(|window, _| window.activate_window());
+    settle(cx);
+
+    // A list closes back to the button that opened it, without starting a run.
+    tab_to("Playback speed", cx);
+    press("space", cx);
+    assert!(app.read_with(cx, |app, _| app.dropdown.is_some()));
+    press("escape", cx);
+    assert!(app.read_with(cx, |app, _| app.dropdown.is_none()));
+    assert_eq!(focused_name(cx), "Playback speed");
+    press("space", cx);
+    press("tab", cx);
+    assert!(app.read_with(cx, |app, _| app.dropdown.is_none()));
+
+    // So does a field after Enter, while Tab applies the value and moves on.
+    tab_to("Board size", cx);
+    press("enter", cx);
+    cx.simulate_keystrokes("2 0 enter");
+    settle(cx);
+    assert_eq!(app.read_with(cx, |app, _| app.config.size), 20);
+    assert_eq!(focused_name(cx), "Board size");
+    press("enter", cx);
+    cx.simulate_keystrokes("3 0");
+    press("tab", cx);
+    assert_eq!(app.read_with(cx, |app, _| app.config.size), 30);
+    assert_eq!(focused_name(cx), "Increase Board size");
+    press("space", cx);
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.config.size, 31);
+        assert!(app.is_idle() && app.progress.is_none(), "Space did not run");
+    });
+
+    // A dialog keeps Tab inside it.
+    tab_to("Save preset", cx);
+    press("space", cx);
+    cx.simulate_keystrokes("x");
+    let stops: Vec<_> = (0..4)
+        .map(|_| {
+            press("tab", cx);
+            focused_name(cx)
+        })
+        .collect();
+    assert_eq!(stops, ["Cancel", "Save", "Name", "Cancel"]);
+    press("escape", cx);
+    assert_eq!(focused_name(cx), "Save preset");
+
+    // After a click the window has the keys, so Space runs.
+    click("speed", cx);
+    press("escape", cx);
+    press("space", cx);
+    assert!(app.read_with(cx, |app, _| app.can_replay()));
+
+    // Dismissing the result removes the focused button, but not the shortcuts.
+    tab_to("Hide result actions", cx);
+    press("space", cx);
+    assert!(cx.debug_bounds("run-result").is_none());
+    press("f", cx);
+    assert!(app.read_with(cx, |app, _| app.focus_mode));
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn tab_scrolls_the_focused_control_into_view(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    cx.simulate_accessibility_activation();
+    app.update(cx, |app, cx| {
+        app.expanded_sections
+            .extend(Section::for_solver(Solver::Ga));
+        cx.notify();
+    });
+    settle(cx);
+    let view = |app: &Entity<NQueensApp>, cx: &VisualTestContext| {
+        app.read_with(cx, |app, _| match app.side_tab {
+            SideTab::Batch => app.batch.scroll.bounds(),
+            _ => app.side_scroll.bounds(),
+        })
+    };
+    let inside = |control: Bounds<Pixels>, view: Bounds<Pixels>| {
+        control.top() >= view.top() && control.bottom() <= view.bottom()
+    };
+    let last = "increase-Min diversity";
+    assert!(!inside(bounds(last, cx), view(&app, cx)));
+    tab_to("Increase Min diversity", cx);
+    assert!(inside(bounds(last, cx), view(&app, cx)));
+    tab_to("General", cx);
+    assert!(inside(bounds("General", cx), view(&app, cx)));
+
+    // The batch headings cover the top of the rows, so those need to clear them.
+    app.update(cx, |app, cx| {
+        app.config = RunConfig::new(Solver::MinConflicts, 12, 1);
+        app.start_batch(cx);
+        app.show_side_tab(SideTab::Batch, cx);
+    });
+    finish_batch(&app, cx);
+    settle(cx);
+    tab_to("More actions for seed 20", cx);
+    assert!(inside(bounds("batch-more-20", cx), view(&app, cx)));
+    for _ in 0..18 {
+        press("shift-tab", cx);
+    }
+    assert_eq!(focused_name(cx), "More actions for seed 2");
+    let headings = bounds("batch-sort-seed", cx);
+    assert!(bounds("batch-more-2", cx).top() >= headings.bottom());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn comma_and_period_step_the_pinned_sample(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 700.0);
+    app.update(cx, NQueensApp::run);
+    settle(cx);
+    let pinned = |cx: &VisualTestContext| {
+        app.read_with(cx, |app, _| app.timeline.pin.map(|pin| pin.iteration))
+    };
+    let last = iteration(&app, cx).unwrap();
+    press(".", cx);
+    assert_eq!(pinned(cx), None, "nothing follows the latest");
+    press(",", cx);
+    assert_eq!(pinned(cx), Some(last - 1));
+    press(",", cx);
+    assert_eq!(pinned(cx), Some(last - 2));
+    press(".", cx);
+    assert_eq!(pinned(cx), Some(last - 1));
+    press("escape", cx);
+    assert_eq!(pinned(cx), None);
+}
+
 /// Lets a batch's driver poll until the batch ends.
 fn finish_batch(app: &Entity<NQueensApp>, cx: &TestAppContext) {
     for _ in 0..1_000 {
@@ -2156,7 +2377,7 @@ fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn tab_steps_through_the_attacked_queens(cx: &mut TestAppContext) {
+fn a_steps_through_the_attacked_queens(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys(key_bindings()));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
@@ -2173,28 +2394,28 @@ fn tab_steps_through_the_attacked_queens(cx: &mut TestAppContext) {
     });
     assert!(attacked.len() >= 2, "{attacked:?}");
 
-    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("a");
     assert_eq!(
         app.read_with(cx, |app, _| app.selected_queen),
         Some(attacked[0])
     );
-    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("a");
     assert_eq!(
         app.read_with(cx, |app, _| app.selected_queen),
         Some(attacked[1])
     );
-    cx.simulate_keystrokes("shift-tab shift-tab");
+    cx.simulate_keystrokes("shift-a shift-a");
     assert_eq!(
         app.read_with(cx, |app, _| app.selected_queen),
         attacked.last().copied(),
         "going back from the first wraps around"
     );
 
-    // A zoomed-in board moves to show the queen Tab selects.
+    // A zoomed-in board moves to show the queen the key selects.
     app.update(cx, |app, _| {
         app.board_zoom = Some(Viewport::full(app.config.size).zoom(point(0.0, 0.0), 0.0));
     });
-    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("a");
     app.read_with(cx, |app, _| {
         let column = app.selected_queen.unwrap();
         let row = usize::from(app.positions()[column]);
@@ -2345,7 +2566,7 @@ fn minimap_navigates_without_changing_zoom_or_selection(cx: &mut TestAppContext)
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
     assert!(cx.debug_bounds("minimap").is_none());
-    cx.simulate_keystrokes("tab cmd-=");
+    cx.simulate_keystrokes("a cmd-=");
     let map = cx.debug_bounds("minimap").unwrap();
     let (selected, view) = app.read_with(cx, |app, _| {
         let board = app.board_bounds.get().unwrap();
@@ -2690,7 +2911,7 @@ fn the_board_palette_can_change_while_inspecting_a_run(cx: &mut TestAppContext) 
     cx.run_until_parked();
     cx.simulate_keystrokes("right");
     cx.run_until_parked();
-    cx.simulate_keystrokes("tab cmd-=");
+    cx.simulate_keystrokes("a cmd-=");
     // Let the selection finish fading in before waiting for a quiet frame.
     cx.executor().advance_clock(Duration::from_millis(200));
     let (progress, selected, viewport) = app.read_with(cx, |app, _| {

@@ -1,4 +1,4 @@
-//! The board on screen: hovering names a square, clicking a queen inspects it, Tab
+//! The board on screen: hovering names a square, clicking a queen inspects it, A
 //! jumps between attacked queens, scrolling zooms around the pointer, dragging pans,
 //! and double-clicking shows the whole board again.
 
@@ -6,8 +6,8 @@ use std::{cell::Cell, rc::Rc};
 
 use gpui::{
     Bounds, BoxShadow, Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollEvent, Size, Window, canvas, div, fill, point, prelude::*, px, rgb, rgba,
-    size,
+    Pixels, Point, Role, ScrollEvent, Size, Window, canvas, div, fill, point, prelude::*, px, rgb,
+    rgba, size,
 };
 use n_queens_problem::{ga::StopReason, run::Progress};
 
@@ -344,6 +344,8 @@ impl NQueensApp {
         let board_bounds = Rc::clone(&self.board_bounds);
         div()
             .id("board")
+            .role(Role::Image)
+            .aria_label(self.board_description())
             .relative()
             .min_h(px(MIN_FRAMED_PIXELS))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {

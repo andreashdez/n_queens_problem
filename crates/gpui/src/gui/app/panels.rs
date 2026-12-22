@@ -213,6 +213,7 @@ impl NQueensApp {
             )
             .child(
                 compact_button(theme, id, "×", true)
+                    .aria_label(hint)
                     .debug_selector(move || id.to_owned())
                     .tooltip(tip(theme, hint))
                     .on_click(cx.listener(move |this, _, window, cx| {

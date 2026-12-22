@@ -1,15 +1,17 @@
 //! Small building blocks shared by the window's panels, and value formatting.
 
 use std::{
+    cell::Cell,
     fmt::Display,
+    rc::Rc,
     sync::{Arc, LazyLock},
     time::Duration,
 };
 
 use gpui::{
-    AnyView, App, Bounds, Context, Div, ElementId, FocusHandle, FontFeatures, ScrollHandle,
-    SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
-    transparent_black,
+    AnyView, App, Bounds, BoxShadow, Context, Div, ElementId, FocusHandle, FontFeatures, Pixels,
+    Role, ScrollHandle, SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px,
+    rgb, size, transparent_black,
 };
 
 use super::theme::Theme;
@@ -17,6 +19,101 @@ use super::theme::Theme;
 /// The shortest scroll thumb, in pixels, so a long list keeps a thumb to see.
 const MIN_THUMB: f32 = 24.0;
 const THUMB_WIDTH: f32 = 4.0;
+
+mod actions {
+    #![allow(
+        clippy::derive_partial_eq_without_eq,
+        reason = "gpui's actions! macro derives only PartialEq."
+    )]
+
+    gpui::actions!(
+        widgets,
+        [
+            /// Asks the focused control to scroll itself into view.
+            RevealFocus,
+        ]
+    );
+}
+pub use actions::RevealFocus;
+
+/// Where the focused control is, for the scroll area around it to bring into view.
+#[derive(Clone, PartialEq, Eq, gpui::Action)]
+#[action(namespace = widgets, no_json)]
+pub struct ScrollToFocus(Bounds<Pixels>);
+
+/// The key context of a focused [`control`]. Space and Enter click it.
+pub const CONTROL_CONTEXT: &str = "Control";
+
+/// Makes `element` a control with a `name` for assistive technology, which Tab reaches
+/// while it is `enabled`. A disabled control keeps the focus it has, so one that is
+/// briefly unavailable does not send the user back to the start of the window.
+pub fn control(
+    element: Stateful<Div>,
+    theme: &Theme,
+    role: Role,
+    name: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    // Inset, because an outer shadow shows through a control without a background.
+    let ring = BoxShadow::new(px(0.0), px(0.0), rgb(theme.changed_text).into())
+        .spread_radius(px(2.0))
+        .inset();
+    revealed(element)
+        .role(role)
+        .aria_label(name)
+        .key_context(CONTROL_CONTEXT)
+        .tab_index(0)
+        .tab_stop(enabled)
+        .focus_visible(move |style| style.shadow(vec![ring]))
+}
+
+/// Answers [`RevealFocus`] with where `element` was last painted.
+fn revealed(element: Stateful<Div>) -> Stateful<Div> {
+    let painted = Rc::new(Cell::new(None));
+    let bounds = Rc::clone(&painted);
+    element
+        .child(
+            canvas(
+                move |bounds, _, _| painted.set(Some(bounds)),
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .on_action(move |_: &RevealFocus, window, cx| {
+            if let Some(bounds) = bounds.get() {
+                window.dispatch_action(Box::new(ScrollToFocus(bounds)), cx);
+            }
+        })
+}
+
+/// Scrolls the area tracked by `handle` just far enough to show the focused control,
+/// below the `header` that covers its top.
+pub fn scroll_to_focus(
+    handle: ScrollHandle,
+    header: Pixels,
+) -> impl Fn(&ScrollToFocus, &mut Window, &mut App) + 'static {
+    /// Room for the focus ring.
+    const MARGIN: Pixels = px(4.0);
+    move |ScrollToFocus(control), window, _| {
+        let view = handle.bounds();
+        let above = view.top() + header + MARGIN - control.top();
+        let below = control.bottom() + MARGIN - view.bottom();
+        let shift = if above > px(0.0) {
+            above
+        } else if below > px(0.0) {
+            -below
+        } else {
+            return;
+        };
+        let mut offset = handle.offset();
+        offset.y = (offset.y + shift).clamp(-handle.max_offset().y, px(0.0));
+        handle.set_offset(offset);
+        window.refresh();
+    }
+}
 
 /// Builds a tooltip showing `text`, for an element's `.tooltip()`.
 pub fn tip(
@@ -86,14 +183,14 @@ fn styled_button(
     } else {
         (theme.button, theme.button_hover, theme.button_active)
     };
-    let button = div()
-        .id(id)
+    let text = text.into();
+    let button = control(div().id(id), theme, Role::Button, text.clone(), enabled)
         .px_3()
         .py_1()
         .rounded_md()
         .bg(rgb(background))
         .when(accent, |button| button.text_color(rgb(theme.on_accent)))
-        .child(text.into());
+        .child(text);
     if enabled {
         button
             .hover(move |style| style.bg(rgb(hover)))
@@ -120,15 +217,17 @@ pub const SEGMENTED_CONTEXT: &str = "Segmented";
 
 /// Tabs as one strip of joined segments, the selected one raised in the accent
 /// color, as macOS draws a segmented control. It takes keyboard focus with `focus`,
-/// as when one of its segments is clicked, and outlines itself while it has it.
+/// from Tab or when one of its segments is clicked, and outlines itself while it has it.
 pub fn segmented(
     theme: &'static Theme,
     id: impl Into<ElementId>,
+    name: &'static str,
     focus: &FocusHandle,
     segments: impl IntoIterator<Item = Stateful<Div>>,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
+    revealed(div().id(id))
+        .role(Role::TabList)
+        .aria_label(name)
         .track_focus(focus)
         .key_context(SEGMENTED_CONTEXT)
         .flex()
@@ -145,7 +244,24 @@ pub fn segmented(
         .children(segments)
 }
 
-/// One segment of a [`segmented`] control. A disabled one is dimmed and ignores the
+/// One tab of a [`segmented`] strip. The strip has the focus, so the selected tab is
+/// what a screen reader reads out for it.
+pub fn tab_segment(
+    theme: &'static Theme,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    selected: bool,
+    enabled: bool,
+) -> Stateful<Div> {
+    let text = text.into();
+    segment(theme, id, text.clone(), selected, enabled)
+        .role(Role::Tab)
+        .aria_label(text)
+        .aria_selected(selected)
+        .when(selected, StatefulInteractiveElement::aria_active_descendant)
+}
+
+/// The look of one choice among a few. A disabled one is dimmed and ignores the
 /// pointer; give it no click handler.
 pub fn segment(
     theme: &'static Theme,

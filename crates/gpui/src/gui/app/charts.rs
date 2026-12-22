@@ -8,7 +8,7 @@ mod controls;
 use std::rc::Rc;
 
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role,
     ScrollEvent, Stateful, canvas, div, prelude::*, px, rgb,
 };
 use n_queens_problem::{Solver, run::Sample};
@@ -20,6 +20,9 @@ use crate::gui::{
     theme::Theme,
 };
 use axis::{Axis, Restart};
+
+/// What the diversity plot shows, in words.
+const DIVERSITY: &str = "Share of distinct boards in the population by epoch";
 
 impl NQueensApp {
     /// Runs A and B while the panel compares them.
@@ -65,6 +68,28 @@ impl NQueensApp {
             Some(chart::iteration(span.at(fraction).round()))
         } else {
             chart::sample_at(&self.history, span, fraction).map(|sample| sample.iteration)
+        }
+    }
+
+    /// Whether there is a recorded sample to pin, which a comparison has no single one of.
+    pub(super) fn can_step_samples(&self) -> bool {
+        !self.history.is_empty() && self.compared().is_none()
+    }
+
+    /// Pins the sample `step` places from the pinned one, or from the latest.
+    pub(super) fn step_sample(&mut self, step: isize, cx: &mut Context<Self>) {
+        let index = self.timeline.pin.map_or_else(
+            || self.history.len().saturating_sub(1),
+            |pin| {
+                self.history
+                    .partition_point(|sample| sample.iteration < pin.iteration)
+            },
+        );
+        let next = index
+            .checked_add_signed(step)
+            .and_then(|index| self.history.get(index));
+        if let Some(&sample) = next {
+            self.pin_sample(sample, cx);
         }
     }
 
@@ -205,6 +230,7 @@ impl NQueensApp {
         let axis = Axis::new(span, width - BOTH_EDGES, theme);
         let mut panel = panel;
         let conflicts;
+        let mut description = "Best conflicts of runs A and B by iteration".to_owned();
         // The sample the headings read out; a comparison has its own summary.
         let mut read = None;
         let mut diversity = None;
@@ -234,7 +260,12 @@ impl NQueensApp {
             });
             cursor = hovered.map(|sample| sample.iteration);
             let latest = *self.history.last().expect("nonempty progress");
-            read = Some(hovered.unwrap_or(latest));
+            let sample = hovered.unwrap_or(latest);
+            description = format!(
+                "Conflicts by {unit}: best {}, average {:.1} at {unit} {}",
+                sample.best_conflicts, sample.average_conflicts, sample.iteration
+            );
+            read = Some(sample);
             let buckets = self.history.buckets(span);
             if self.chart_view.shown.restarts {
                 restarts = axis.restarts(self.history.restarts());
@@ -262,13 +293,13 @@ impl NQueensApp {
         let show_diversity = !comparing && self.config.solver == Solver::Ga;
         panel
             .child(self.conflicts_heading(read, width, theme, cx))
-            .child(self.plot_row(&axis, conflicts, false, &restarts, cx))
+            .child(self.plot_row(&axis, conflicts, description, &restarts, cx))
             .when(show_diversity, |panel| {
                 let share = read.and_then(|sample| sample.diversity);
                 panel.child(self.diversity_heading(share, theme, cx))
             })
             .when_some(diversity, |panel, plot| {
-                panel.child(self.plot_row(&axis, plot, true, &restarts, cx))
+                panel.child(self.plot_row(&axis, plot, DIVERSITY.to_owned(), &restarts, cx))
             })
             .child(axis.timeline(unit, last, cursor, !comparing && self.timeline.pinned()))
             .child(self.chart_footer(width, comparing, theme, cx))
@@ -281,10 +312,11 @@ impl NQueensApp {
         &self,
         axis: &Axis,
         plot: Plot,
-        diversity: bool,
+        description: String,
         restarts: &[Restart],
         cx: &Context<Self>,
     ) -> Div {
+        let diversity = description == DIVERSITY;
         let bounds = (!diversity).then(|| Rc::clone(&self.plot_bounds));
         let labels = axis.labels(plot.scale, diversity);
         let name = if diversity {
@@ -302,6 +334,8 @@ impl NQueensApp {
         )
         .size_full();
         let body = Self::chart_area(cx, name)
+            .role(Role::Image)
+            .aria_label(description)
             .debug_selector(move || name.to_owned())
             .relative()
             .flex_1()

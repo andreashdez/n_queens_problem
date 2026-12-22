@@ -7,13 +7,15 @@ mod playback;
 use std::{io, path::Path};
 
 use gpui::{
-    ClipboardItem, Context, Div, Pixels, PromptLevel, Stateful, Window, div, prelude::*, px, rgb,
+    ClipboardItem, Context, Div, Pixels, PromptLevel, Role, SharedString, Stateful, Window, div,
+    prelude::*, px, rgb,
 };
 
 use super::{Dropdown, NQueensApp, Panel, Row, driver::Phase, keys, tip};
 use crate::gui::{
     export,
     theme::{BoardOptions, BoardTheme, QueenStyle, Theme, ThemeChoice},
+    widgets::control,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -283,25 +285,31 @@ impl NQueensApp {
                 }
             })
             .child(
-                tool_button(theme, "focus-mode", focus, true, self.focus_mode)
-                    .when(wide, |button| {
-                        button.child(if self.focus_mode {
-                            "Exit focus"
-                        } else {
-                            "Focus"
-                        })
+                tool_button(
+                    theme,
+                    "focus-mode",
+                    "Focus mode",
+                    focus,
+                    true,
+                    self.focus_mode,
+                )
+                .aria_toggled(self.focus_mode.into())
+                .when(wide, |button| {
+                    button.child(if self.focus_mode {
+                        "Exit focus"
+                    } else {
+                        "Focus"
                     })
-                    .tooltip(tip(
-                        theme,
-                        if self.focus_mode {
-                            "Exit Focus Mode (F)"
-                        } else {
-                            "Enter Focus Mode (F)"
-                        },
-                    ))
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.toggle_focus_mode(window, cx)),
-                    ),
+                })
+                .tooltip(tip(
+                    theme,
+                    if self.focus_mode {
+                        "Exit Focus Mode (F)"
+                    } else {
+                        "Enter Focus Mode (F)"
+                    },
+                ))
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_focus_mode(window, cx))),
             )
     }
 
@@ -335,7 +343,7 @@ impl NQueensApp {
             Menu::More => ("more", icons::MORE, "More", "Export, panels and appearance"),
         };
         let which = Dropdown::Tools(menu);
-        let toggle = tool_button(theme, id, icon, true, self.is_open(which))
+        let toggle = tool_button(theme, id, label, icon, true, self.is_open(which))
             .when(labeled, |button| button.child(label));
         let rows = menu.items().iter().map(|item| item.row(self));
         self.dropdown(which, toggle, hint, rows, theme, cx)
@@ -366,9 +374,15 @@ pub(super) fn separator(theme: &Theme) -> Div {
         .bg(rgb(theme.button_hover))
 }
 
-pub(super) fn button_base(id: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
+/// A toolbar-sized button. `name` is what assistive technology calls it, as most show
+/// only an icon.
+pub(super) fn button_base(
+    theme: &Theme,
+    id: &'static str,
+    name: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    control(div().id(id), theme, Role::Button, name, enabled)
         .debug_selector(move || id.to_owned())
         .flex()
         .flex_shrink_0()
@@ -384,6 +398,7 @@ pub(super) fn button_base(id: &'static str) -> Stateful<Div> {
 pub(super) fn tool_button(
     theme: &'static Theme,
     id: &'static str,
+    name: impl Into<SharedString>,
     icon: icons::Icon,
     enabled: bool,
     active: bool,
@@ -395,7 +410,7 @@ pub(super) fn tool_button(
     } else {
         theme.text
     };
-    button_base(id)
+    button_base(theme, id, name, enabled)
         .px(px(7.0))
         .text_color(rgb(color))
         .when(active, |button| button.bg(rgb(theme.accent).alpha(0.14)))

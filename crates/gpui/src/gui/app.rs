@@ -196,6 +196,9 @@ pub struct NQueensApp {
     batch_filter_focus: FocusHandle,
     /// The open dropdown list, if any.
     dropdown: Option<OpenDropdown>,
+    /// The control to focus again once the open list, field or dialog closes, if Tab
+    /// had reached it. After a click, the window takes the keys back instead.
+    return_focus: Option<FocusHandle>,
     /// Focused while a dropdown list is open, so it takes the arrow keys.
     dropdown_focus: FocusHandle,
     chart_tab: ChartTab,
@@ -257,6 +260,11 @@ impl NQueensApp {
             ),
             cx.on_blur(&app.dropdown_focus, window, |this, _, cx| {
                 this.dropdown_blurred(cx);
+            }),
+            // A focused control can go away, as Stop does when a run ends. The window
+            // takes the keys then, or the shortcuts would stop working.
+            cx.on_focus_lost(window, |this, window, cx| {
+                this.focus_handle.focus(window, cx);
             }),
             cx.observe_window_bounds(window, |this, window, _| {
                 this.window_size = Some(window.window_bounds().get_bounds().size);
@@ -322,13 +330,14 @@ impl NQueensApp {
             expanded_sections: HashSet::from([Section::General, Section::Algorithm]),
             side_scroll: ScrollHandle::new(),
             differences_scroll: ScrollHandle::new(),
-            side_tabs_focus: cx.focus_handle(),
-            batch_count_focus: cx.focus_handle(),
-            batch_filter_focus: cx.focus_handle(),
+            side_tabs_focus: cx.focus_handle().tab_stop(true),
+            batch_count_focus: cx.focus_handle().tab_stop(true),
+            batch_filter_focus: cx.focus_handle().tab_stop(true),
+            return_focus: None,
             dropdown: None,
             dropdown_focus: cx.focus_handle(),
             chart_tab: ChartTab::Run,
-            chart_tabs_focus: cx.focus_handle(),
+            chart_tabs_focus: cx.focus_handle().tab_stop(true),
             chart_hover: None,
             chart_span: None,
             chart_drag: None,
@@ -355,6 +364,22 @@ impl NQueensApp {
             focus_handle: cx.focus_handle(),
             _subscriptions: Vec::new(),
         }
+    }
+
+    /// Notes the focused control before something else takes focus from it.
+    fn remember_focus(&mut self, window: &Window, cx: &Context<Self>) {
+        self.return_focus = window
+            .last_input_was_keyboard()
+            .then(|| window.focused(cx))
+            .flatten();
+    }
+
+    /// Focuses the control noted by [`Self::remember_focus`], or else the window.
+    fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.return_focus
+            .take()
+            .unwrap_or_else(|| self.focus_handle.clone())
+            .focus(window, cx);
     }
 
     /// What the settings file should hold now.

@@ -1,7 +1,7 @@
 //! Summary and rows share a scroll area. Only the table headings stick, so a
 //! short window can still scroll past the entire distribution to the last run.
 
-use gpui::{Context, Div, FontWeight, canvas, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Role, canvas, div, prelude::*, px, rgb};
 
 use super::{BatchRun, NQueensApp, Theme};
 use crate::gui::{
@@ -10,8 +10,13 @@ use crate::gui::{
         tabs::stepped,
         toolbar::icons,
     },
-    widgets::{group_digits, scroll_indicator, segment, segmented, tip},
+    widgets::{
+        control, group_digits, scroll_indicator, scroll_to_focus, segmented, tab_segment, tip,
+    },
 };
+
+/// The table headings, which cover the top of the rows while they stick.
+const HEADER: f32 = 36.0 + 24.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Filter {
@@ -55,7 +60,7 @@ impl NQueensApp {
             .into_iter()
             .zip(["All", "Solved", "Unsolved"])
             .map(|(filter, name)| {
-                segment(theme, name, name, filter == current, true)
+                tab_segment(theme, name, name, filter == current, true)
                     .debug_selector(move || format!("batch-filter-{name}"))
                     .px_2()
                     .text_xs()
@@ -65,7 +70,8 @@ impl NQueensApp {
                         this.batch_filter_focus.focus(window, cx);
                     }))
             });
-        let filters = segmented(theme, "batch-filters", &self.batch_filter_focus, choices)
+        let focus = &self.batch_filter_focus;
+        let filters = segmented(theme, "batch-filters", "Show runs", focus, choices)
             .flex_shrink_0()
             .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_filter(-1, cx)))
             .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_filter(1, cx)));
@@ -82,9 +88,10 @@ impl NQueensApp {
                     } else {
                         format!("{}–{}", group_digits(first), group_digits(last))
                     };
+                    let chip = div().id("batch-range");
+                    let name = format!("Clear the filter for {range} steps");
                     row.child(
-                        div()
-                            .id("batch-range")
+                        control(chip, theme, Role::Button, name, true)
                             .debug_selector(|| "batch-range".to_owned())
                             .min_w(px(0.0))
                             .flex()
@@ -114,8 +121,9 @@ impl NQueensApp {
     }
 
     fn batch_table(&self, width: f32, theme: &'static Theme, cx: &Context<Self>) -> Div {
-        const HEADER: f32 = 36.0 + 24.0;
         let heading = div()
+            // It sticks to the top, so it needs none of the room the rows leave for it.
+            .on_action(scroll_to_focus(self.batch.scroll.clone(), px(0.0)))
             .size_full()
             .bg(rgb(theme.panel))
             .block_mouse_except_scroll()
@@ -145,7 +153,16 @@ impl NQueensApp {
                         .child("No matching runs · Choose All to reset"),
                 )
             })
-            .children(rows.map(|run| self.batch_row(run, width, theme, cx)))
+            // Up to 100 rows come last in the Tab order, after the charts.
+            .child(
+                div()
+                    .tab_group()
+                    .tab_index(1)
+                    .tab_stop(false)
+                    .flex()
+                    .flex_col()
+                    .children(rows.map(|run| self.batch_row(run, width, theme, cx))),
+            )
             // Prepaint the header last, at the scroll clip's top once it reaches
             // it. The buttons and their hit targets move together in this frame.
             .child(
@@ -197,6 +214,7 @@ impl NQueensApp {
         let body = div()
             .id("batch-scroll")
             .track_scroll(&batch.scroll)
+            .on_action(scroll_to_focus(batch.scroll.clone(), px(HEADER)))
             .overflow_y_scroll()
             .min_h(px(0.0))
             .flex()

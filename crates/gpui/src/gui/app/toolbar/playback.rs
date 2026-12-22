@@ -45,7 +45,7 @@ impl NQueensApp {
             "Reset the board; the run is kept in history as stopped (R)"
         };
         let stop_or_replay = if self.can_replay() {
-            tool_button(theme, "replay", icons::REPLAY, true, false)
+            tool_button(theme, "replay", "Replay", icons::REPLAY, true, false)
                 .when(wide, |button| button.child("Replay"))
                 .tooltip(tip(
                     theme,
@@ -53,7 +53,7 @@ impl NQueensApp {
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))
         } else {
-            tool_button(theme, "stop", icons::STOP, stoppable, false)
+            tool_button(theme, "stop", "Stop", icons::STOP, stoppable, false)
                 .when(wide, |button| button.child("Stop"))
                 .tooltip(tip(theme, stop_hint))
                 .when(stoppable, |button| {
@@ -67,7 +67,7 @@ impl NQueensApp {
             .gap(px(3.0))
             .child(self.primary(theme, cx))
             .child(
-                tool_button(theme, "step", icons::STEP, can_step, false)
+                tool_button(theme, "step", "Step", icons::STEP, can_step, false)
                     .when(wide, |button| button.child("Step"))
                     .tooltip(tip(theme, step_tip))
                     .when(can_step, |button| {
@@ -76,7 +76,7 @@ impl NQueensApp {
             )
             .child(stop_or_replay.when(wide, |button| button.w(px(86.0))))
             .child(
-                tool_button(theme, "reset", icons::RESET, can_reset, false)
+                tool_button(theme, "reset", "Reset", icons::RESET, can_reset, false)
                     .when(wide, |button| button.child("Reset"))
                     .tooltip(tip(theme, reset_tip))
                     .when(can_reset, |button| {
@@ -111,7 +111,7 @@ impl NQueensApp {
             } => (icons::PLAY, "Run", "Stepping…"),
         };
         let enabled = self.can_step() || (self.is_playing() && self.request.is_none());
-        button_base("primary")
+        button_base(theme, "primary", label, enabled)
             .w(px(94.0))
             .bg(rgb(theme.accent))
             .text_color(rgb(theme.on_accent))
@@ -135,7 +135,8 @@ impl NQueensApp {
             Solver::MinConflicts => "passes",
         };
         let open = self.is_open(Dropdown::Speed);
-        let toggle = button_base("speed")
+        let toggle = button_base(theme, "speed", "Playback speed", true)
+            .aria_value(self.playback_speed().label())
             .w(px(70.0))
             .cursor_pointer()
             .when(open, |button| {

@@ -1,6 +1,6 @@
 //! Board overlays, navigation through attacked queens, and zoom.
 
-use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Role, Stateful, div, prelude::*, px, rgb};
 
 use super::{Density, NQueensApp, Theme, board, board_size, tip};
 use crate::gui::app::toolbar::{button_base, icons, separator, tool_button, toolbar_row};
@@ -18,10 +18,12 @@ impl NQueensApp {
         let connections = tool_button(
             theme,
             "all-conflicts",
+            "Lines between all attacking queens",
             icons::LINES,
             lines,
             lines && self.overlays.all_conflicts,
         )
+        .aria_toggled((lines && self.overlays.all_conflicts).into())
         .text_xs()
         .when(labeled, |button| {
             button.child(if wide { "All lines" } else { "Lines" })
@@ -43,7 +45,9 @@ impl NQueensApp {
                 format!("All lines are available up to {max}. Select a queen to see its lines."),
             ))
         };
-        let threats = tool_button(theme, "show-threats", icons::THREATS, true, self.overlays.threats)
+        let shaded = self.overlays.threats;
+        let threats = tool_button(theme, "show-threats", "Threats", icons::THREATS, true, shaded)
+            .aria_toggled(shaded.into())
             .text_xs()
             .when(labeled, |button| button.child("Threats"))
             .tooltip(tip(theme, "Shade squares by how many queens attack them along rows, columns and diagonals. Hover for the exact count. A queen never counts itself."))
@@ -67,31 +71,25 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        // A conflict is a pair. Count each queen only once, including on previews.
-        let count = self.displayed().map(|progress| {
-            let board = &progress.board;
-            if board.get_conflicts_sum() == 0 {
-                0
-            } else {
-                board.get_conflicts().iter().filter(|&&n| n != 0).count()
-            }
-        });
+        let count = self.attacked_count();
         let enabled = count.is_some_and(|n| n > 0);
         let arrow = |forward| {
-            let (id, icon, hint) = if forward {
+            let (id, name, icon, hint) = if forward {
                 (
                     "next-conflict",
+                    "Next attacked queen",
                     icons::NEXT,
-                    "Inspect the next attacked queen (Tab)",
+                    "Inspect the next attacked queen (A)",
                 )
             } else {
                 (
                     "previous-conflict",
+                    "Previous attacked queen",
                     icons::PREVIOUS,
-                    "Inspect the previous attacked queen (Shift-Tab)",
+                    "Inspect the previous attacked queen (⇧A)",
                 )
             };
-            tool_button(theme, id, icon, enabled, false)
+            tool_button(theme, id, name, icon, enabled, false)
                 .tooltip(tip(
                     theme,
                     if enabled {
@@ -116,6 +114,9 @@ impl NQueensApp {
         };
         let badge = div()
             .id("attacked-count")
+            .role(Role::Label)
+            .aria_label("Attacked queens")
+            .aria_value(count.map_or_else(|| "No board".to_owned(), |n| n.to_string()))
             .debug_selector(move || {
                 count.map_or_else(|| "no-board".to_owned(), |n| format!("attacked-{n}"))
             })
@@ -158,17 +159,24 @@ impl NQueensApp {
         let zoom = f32::from(view.size) / view.span;
         let zoomed = !view.is_full();
         let step = |zoom_in| {
-            let (id, icon, hint, enabled) = if zoom_in {
+            let (id, name, icon, hint, enabled) = if zoom_in {
                 (
                     "zoom-in",
+                    "Zoom in",
                     icons::PLUS,
                     "Zoom in on the selected queen or the center (⌘=)",
                     self.can_zoom_in(),
                 )
             } else {
-                ("zoom-out", icons::MINUS, "Zoom out (⌘−)", zoomed)
+                (
+                    "zoom-out",
+                    "Zoom out",
+                    icons::MINUS,
+                    "Zoom out (⌘−)",
+                    zoomed,
+                )
             };
-            tool_button(theme, id, icon, enabled, false)
+            tool_button(theme, id, name, icon, enabled, false)
                 .tooltip(tip(theme, hint))
                 .when(enabled, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| this.zoom_board(zoom_in, cx)))
@@ -181,7 +189,9 @@ impl NQueensApp {
                     button.on_click(cx.listener(|this, _, _, cx| this.show_whole_board(cx)))
                 })
         };
-        let magnification = button_base("zoom-level")
+        // Fit beside it does the same, so Tab stops only there.
+        let magnification = button_base(theme, "zoom-level", "Board zoom", false)
+            .aria_value(format!("{zoom:.1}×"))
             .w(px(56.0))
             .text_xs()
             .when(zoomed, |button| {
@@ -190,7 +200,7 @@ impl NQueensApp {
                     .hover(move |style| style.bg(rgb(theme.button_hover)))
             })
             .child(format!("{zoom:.1}×"));
-        let fit = tool_button(theme, "fit-board", icons::FIT, zoomed, false)
+        let fit = tool_button(theme, "fit-board", "Fit board", icons::FIT, zoomed, false)
             .text_xs()
             .when(wide, |button| button.child("Fit"));
         div()

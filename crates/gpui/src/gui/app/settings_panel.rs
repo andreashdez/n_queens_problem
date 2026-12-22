@@ -1,6 +1,6 @@
 //! Settings use one flexible value column. Read-only rows keep the same footprint.
 
-use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, ga::SelectionStrategy, run::RunConfig};
 
 use super::{
@@ -9,7 +9,7 @@ use super::{
 use crate::gui::{
     settings::{Section, Setting},
     theme::Theme,
-    widgets::{board_size, group_digits, segment, tip},
+    widgets::{board_size, control, group_digits, segment, tip},
 };
 
 pub(super) const ROW_HEIGHT: f32 = 30.0;
@@ -59,11 +59,13 @@ pub(super) fn read_only(value: impl Into<SharedString>, color: u32) -> Div {
 pub(super) fn picker(
     theme: &'static Theme,
     id: &'static str,
+    name: &'static str,
     value: impl Into<SharedString>,
     open: bool,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
+    let value = value.into();
+    control(div().id(id), theme, Role::ComboBox, name, true)
+        .aria_value(value.clone())
         .flex()
         .flex_1()
         .min_w(px(0.0))
@@ -79,7 +81,7 @@ pub(super) fn picker(
         .cursor_pointer()
         .hover(move |style| style.bg(rgb(theme.button)))
         .active(move |style| style.bg(rgb(theme.button_active)))
-        .child(div().flex_1().truncate().child(value.into()))
+        .child(div().flex_1().truncate().child(value))
         .child(if open { icons::UP } else { icons::DOWN }.paint(theme.muted_text))
 }
 
@@ -170,8 +172,10 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let arrow = if expanded { icons::DOWN } else { icons::NEXT };
-        div()
-            .id(("settings-section", section as usize))
+        let header = div().id(("settings-section", section as usize));
+        let role = Role::DisclosureTriangle;
+        control(header, theme, role, section.label(), true)
+            .aria_expanded(expanded)
             .debug_selector(|| section.label().to_owned())
             .flex()
             .flex_shrink_0()
@@ -280,7 +284,9 @@ impl NQueensApp {
                     "Min-conflicts repair (M)",
                 ),
             };
-            segment(theme, id, label, selected == solver, true)
+            let choice = segment(theme, id, label, selected == solver, true);
+            control(choice, theme, Role::RadioButton, solver_label(solver), true)
+                .aria_toggled((selected == solver).into())
                 .debug_selector(move || id.to_owned())
                 .px_1()
                 .flex_grow(1.0)
@@ -331,6 +337,7 @@ impl NQueensApp {
         let toggle = picker(
             theme,
             "strategy",
+            "Selection",
             strategy_label(strategy),
             self.is_open(Dropdown::Strategy),
         )
@@ -367,8 +374,9 @@ fn reset_button(
     default: impl std::fmt::Display,
     theme: &'static Theme,
 ) -> Stateful<Div> {
-    div()
-        .id(SharedString::from(format!("reset-{name}")))
+    let hint = format!("Reset {name} to its default: {default}");
+    let button = div().id(SharedString::from(format!("reset-{name}")));
+    control(button, theme, Role::Button, hint.clone(), true)
         .debug_selector(move || format!("reset-{name}"))
         .absolute()
         .left(px(106.0))
@@ -382,10 +390,7 @@ fn reset_button(
         .cursor_pointer()
         .hover(move |style| style.bg(rgb(theme.button)))
         .active(move |style| style.bg(rgb(theme.button_active)))
-        .tooltip(tip(
-            theme,
-            format!("Reset {name} to its default: {default}"),
-        ))
+        .tooltip(tip(theme, hint))
         .child(
             div()
                 .size(px(6.0))

@@ -9,17 +9,20 @@ use super::{NQueensApp, toolbar::icons};
 use crate::gui::{theme::Theme, widgets::group_digits};
 
 impl NQueensApp {
-    pub(super) fn conflict_stat(&self, theme: &Theme, flash: f32) -> Div {
-        // A preview's board may still be loading, or cached at an earlier
-        // iteration on the same plateau. The cursor knows both values already.
-        let best = self
-            .timeline
+    /// A preview's board may still be loading, or cached at an earlier iteration on
+    /// the same plateau. The cursor knows both values already.
+    pub(super) fn displayed_best(&self) -> Option<u32> {
+        self.timeline
             .target
             .map(|sample| sample.best_conflicts)
             .or_else(|| {
                 self.displayed()
                     .map(|progress| progress.board.get_conflicts_sum())
-            });
+            })
+    }
+
+    pub(super) fn conflict_stat(&self, theme: &Theme, flash: f32) -> Div {
+        let best = self.displayed_best();
         let color = match best {
             None => theme.disabled_text,
             Some(0) => theme.solved,

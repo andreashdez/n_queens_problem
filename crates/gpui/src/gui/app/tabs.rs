@@ -10,7 +10,7 @@ use super::{
 };
 use crate::gui::{
     theme::Theme,
-    widgets::{segment, segmented, tip},
+    widgets::{segmented, tab_segment, tip},
 };
 
 impl SideTab {
@@ -92,7 +92,7 @@ impl NQueensApp {
                 SideTab::History => format!("History ({})", self.runs.len()).into(),
                 SideTab::Batch => "Batch".into(),
             };
-            segment(
+            tab_segment(
                 theme,
                 ("side-tab", tab as usize),
                 label,
@@ -128,10 +128,16 @@ impl NQueensApp {
                 this.side_tabs_focus.focus(window, cx);
             }))
         });
-        segmented(theme, "side-tabs", &self.side_tabs_focus, segments)
-            .debug_selector(|| "side-tabs".to_owned())
-            .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_side_tab(-1, cx)))
-            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_side_tab(1, cx)))
+        segmented(
+            theme,
+            "side-tabs",
+            "Controls",
+            &self.side_tabs_focus,
+            segments,
+        )
+        .debug_selector(|| "side-tabs".to_owned())
+        .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_side_tab(-1, cx)))
+        .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_side_tab(1, cx)))
     }
 
     /// Progress, and Compare A/B once two runs are picked in the history.
@@ -154,7 +160,7 @@ impl NQueensApp {
                     false,
                 ),
             };
-            segment(
+            tab_segment(
                 theme,
                 ("chart-tab", tab as usize),
                 label,
@@ -169,9 +175,15 @@ impl NQueensApp {
                 }))
             })
         });
-        segmented(theme, "chart-tabs", &self.chart_tabs_focus, segments)
-            .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_chart_tab(-1, cx)))
-            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_chart_tab(1, cx)))
+        segmented(
+            theme,
+            "chart-tabs",
+            "Charts",
+            &self.chart_tabs_focus,
+            segments,
+        )
+        .on_action(cx.listener(|this, _: &PreviousTab, _, cx| this.step_chart_tab(-1, cx)))
+        .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_chart_tab(1, cx)))
     }
 }
 

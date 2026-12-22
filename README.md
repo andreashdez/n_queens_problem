@@ -69,7 +69,7 @@ Lines connect a selected queen to its attackers. Other queens dim, and arrows at
 
 During **Step** and **10/s** playback, queens glide between rows, conflict colors and badges fade in and out, and newly safe squares briefly turn green. Faster speeds and dense boards update the pieces instantly. The frame turns green and pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
 
-The red badge counts **attacked queens** on the displayed board, not pairs. A green check marks a solution. Use the arrows around the badge or **Tab** and **Shift-Tab** to inspect the next or previous attacked queen. When zoomed in, the view moves to the inspected queen.
+The red badge counts **attacked queens** on the displayed board, not pairs. A green check marks a solution. Use the arrows around the badge or **A** and **Shift-A** to inspect the next or previous attacked queen. When zoomed in, the view moves to the inspected queen.
 
 Use **+** and **−** below the board to zoom around the selected queen or the center. Scrolling over the board zooms around the pointer. The closest view shows eight squares across, so smaller boards already fit at maximum detail. Drag to pan. Click the magnification or **Fit**, or double-click the board, to return to the whole board.
 
@@ -86,7 +86,7 @@ Pause, resume, step, and change playback speed as usual. If playback is set to *
 The **Progress** chart plots best and average conflicts per epoch (for min-conflicts, the board being repaired), with restarts marked. For the genetic algorithm, a second chart plots population diversity. Both plots share a timeline.
 
 - **Hover** over either plot to preview the best board at that epoch or pass. Move away to return to the latest board or your pinned sample.
-- **Click or drag** to pin a board. A solid blue line marks the pin on both plots; a dashed line follows the preview. Use the arrows below the plots to move one recorded sample at a time. Click **Latest** or press **Esc** to return to the current board.
+- **Click or drag** to pin a board. A solid blue line marks the pin on both plots; a dashed line follows the preview. Use the arrows below the plots, or **,** and **.**, to move one recorded sample at a time. Click **Latest** or press **Esc** to return to the current board.
 - **Scroll** to zoom around the pointer or use **−** and **+** below the plots. When zoomed, drag to pan or **Shift-drag** to scrub. Click the magnification to fit the run without clearing the pin, or double-click the plot to reset both.
 
 The solver keeps running during inspection. **Preview** or **Pinned** marks the epoch or pass on the board. The inspector and **Best conflicts** follow that sample. **Run status** still shows whether the solver is running, paused or finished. The other cards show the latest epoch or pass, latest best conflict count and solver time for the run. Export still uses the whole run. **Compare A/B** shows values for both runs without changing the board.
@@ -137,19 +137,23 @@ The app remembers the run settings, speed, board colors, window theme, log scale
 
 The **File**, **Edit**, **Run**, and **View** menus hold every action with its shortcut; an action that does not apply right now, such as changing the board size during a run, is greyed out and its shortcut does nothing. Hover over a button or value for a tooltip saying what it does, its shortcut, or why it is disabled. The line under the board shows inspection tips until you select a queen.
 
+**Tab** and **Shift-Tab** move through every button, field and tab strip. Space or Enter presses the outlined control, and **←** and **→** move through a tab strip. Lists and fields give the focus back when they close. After a click, Space runs again. Dragging the sidebar divider, panning the board and the minimap still need a pointer. Controls, statistics, the board and the charts have names and values for screen readers such as VoiceOver.
+
 | Key | Action |
 |---|---|
-| Space | Run, pause, or resume |
+| Tab / ⇧Tab | Focus the next / previous control |
+| Space | Run, pause, or resume, or press the focused control |
 | F | Enter or leave Focus mode |
 | → | Step one epoch or pass |
-| Esc | Leave timeline inspection, stop playback, or clear the board selection |
+| Esc | Close the drawer, leave timeline inspection, stop playback, or clear the board selection |
 | R | Reset the board |
 | ⇧R | Replay the displayed result |
 | ↑ / ↓ (or = / −) | Larger or smaller board, in the same steps as − and + |
 | N | New seed |
 | G / M | Genetic algorithm / min-conflicts |
 | 1–4 | Speed limit: 10, 100, 1,000 steps a second, or full speed |
-| Tab / ⇧Tab | Inspect the next / previous attacked queen |
+| A / ⇧A | Inspect the next / previous attacked queen |
+| , / . | Pin the previous / next recorded sample |
 | ⌘= / ⌘− | Zoom the board in or out |
 | ⌘0 | Fit the whole board |
 | ⌘E | Export CSV |

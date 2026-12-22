@@ -1,7 +1,8 @@
 //! The summary always describes the whole batch, even when the table is filtered.
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px, relative, rgb,
+    Context, Div, ElementId, FontWeight, Role, SharedString, Stateful, div, prelude::*, px,
+    relative, rgb,
 };
 use n_queens_problem::Solver;
 
@@ -9,7 +10,7 @@ use super::{Filter, NQueensApp, Summary, Theme, run_count};
 use crate::gui::{
     app::{solver_label, toolbar::icons},
     batch::{self, Bin},
-    widgets::{board_size, elapsed_parts, group_digits, tip},
+    widgets::{board_size, control, elapsed_parts, group_digits, tip},
 };
 
 impl NQueensApp {
@@ -90,8 +91,9 @@ impl NQueensApp {
         let collapsed = self.batch.distribution_collapsed;
         let runs = self.batch.summary.runs;
         let chevron = if collapsed { icons::NEXT } else { icons::DOWN };
-        let heading = div()
-            .id("batch-disclosure")
+        let heading = div().id("batch-disclosure");
+        let heading = control(heading, theme, Role::DisclosureTriangle, title, true)
+            .aria_expanded(!collapsed)
             .debug_selector(|| "batch-disclosure".to_owned())
             .flex()
             .items_center()
@@ -194,11 +196,12 @@ impl NQueensApp {
             "{heading}{separator}{label} · {count} of {total} completed. Click to {action}."
         );
         let last = summary.solved_distribution.last().map_or(0, |bin| bin.last);
-        div()
-            .id(index.map_or_else(
-                || ElementId::from("batch-bin-unsolved"),
-                |index| ("batch-bin", index).into(),
-            ))
+        let bar = div().id(index.map_or_else(
+            || ElementId::from("batch-bin-unsolved"),
+            |index| ("batch-bin", index).into(),
+        ));
+        control(bar, theme, Role::Button, hint.clone(), true)
+            .aria_toggled(selected.into())
             .debug_selector(move || {
                 index.map_or_else(
                     || "batch-bin-unsolved".to_owned(),

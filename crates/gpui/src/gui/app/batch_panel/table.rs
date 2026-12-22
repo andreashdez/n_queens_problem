@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 
-use gpui::{ClipboardItem, Context, Div, FontWeight, div, prelude::*, px, relative, rgb};
+use gpui::{ClipboardItem, Context, Div, FontWeight, Role, div, prelude::*, px, relative, rgb};
 use n_queens_problem::{Solver, ga::StopReason};
 
 use super::{BatchRun, NQueensApp, RunConfig, Theme};
@@ -14,7 +14,7 @@ use crate::gui::{
         toolbar::{icons, tool_button},
     },
     export,
-    widgets::{format_elapsed, group_digits, selection_bar, tip},
+    widgets::{control, format_elapsed, group_digits, selection_bar, tip},
 };
 
 const MORE_WIDTH: f32 = 28.0;
@@ -216,9 +216,9 @@ impl NQueensApp {
             } else {
                 "ascending"
             };
-            column
-                .cell()
-                .id(id)
+            let hint = format!("Sort by {key}, {direction}");
+            let cell = column.cell().id(id);
+            control(cell, theme, Role::Button, hint.clone(), true)
                 .debug_selector(move || id.to_owned())
                 .flex()
                 .h_full()
@@ -229,7 +229,7 @@ impl NQueensApp {
                 })
                 .cursor_pointer()
                 .hover(|style| style.bg(rgb(theme.button_hover)))
-                .tooltip(tip(theme, format!("Sort by {key}, {direction}")))
+                .tooltip(tip(theme, hint))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let batch = &mut this.batch;
                     batch.sort.select(column);
@@ -301,9 +301,9 @@ impl NQueensApp {
         let step = self.batch_step_name();
         let iteration = group_digits(run.iteration);
         let best = group_digits(run.best_conflicts);
-        let hint = format!(
-            "Seed {seed} · {status}\n{step} {iteration} · Best {best} · {elapsed}\n{action}"
-        );
+        let summary =
+            format!("Seed {seed} · {status}\n{step} {iteration} · Best {best} · {elapsed}");
+        let hint = format!("{summary}\n{action}");
         // Keep the menu outside the load target, including its deferred list.
         let values = cells()
             .id("batch-values")
@@ -324,13 +324,18 @@ impl NQueensApp {
             )
             .child(Column::Elapsed.number(elapsed));
         let menu = Dropdown::Batch(seed);
-        let toggle = tool_button(theme, "batch-more", icons::MORE, true, self.is_open(menu))
+        let name = format!("More actions for seed {seed}");
+        let open = self.is_open(menu);
+        let toggle = tool_button(theme, "batch-more", name, icons::MORE, true, open)
             .debug_selector(move || format!("batch-more-{seed}"))
             .w(px(MORE_WIDTH))
             .h(px(24.0))
             .px_1();
         div()
             .id(("batch-run", seed))
+            .role(Role::ListItem)
+            .aria_label(summary)
+            .aria_selected(loaded)
             .debug_selector(move || format!("batch-row-{seed}"))
             .relative()
             .flex()

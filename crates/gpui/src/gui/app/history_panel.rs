@@ -3,7 +3,9 @@
 mod actions;
 mod sparkline;
 
-use gpui::{Context, Div, FontWeight, Rgba, SharedString, Stateful, div, prelude::*, px, rgb};
+use gpui::{
+    Context, Div, FontWeight, Rgba, Role, SharedString, Stateful, div, prelude::*, px, rgb,
+};
 use n_queens_problem::{Solver, ga::StopReason};
 
 use super::{
@@ -14,7 +16,7 @@ use super::{
 use crate::gui::{
     history::{CAPACITY, Entry, Slot},
     theme::Theme,
-    widgets::{board_size, format_elapsed, group_digits, selection_bar, tip},
+    widgets::{board_size, control, format_elapsed, group_digits, selection_bar, tip},
 };
 pub(super) use actions::HistoryAction;
 use sparkline::sparkline;
@@ -26,7 +28,7 @@ const fn slot_color(slot: Slot, theme: &Theme) -> u32 {
     }
 }
 
-fn badge(entry: &Entry, theme: &Theme) -> (Div, Rgba) {
+fn badge(entry: &Entry, theme: &Theme) -> (Div, &'static str, Rgba) {
     let (label, color) = match entry.progress.stop_reason {
         None => ("Unfinished", rgb(theme.muted_text)),
         Some(StopReason::Cancelled) => ("Stopped", rgb(theme.muted_text)),
@@ -40,6 +42,7 @@ fn badge(entry: &Entry, theme: &Theme) -> (Div, Rgba) {
     };
     (
         status_badge(label, color, marker).h(px(22.0)).text_xs(),
+        label,
         color,
     )
 }
@@ -172,8 +175,9 @@ impl NQueensApp {
                 || format!("Click {name} on a run to select it"),
                 |id| format!("Remove run #{id} from {name}"),
             );
-            div()
-                .id(("compare-slot", slot as usize))
+            let id = ("compare-slot", slot as usize);
+            let picked = selection.is_some();
+            control(div().id(id), theme, Role::Button, hint.clone(), picked)
                 .debug_selector(move || format!("compare-{name}"))
                 .flex()
                 .flex_1()
@@ -214,26 +218,40 @@ impl NQueensApp {
             )
             .child(chip(Slot::A))
             .child(
-                tool_button(theme, "swap-comparison", icons::SWAP, pair, false)
-                    .tooltip(tip(theme, "Swap A and B"))
-                    .when(pair, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.runs.swap_comparison();
-                            this.show_comparison(cx);
-                        }))
-                    }),
+                tool_button(
+                    theme,
+                    "swap-comparison",
+                    "Swap A and B",
+                    icons::SWAP,
+                    pair,
+                    false,
+                )
+                .tooltip(tip(theme, "Swap A and B"))
+                .when(pair, |button| {
+                    button.on_click(cx.listener(|this, _, _, cx| {
+                        this.runs.swap_comparison();
+                        this.show_comparison(cx);
+                    }))
+                }),
             )
             .child(chip(Slot::B))
             .child(
-                tool_button(theme, "reset-comparison", icons::RESET, picked, false)
-                    .when(width >= 420.0, |button| button.child("Reset"))
-                    .tooltip(tip(theme, "Reset comparison without deleting any runs"))
-                    .when(picked, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.runs.reset_comparison();
-                            this.show_comparison(cx);
-                        }))
-                    }),
+                tool_button(
+                    theme,
+                    "reset-comparison",
+                    "Reset comparison",
+                    icons::RESET,
+                    picked,
+                    false,
+                )
+                .when(width >= 420.0, |button| button.child("Reset"))
+                .tooltip(tip(theme, "Reset comparison without deleting any runs"))
+                .when(picked, |button| {
+                    button.on_click(cx.listener(|this, _, _, cx| {
+                        this.runs.reset_comparison();
+                        this.show_comparison(cx);
+                    }))
+                }),
             )
     }
 
@@ -297,7 +315,7 @@ impl NQueensApp {
     ) -> Stateful<Div> {
         let id = entry.id;
         let shown = self.shown_entry == Some(id);
-        let (badge, color) = badge(entry, theme);
+        let (badge, outcome_label, color) = badge(entry, theme);
         let seed = format!("Seed {}", group_digits(entry.config.seed));
         let footer = div()
             .flex()
@@ -309,6 +327,14 @@ impl NQueensApp {
             .child(self.history_actions(id, theme, cx));
         div()
             .id(("run", id as usize))
+            .role(Role::ListItem)
+            .aria_label(format!(
+                "Run {id}, {}, {}, {}",
+                board_size(entry.config.size),
+                solver_label(entry.config.solver),
+                outcome_label
+            ))
+            .aria_selected(shown)
             .debug_selector(move || format!("history-run-{id}"))
             .relative()
             .flex()
@@ -348,8 +374,9 @@ impl NQueensApp {
             } else {
                 format!("Compare as {name}")
             };
-            div()
-                .id(name)
+            let label = format!("Compare run {id} as {name}");
+            control(div().id(name), theme, Role::Button, label, true)
+                .aria_toggled(selected.into())
                 .debug_selector(move || format!("pick-{name}-{id}"))
                 .flex()
                 .items_center()
@@ -368,7 +395,8 @@ impl NQueensApp {
                 .child(name)
         });
         let idle = self.is_idle();
-        let rerun = tool_button(theme, "history-rerun", icons::REPLAY, idle, false)
+        let name = format!("Rerun run {id}");
+        let rerun = tool_button(theme, "history-rerun", name, icons::REPLAY, idle, false)
             .debug_selector(move || format!("rerun-{id}"))
             .tooltip(tip(
                 theme,
@@ -382,7 +410,9 @@ impl NQueensApp {
                 button.on_click(cx.listener(move |this, _, _, cx| this.rerun(id, cx)))
             });
         let menu = Dropdown::History(id);
-        let toggle = tool_button(theme, "history-more", icons::MORE, true, self.is_open(menu))
+        let name = format!("More actions for run {id}");
+        let open = self.is_open(menu);
+        let toggle = tool_button(theme, "history-more", name, icons::MORE, true, open)
             .debug_selector(move || format!("more-{id}"));
         let more = self.dropdown(
             menu,

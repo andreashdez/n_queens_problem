@@ -122,6 +122,7 @@ impl NQueensApp {
                 )
                 .child(
                     compact_button(theme, "dismiss-result", "×", true)
+                        .aria_label("Hide result actions")
                         .text_xs()
                         .debug_selector(|| "dismiss-result".to_owned())
                         .tooltip(tip(theme, "Hide these buttons and keep the result"))

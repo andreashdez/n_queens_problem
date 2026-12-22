@@ -9,6 +9,7 @@ use n_queens_problem::run::RunConfig;
 
 use super::{
     Dropdown, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp, Row,
+    keys::actions::{FocusNext, FocusPrevious},
     settings_panel::{picker, read_only, row},
     solver_label,
     toolbar::{icons, tool_button},
@@ -39,7 +40,13 @@ impl NamedPreset {
     }
 }
 
-enum Dialog {
+struct Dialog {
+    kind: DialogKind,
+    /// The dialog itself, so Tab can stay inside it.
+    focus: FocusHandle,
+}
+
+enum DialogKind {
     Name {
         /// `None` for Save as, otherwise the custom preset being renamed.
         index: Option<usize>,
@@ -47,7 +54,6 @@ enum Dialog {
     },
     Delete {
         index: usize,
-        focus: FocusHandle,
     },
 }
 
@@ -195,8 +201,14 @@ impl NQueensApp {
             Some(menu @ Dropdown::ManagePreset(_)) => menu,
             _ => Dropdown::Presets,
         };
-        let toggle = picker(theme, "preset-picker", current, self.is_open(which))
-            .debug_selector(|| "Preset picker".to_owned());
+        let toggle = picker(
+            theme,
+            "preset-picker",
+            "Preset",
+            current,
+            self.is_open(which),
+        )
+        .debug_selector(|| "Preset picker".to_owned());
         let hint = "Set the solver, size and settings, keeping the seed";
         let toggle = if let Dropdown::ManagePreset(index) = which {
             let actions = ["Rename…", "Delete…"].into_iter().map(|name| Row {
@@ -233,13 +245,20 @@ impl NQueensApp {
                 cx,
             )
         };
-        let save = tool_button(theme, "save-preset", icons::SAVE, true, false)
-            .debug_selector(|| "Save preset".to_owned())
-            .tooltip(tip(
-                theme,
-                "Save this solver, board size and settings as a named preset",
-            ))
-            .on_click(cx.listener(|this, _, window, cx| this.name_preset(None, window, cx)));
+        let save = tool_button(
+            theme,
+            "save-preset",
+            "Save preset",
+            icons::SAVE,
+            true,
+            false,
+        )
+        .debug_selector(|| "Save preset".to_owned())
+        .tooltip(tip(
+            theme,
+            "Save this solver, board size and settings as a named preset",
+        ))
+        .on_click(cx.listener(|this, _, window, cx| this.name_preset(None, window, cx)));
         row(
             theme,
             "Preset",
@@ -347,9 +366,13 @@ impl NQueensApp {
         if action == 0 {
             self.name_preset(Some(index), window, cx);
         } else {
+            self.remember_focus(window, cx);
             let focus = cx.focus_handle();
             focus.focus(window, cx);
-            self.custom_presets.dialog = Some(Dialog::Delete { index, focus });
+            self.custom_presets.dialog = Some(Dialog {
+                kind: DialogKind::Delete { index },
+                focus,
+            });
             cx.notify();
         }
     }
@@ -362,22 +385,44 @@ impl NQueensApp {
             }
             input
         });
+        self.remember_focus(window, cx);
         input.focus_handle(cx).focus(window, cx);
         self.dropdown = None;
-        self.custom_presets.dialog = Some(Dialog::Name { index, input });
+        self.custom_presets.dialog = Some(Dialog {
+            kind: DialogKind::Name { index, input },
+            focus: cx.focus_handle(),
+        });
         cx.notify();
     }
 
     fn close_preset_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.custom_presets.dialog = None;
-        self.focus_handle.focus(window, cx);
+        self.restore_focus(window, cx);
         cx.notify();
+    }
+
+    /// Moves through the dialog's controls, skipping the window behind it. Cancel is
+    /// always there to stop at.
+    fn move_dialog_focus(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dialog) = &self.custom_presets.dialog else {
+            return;
+        };
+        loop {
+            if forward {
+                window.focus_next(cx);
+            } else {
+                window.focus_prev(cx);
+            }
+            if dialog.focus.contains_focused(window, cx) {
+                return;
+            }
+        }
     }
 
     fn accept_preset_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let presets = &mut self.custom_presets;
-        match &presets.dialog {
-            Some(Dialog::Name { index, input }) => {
+        match presets.dialog.as_ref().map(|dialog| &dialog.kind) {
+            Some(DialogKind::Name { index, input }) => {
                 let input = input.read(cx);
                 if presets.input_error(input, *index).is_some() {
                     return;
@@ -393,7 +438,7 @@ impl NQueensApp {
                     });
                 }
             }
-            Some(Dialog::Delete { index, .. }) => presets.remove(*index),
+            Some(&DialogKind::Delete { index }) => presets.remove(index),
             None => return,
         }
         self.persist(cx);
@@ -401,7 +446,8 @@ impl NQueensApp {
     }
 
     /// Modal, so a click or menu command cannot change the run being named.
-    /// Deletion requires an explicit click, never Enter or a second press of Delete.
+    /// Deletion starts on neither button, so Enter or a second press of Delete does
+    /// nothing until the user moves to one.
     pub(super) fn preset_dialog(&self, theme: &'static Theme, cx: &Context<Self>) -> Option<Div> {
         let dialog = self.custom_presets.dialog.as_ref()?;
         let mut panel = div()
@@ -415,13 +461,20 @@ impl NQueensApp {
             .bg(rgb(theme.panel))
             .text_sm()
             .key_context("PresetDialog")
+            .track_focus(&dialog.focus)
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                this.move_dialog_focus(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrevious, window, cx| {
+                this.move_dialog_focus(false, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_preset_dialog(window, cx);
             }));
         let heading = |title: &'static str| div().font_weight(FontWeight::SEMIBOLD).child(title);
         let (action, enabled) =
-            match dialog {
-                Dialog::Name { index, input } => {
+            match &dialog.kind {
+                DialogKind::Name { index, input } => {
                     let rename = index.is_some();
                     let value = input.read(cx);
                     let error = self.custom_presets.input_error(value, *index);
@@ -442,9 +495,8 @@ impl NQueensApp {
                     }));
                     (if rename { "Rename" } else { "Save" }, error.is_none())
                 }
-                Dialog::Delete { index, focus } => {
+                DialogKind::Delete { index } => {
                     panel = panel
-                        .track_focus(focus)
                         .child(heading("Delete preset?"))
                         .child(self.custom_presets.items[*index].name.clone())
                         .child(label(
@@ -457,7 +509,7 @@ impl NQueensApp {
         let actions = Self::dialog_actions(
             action,
             enabled,
-            matches!(dialog, Dialog::Delete { .. }),
+            matches!(dialog.kind, DialogKind::Delete { .. }),
             theme,
             cx,
         );

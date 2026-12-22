@@ -1,6 +1,6 @@
 //! Chart chrome stays outside the scrub targets. Only the plots grow vertically.
 
-use gpui::{Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, rgb};
 use n_queens_problem::{Solver, run::Sample};
 
 use super::{NQueensApp, Span, Theme};
@@ -9,7 +9,7 @@ use crate::gui::{
         Panel,
         toolbar::{button_base, icons, tool_button},
     },
-    widgets::{group_digits, tip},
+    widgets::{control, group_digits, tip},
 };
 
 pub(super) fn empty_state(theme: &'static Theme) -> Div {
@@ -76,7 +76,8 @@ fn legend(
     hint: &'static str,
 ) -> Stateful<Div> {
     let swatch = if shown { color } else { theme.disabled_text };
-    button_base(id)
+    button_base(theme, id, name, true)
+        .aria_toggled(shown.into())
         .h_full()
         .px_1()
         .text_xs()
@@ -100,10 +101,12 @@ impl NQueensApp {
         let log = tool_button(
             theme,
             "log-scale",
+            "Log scale",
             icons::LOG,
             true,
             self.chart_view.log_scale,
         )
+        .aria_toggled(self.chart_view.log_scale.into())
         .child(if width >= 420.0 { "Log scale" } else { "Log" })
         .tooltip(tip(
             theme,
@@ -182,10 +185,12 @@ impl NQueensApp {
         let restarts = tool_button(
             theme,
             "chart-restarts",
+            "Restart markers",
             icons::RESTARTS,
             true,
             self.chart_view.shown.restarts,
         )
+        .aria_toggled(self.chart_view.shown.restarts.into())
         .h_full()
         .px_1()
         .text_xs()
@@ -239,8 +244,9 @@ impl NQueensApp {
     ) -> Stateful<Div> {
         let collapsed = self.chart_view.diversity_collapsed;
         let icon = if collapsed { icons::NEXT } else { icons::DOWN };
-        heading()
-            .id("diversity-toggle")
+        let toggle = heading().id("diversity-toggle");
+        control(toggle, theme, Role::DisclosureTriangle, "Diversity", true)
+            .aria_expanded(!collapsed)
             .debug_selector(|| "diversity-toggle".to_owned())
             .rounded_md()
             .cursor_pointer()
@@ -309,7 +315,7 @@ impl NQueensApp {
                     .checked_add_signed(delta)
                     .and_then(|i| self.history.get(i))
                     .copied();
-                tool_button(theme, id, icon, next.is_some(), false)
+                tool_button(theme, id, hint, icon, next.is_some(), false)
                     .px_1()
                     .tooltip(tip(theme, hint))
                     .when_some(next, |button, sample| {
@@ -338,16 +344,16 @@ impl NQueensApp {
                     -1,
                     "timeline-prev",
                     icons::PREVIOUS,
-                    "Previous recorded sample",
+                    "Previous recorded sample (,)",
                 ))
                 .child(step(
                     1,
                     "timeline-next",
                     icons::NEXT,
-                    "Next recorded sample",
+                    "Next recorded sample (.)",
                 ))
                 .child(
-                    button_base("timeline-latest")
+                    button_base(theme, "timeline-latest", "Return to the latest board", true)
                         .px_1()
                         .text_xs()
                         .cursor_pointer()
@@ -387,7 +393,7 @@ impl NQueensApp {
         let step = |id, icon, factor, hint: &'static str| {
             let next = span.zoom(anchor, factor, last);
             let enabled = next != self.chart_span;
-            tool_button(theme, id, icon, enabled, false)
+            tool_button(theme, id, hint, icon, enabled, false)
                 .px_1()
                 .tooltip(tip(theme, hint))
                 .when(enabled, |button| {
@@ -410,28 +416,43 @@ impl NQueensApp {
             .flex_shrink_0()
             .rounded_md()
             .bg(rgb(theme.background))
-            .child(step("chart-zoom-out", icons::MINUS, 2.0, "Zoom out"))
+            .child(step(
+                "chart-zoom-out",
+                icons::MINUS,
+                2.0,
+                "Zoom the timeline out",
+            ))
             .child(
-                button_base("chart-zoom-reset")
-                    .text_xs()
-                    .min_w(px(44.0))
-                    .text_color(rgb(if zoomed {
-                        theme.changed_text
-                    } else {
-                        theme.muted_text
-                    }))
-                    .tooltip(tip(theme, "Show the entire timeline"))
-                    .when(zoomed, |button| {
-                        button
-                            .cursor_pointer()
-                            .hover(move |style| style.bg(rgb(theme.button_hover)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.chart_span = None;
-                                cx.notify();
-                            }))
-                    })
-                    .child(level),
+                button_base(
+                    theme,
+                    "chart-zoom-reset",
+                    "Show the entire timeline",
+                    zoomed,
+                )
+                .text_xs()
+                .min_w(px(44.0))
+                .text_color(rgb(if zoomed {
+                    theme.changed_text
+                } else {
+                    theme.muted_text
+                }))
+                .tooltip(tip(theme, "Show the entire timeline"))
+                .when(zoomed, |button| {
+                    button
+                        .cursor_pointer()
+                        .hover(move |style| style.bg(rgb(theme.button_hover)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.chart_span = None;
+                            cx.notify();
+                        }))
+                })
+                .child(level),
             )
-            .child(step("chart-zoom-in", icons::PLUS, 0.5, "Zoom in"))
+            .child(step(
+                "chart-zoom-in",
+                icons::PLUS,
+                0.5,
+                "Zoom the timeline in",
+            ))
     }
 }

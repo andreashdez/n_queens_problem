@@ -1,6 +1,6 @@
 //! Run summaries and the differences table for the comparison chart.
 
-use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px, relative, rgb};
+use gpui::{Context, Div, FontWeight, Role, SharedString, div, prelude::*, px, relative, rgb};
 use n_queens_problem::{Solver, run::RunConfig};
 
 use super::{NQueensApp, outcome, solver_label, strategy_label, toolbar::icons};
@@ -9,7 +9,7 @@ use crate::gui::{
     history::{self, Entry, Slot},
     settings::Setting,
     theme::Theme,
-    widgets::{board_size, format_elapsed, group_digits, scroll_indicator, tip},
+    widgets::{board_size, control, format_elapsed, group_digits, scroll_indicator, tip},
 };
 
 const ROW_HEIGHT: f32 = 19.0;
@@ -187,8 +187,10 @@ impl NQueensApp {
 
         let collapsed = self.chart_view.differences_collapsed;
         let chevron = if collapsed { icons::NEXT } else { icons::DOWN };
-        let header = table_row()
-            .id("comparison-disclosure")
+        let header = table_row().id("comparison-disclosure");
+        let role = Role::DisclosureTriangle;
+        let header = control(header, theme, role, "Setting differences", true)
+            .aria_expanded(!collapsed)
             .debug_selector(|| "comparison-disclosure".to_owned())
             .h(px(24.0))
             .font_weight(FontWeight::SEMIBOLD)

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::gui::{
     theme::Theme,
-    widgets::{scroll_indicator, tip},
+    widgets::{scroll_indicator, scroll_to_focus, tip},
 };
 
 impl NQueensApp {
@@ -48,6 +48,7 @@ impl NQueensApp {
         let body = div()
             .id("side-panel")
             .track_scroll(&self.side_scroll)
+            .on_action(scroll_to_focus(self.side_scroll.clone(), px(0.0)))
             .overflow_y_scroll()
             .min_h(px(0.0))
             .flex()
@@ -77,11 +78,13 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         match self.side_tab {
-            SideTab::Settings if !self.is_idle() => button_base("settings-locked")
-                .text_color(rgb(theme.muted_text))
-                .child(icons::LOCK.paint(theme.muted_text))
-                .when(show_label, |action| action.child("Locked"))
-                .tooltip(tip(theme, LOCKED_TIP)),
+            SideTab::Settings if !self.is_idle() => {
+                button_base(theme, "settings-locked", "Settings locked", false)
+                    .text_color(rgb(theme.muted_text))
+                    .child(icons::LOCK.paint(theme.muted_text))
+                    .when(show_label, |action| action.child("Locked"))
+                    .tooltip(tip(theme, LOCKED_TIP))
+            }
             SideTab::Settings => {
                 let enabled = !self.has_default_settings();
                 let color = if enabled {
@@ -89,7 +92,7 @@ impl NQueensApp {
                 } else {
                     theme.disabled_text
                 };
-                button_base("defaults")
+                button_base(theme, "defaults", "Restore default settings", enabled)
                     .text_color(rgb(color))
                     .child(icons::RESET.paint(color))
                     .when(show_label, |action| action.child("Defaults"))
@@ -113,7 +116,8 @@ impl NQueensApp {
             }
             SideTab::History => {
                 let can_clear = !self.runs.is_empty();
-                tool_button(theme, "clear-history", icons::TRASH, can_clear, false)
+                let name = "Clear history";
+                tool_button(theme, "clear-history", name, icons::TRASH, can_clear, false)
                     .when(show_label, |action| action.child("Clear"))
                     .tooltip(tip(
                         theme,
@@ -131,7 +135,8 @@ impl NQueensApp {
             }
             SideTab::Batch => {
                 let can_clear = self.batch.can_clear();
-                tool_button(theme, "clear-batch", icons::TRASH, can_clear, false)
+                let name = "Clear batch results";
+                tool_button(theme, "clear-batch", name, icons::TRASH, can_clear, false)
                     .when(show_label, |action| action.child("Clear"))
                     .tooltip(tip(
                         theme,

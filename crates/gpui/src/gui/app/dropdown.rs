@@ -8,8 +8,8 @@
 mod appearance;
 
 use gpui::{
-    Anchor, Context, Div, MouseButton, SharedString, Stateful, Window, anchored, deferred, div,
-    point, prelude::*, px, rgb,
+    Anchor, ClickEvent, Context, Div, MouseButton, Role, SharedString, Stateful, Window, anchored,
+    deferred, div, point, prelude::*, px, rgb,
 };
 use n_queens_problem::ga::SelectionStrategy;
 
@@ -137,6 +137,24 @@ pub(super) struct Row {
     pub(super) shortcut: Option<&'static str>,
 }
 
+/// `row` under the title of the group it starts.
+fn titled(title: SharedString, row: Stateful<Div>, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .child(
+            div()
+                .text_xs()
+                .px_2()
+                .py_1()
+                .truncate()
+                .text_color(rgb(theme.muted_text))
+                .child(title),
+        )
+        .child(row)
+}
+
 impl NQueensApp {
     /// Opens `which` with the choice in effect highlighted, or else the first row that
     /// can be picked, or closes it if open.
@@ -157,21 +175,27 @@ impl NQueensApp {
         if which == Dropdown::Presets {
             self.custom_presets.scroll.scroll_to_item(highlight);
         }
+        // Managing a preset replaces the list it was opened from.
+        if self.dropdown.is_none() {
+            self.remember_focus(window, cx);
+        }
         self.dropdown = Some(OpenDropdown { which, highlight });
         self.dropdown_focus.focus(window, cx);
         cx.notify();
     }
 
-    /// Closes the open list, handing the keys back to the window's shortcuts.
+    /// Closes the open list, handing the keys back to the toggle Tab reached, or else to
+    /// the window's shortcuts.
     fn close_dropdown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.dropdown = None;
-        self.focus_handle.focus(window, cx);
+        self.restore_focus(window, cx);
         cx.notify();
     }
 
     /// Closes the list when it loses focus, as to a click elsewhere in the window.
     pub(super) fn dropdown_blurred(&mut self, cx: &mut Context<Self>) {
         if self.dropdown.take().is_some() {
+            self.return_focus = None;
             cx.notify();
         }
     }
@@ -237,17 +261,24 @@ impl NQueensApp {
         let open = self.dropdown.filter(|open| open.which == which && enabled);
         toggle
             .relative()
+            .aria_expanded(open.is_some())
             .when(open.is_none(), |toggle| toggle.tooltip(tip(theme, tooltip)))
             .when(enabled, |toggle| {
                 // On press, not click: the window would otherwise take focus from an open
                 // list first, closing it, and the click would open it again.
-                toggle.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.toggle_dropdown(which, window, cx);
-                    }),
-                )
+                toggle
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.toggle_dropdown(which, window, cx);
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if event.is_keyboard() {
+                            this.toggle_dropdown(which, window, cx);
+                        }
+                    }))
             })
             .when_some(open, |toggle, open| {
                 let list = self.render_list(which, open.highlight, rows, theme, cx);
@@ -297,14 +328,21 @@ impl NQueensApp {
             let highlighted = index == highlight;
             let enabled = which.row_enabled(self, index);
             let tool = which.tool(index);
-            let item = Self::dropdown_item(which, index, enabled, cx);
+            let checked = tool.map_or_else(|| current == Some(index), |item| item.checked(self));
+            let item = Self::dropdown_item(which, index, enabled, cx)
+                .role(Role::MenuItem)
+                .aria_label(row.label.clone())
+                .aria_selected(checked)
+                .when(
+                    highlighted,
+                    StatefulInteractiveElement::aria_active_descendant,
+                );
             if let Some(tool) = tool
                 && gallery.is_some_and(|first| index >= first)
             {
                 return appearance::control(item, self, tool, row.label, highlighted, theme)
                     .into_any_element();
             }
-            let checked = tool.map_or_else(|| current == Some(index), |item| item.checked(self));
             let row_div = item
                 .when(which.starts_group(index), |row| {
                     row.mt_1().border_t_1().border_color(rgb(theme.button))
@@ -364,21 +402,7 @@ impl NQueensApp {
                 }));
             // Wrap a group title with its first item so scroll_to_item still uses row indices.
             if let Some(title) = self.group_title(which, index) {
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .text_xs()
-                            .px_2()
-                            .py_1()
-                            .truncate()
-                            .text_color(rgb(theme.muted_text))
-                            .child(title),
-                    )
-                    .child(row_div)
-                    .into_any_element()
+                titled(title, row_div, theme).into_any_element()
             } else {
                 row_div.into_any_element()
             }
@@ -431,6 +455,8 @@ impl NQueensApp {
     ) -> Stateful<Div> {
         div()
             .id("dropdown-list")
+            .role(Role::Menu)
+            .aria_label("Choices")
             .when(which == Dropdown::Presets, |list| {
                 list.w(px(410.0))
                     .max_h(px(420.0))

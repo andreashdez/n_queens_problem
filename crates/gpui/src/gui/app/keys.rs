@@ -12,7 +12,7 @@ use crate::gui::{
     presets::Preset,
     settings::Direction,
     theme::{BoardTheme, ThemeChoice},
-    widgets::SEGMENTED_CONTEXT,
+    widgets::{RevealFocus, SEGMENTED_CONTEXT},
 };
 
 /// The window's actions.
@@ -44,6 +44,14 @@ pub(super) mod actions {
             SpeedMax,
             NextAttackedQueen,
             PreviousAttackedQueen,
+            /// Pin the recorded sample after the pinned one.
+            NextSample,
+            /// Pin the recorded sample before the pinned one, or before the latest.
+            PreviousSample,
+            /// Move keyboard focus to the next control.
+            FocusNext,
+            /// Move keyboard focus to the previous control.
+            FocusPrevious,
             ZoomIn,
             ZoomOut,
             ShowWholeBoard,
@@ -92,13 +100,14 @@ pub(super) mod actions {
 pub use actions::Quit;
 use actions::{
     BoardGraphite, BoardMaple, BoardMidnight, BoardSage, BoardSlate, BoardWalnut, CancelBatch,
-    CloseDropdown, CopyCliCommand, ExportCsv, HighlightLeft, HighlightNext, HighlightPrevious,
-    HighlightRight, LargerBoard, NewSeed, NextAttackedQueen, NextTab, PickHighlighted, PresetDemo,
-    PresetHugeBoard, PresetHybrid, PresetLargeBoard, PresetMinConflicts, PresetRecommended,
-    PreviousAttackedQueen, PreviousTab, ReplayRun, ResetBoard, RunBatch, SelectGa,
-    SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow,
-    StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem, ToggleCharts, ToggleControls,
-    ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
+    CloseDropdown, CopyCliCommand, ExportCsv, FocusNext, FocusPrevious, HighlightLeft,
+    HighlightNext, HighlightPrevious, HighlightRight, LargerBoard, NewSeed, NextAttackedQueen,
+    NextSample, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard, PresetHybrid,
+    PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen, PreviousSample,
+    PreviousTab, ReplayRun, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard,
+    SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark,
+    ThemeLight, ThemeSystem, ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun, ZoomIn,
+    ZoomOut,
 };
 
 pub(super) const KEY_CONTEXT: &str = "NQueens";
@@ -113,10 +122,21 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     let context = Some("NQueens && !NumberField && !Dropdown && !PresetDialog");
     let dropdown = Some(DROPDOWN_CONTEXT);
     let tabs = Some(SEGMENTED_CONTEXT);
+    // Tab leaves a field or a tab strip, but an open list would be left behind.
+    let focusable = Some("NQueens && !Dropdown");
     let shortcuts = [
         KeyBinding::new("escape", number_input::Cancel, Some("PresetDialog")),
         KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("space", ToggleRun, context),
+        KeyBinding::new("tab", FocusNext, focusable),
+        KeyBinding::new("shift-tab", FocusPrevious, focusable),
+        KeyBinding::new("tab", CloseDropdown, dropdown),
+        KeyBinding::new("shift-tab", CloseDropdown, dropdown),
+        // Space clicks a focused control instead.
+        KeyBinding::new(
+            "space",
+            ToggleRun,
+            Some("NQueens && !NumberField && !Dropdown && !PresetDialog && !Control"),
+        ),
         // A focused tab strip takes → to move right, keeping the other shortcuts.
         KeyBinding::new(
             "right",
@@ -141,8 +161,10 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd--", ZoomOut, context),
         KeyBinding::new("cmd-0", ShowWholeBoard, context),
         KeyBinding::new("f", ToggleFocusMode, context),
-        KeyBinding::new("tab", NextAttackedQueen, context),
-        KeyBinding::new("shift-tab", PreviousAttackedQueen, context),
+        KeyBinding::new("a", NextAttackedQueen, context),
+        KeyBinding::new("shift-a", PreviousAttackedQueen, context),
+        KeyBinding::new(",", PreviousSample, context),
+        KeyBinding::new(".", NextSample, context),
         KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
         KeyBinding::new("cmd-shift-c", CopyCliCommand, Some(KEY_CONTEXT)),
         KeyBinding::new("up", HighlightPrevious, dropdown),
@@ -203,6 +225,9 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Next Attacked Queen", NextAttackedQueen),
             MenuItem::action("Previous Attacked Queen", PreviousAttackedQueen),
+            MenuItem::action("Next Recorded Sample", NextSample),
+            MenuItem::action("Previous Recorded Sample", PreviousSample),
+            MenuItem::separator(),
             MenuItem::action("Zoom In", ZoomIn),
             MenuItem::action("Zoom Out", ZoomOut),
             MenuItem::action("Show Whole Board", ShowWholeBoard),
@@ -292,7 +317,8 @@ impl NQueensApp {
             return root;
         }
         let idle = self.is_idle();
-        root.on_action(cx.listener(|this, _: &ToggleRun, _, cx| this.toggle_run(cx)))
+        root.map(on_tab)
+            .on_action(cx.listener(|this, _: &ToggleRun, _, cx| this.toggle_run(cx)))
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.escape(cx)))
             .on_action(cx.listener(|this, _: &ToggleFocusMode, window, cx| {
                 this.toggle_focus_mode(window, cx);
@@ -351,6 +377,12 @@ impl NQueensApp {
                     },
                 ))
             })
+            .when(self.can_step_samples(), |root| {
+                root.on_action(cx.listener(|this, _: &NextSample, _, cx| this.step_sample(1, cx)))
+                    .on_action(cx.listener(|this, _: &PreviousSample, _, cx| {
+                        this.step_sample(-1, cx);
+                    }))
+            })
             .when(self.can_zoom_in(), |root| {
                 root.on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_board(true, cx)))
             })
@@ -382,6 +414,18 @@ impl NQueensApp {
             .map(|root| on_board::<BoardGraphite>(root, BoardTheme::Graphite, cx))
             .map(|root| on_board::<BoardMidnight>(root, BoardTheme::Midnight, cx))
     }
+}
+
+/// Tab moves through the window's controls, scrolling each into view.
+fn on_tab(root: gpui::Div) -> gpui::Div {
+    root.on_action(|_: &FocusNext, window, cx| {
+        window.focus_next(cx);
+        window.dispatch_action(Box::new(RevealFocus), cx);
+    })
+    .on_action(|_: &FocusPrevious, window, cx| {
+        window.focus_prev(cx);
+        window.dispatch_action(Box::new(RevealFocus), cx);
+    })
 }
 
 /// Selects the window's `theme` when action `A` fires.
