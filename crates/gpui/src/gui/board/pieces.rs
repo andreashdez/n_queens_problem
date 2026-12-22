@@ -66,15 +66,6 @@ const OUTLINE: Art = art!(
     </g>"#
 );
 
-/// Avoid fine gaps and ornaments at the last size before the board switches to dots.
-const SMALL: Art = art!(
-    "board-small",
-    "2",
-    "7",
-    r#"
-    <path d="M12 28 L36 43 L50 13 L64 43 L88 28 L75 70 H25 Z M23 79 H77 V88 H23 Z"/>"#
-);
-
 pub(super) fn paint(
     bounds: Bounds<Pixels>,
     style: QueenStyle,
@@ -83,14 +74,10 @@ pub(super) fn paint(
     window: &mut Window,
     cx: &App,
 ) {
-    let art = if bounds.size.width < px(20.0) {
-        &SMALL
-    } else {
-        match style {
-            QueenStyle::Classic => &CLASSIC,
-            QueenStyle::Modern => &MODERN,
-            QueenStyle::Outline => &OUTLINE,
-        }
+    let art = match style {
+        QueenStyle::Classic => &CLASSIC,
+        QueenStyle::Modern => &MODERN,
+        QueenStyle::Outline => &OUTLINE,
     };
     let mut layer = |bounds, name: &'static str, svg, color: Rgba| {
         if let Err(error) = window.paint_svg(
