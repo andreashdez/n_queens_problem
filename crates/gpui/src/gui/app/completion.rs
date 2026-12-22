@@ -1,13 +1,12 @@
-//! Non-modal actions for a newly finished run, on the line under the board. That
-//! line is always there, so a finished run never resizes or moves its board. Replay
-//! stays in the playback controls, including after this strip has been dismissed.
+//! Non-modal actions for a newly finished run, at the end of the line under the board.
+//! That line is always there, so a finished run never resizes or moves its board. The
+//! statistics say how the run ended, and Replay stays in the playback controls.
 
-use gpui::{Context, Div, FontWeight, ScrollHandle, div, prelude::*, rgb};
+use gpui::{Context, Div, ScrollHandle, div, prelude::*};
 use n_queens_problem::{Solver, ga::StopReason, run::RunConfig};
 
 use super::{
-    Direction, NQueensApp, Setting, SideTab, Slot, Theme, compact_button, format_elapsed,
-    group_digits, outcome, tip,
+    Direction, NQueensApp, Setting, SideTab, Slot, Theme, compact_button, group_digits, tip,
 };
 
 /// Use the same steps and upper bounds as the settings panel, including for
@@ -55,20 +54,12 @@ impl NQueensApp {
         self.show_comparison(cx);
     }
 
-    /// The outcome and what to do next. `hovered` describes the square under the
-    /// pointer, in place of the run's length, so the buttons stay where they are.
-    pub(super) fn completion_strip(
-        &self,
-        hovered: Option<String>,
-        theme: &'static Theme,
-        cx: &Context<Self>,
-    ) -> Option<Div> {
+    /// What to do next with the run that just ended.
+    pub(super) fn result_actions(&self, theme: &'static Theme, cx: &Context<Self>) -> Option<Div> {
         if !self.show_result {
             return None;
         }
-        let progress = self.progress.as_deref()?;
-        let reason = progress.stop_reason?;
-        let (status, color) = outcome(reason, theme);
+        let reason = self.progress.as_deref()?.stop_reason?;
         let unit = match self.config.solver {
             Solver::Ga => "epoch",
             Solver::MinConflicts => "pass",
@@ -113,32 +104,11 @@ impl NQueensApp {
         Some(
             div()
                 .debug_selector(|| "run-result".to_owned())
-                .flex_1()
-                .min_w_0()
+                .ml_auto()
                 .flex()
+                .flex_shrink_0()
                 .items_center()
                 .gap_1()
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color)
-                        .child(status),
-                )
-                .child(div().flex_1().min_w_0().truncate().map(|detail| {
-                    if let Some(square) = hovered {
-                        detail
-                            .debug_selector(|| "hover-readout".to_owned())
-                            .text_color(rgb(theme.text))
-                            .child(format!("· {square}"))
-                    } else {
-                        detail.child(format!(
-                            "· {unit} {} · {}",
-                            group_digits(progress.iteration),
-                            format_elapsed(progress.elapsed)
-                        ))
-                    }
-                }))
                 .child(next.text_xs())
                 .child(
                     compact_button(theme, "compare-result", "Compare", pair.is_some())
@@ -155,7 +125,7 @@ impl NQueensApp {
                     compact_button(theme, "dismiss-result", "×", true)
                         .text_xs()
                         .debug_selector(|| "dismiss-result".to_owned())
-                        .tooltip(tip(theme, "Dismiss this summary and keep the result"))
+                        .tooltip(tip(theme, "Hide these buttons and keep the result"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_result = false;
                             cx.notify();

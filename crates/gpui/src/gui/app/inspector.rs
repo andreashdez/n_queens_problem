@@ -120,6 +120,25 @@ impl NQueensApp {
         }
     }
 
+    fn queen_legend(&self) -> [Div; 2] {
+        let colors = self.board_theme.colors();
+        [(colors.queen, "Safe"), (colors.attacked, "Attacked")].map(|(color, name)| {
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .size(px(10.0))
+                        .rounded_full()
+                        .bg(rgb(color))
+                        .border_1()
+                        .border_color(rgb(colors.rim)),
+                )
+                .child(name)
+        })
+    }
+
     /// What the pointer or a key can do next, at the end of the line.
     fn inspection_hint(&self, selected: bool, hovered: bool, narrow: bool) -> Option<&'static str> {
         if selected {
@@ -139,11 +158,8 @@ impl NQueensApp {
                 "Drag to pan · Double-click to fit"
             })
         } else if self.displayed().is_none() {
-            Some(if narrow {
-                "Step to begin"
-            } else {
-                "Step to see the starting board"
-            })
+            // The prompt on the board says how to start.
+            None
         } else if narrow || !self.has_conflicts() {
             Some("Click a queen")
         } else {
@@ -170,12 +186,12 @@ impl NQueensApp {
         let narrow = density == Density::Narrow;
         let selected = self.selected_square();
         let result = if selected.is_none() {
-            let square = hovered.map(|(column, row)| self.square_readout(column, row, narrow));
-            self.completion_strip(square, theme, cx)
+            self.result_actions(theme, cx)
         } else {
             None
         };
-        let idle_line = selected.is_none() && result.is_none();
+        // A narrow line has room beside these for only one other thing.
+        let crowded = narrow && (selected.is_some() || result.is_some());
         let line = div()
             .debug_selector(|| "inspection-status".to_owned())
             .flex()
@@ -187,33 +203,17 @@ impl NQueensApp {
             .text_color(rgb(theme.muted_text))
             .whitespace_nowrap()
             .when(
-                self.overlays.threats && !(narrow && selected.is_some() && hovered.is_some()),
+                self.overlays.threats && !(crowded && hovered.is_some()),
                 |line| line.child(self.threat_key().debug_selector(|| "threat-key".to_owned())),
             )
-            .when(!self.overlays.threats && idle_line, |line| {
-                let colors = self.board_theme.colors();
-                let legend = |color, name: &'static str| {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .size(px(10.0))
-                                .rounded_full()
-                                .bg(rgb(color))
-                                .border_1()
-                                .border_color(rgb(colors.rim)),
-                        )
-                        .child(name)
-                };
-                line.child(legend(colors.queen, "Safe"))
-                    .child(legend(colors.attacked, "Attacked"))
-            })
+            .when(
+                !self.overlays.threats && selected.is_none() && !(crowded && hovered.is_some()),
+                |line| line.children(self.queen_legend()),
+            )
             .when_some(selected, |line, (column, row)| {
                 line.child(self.selection_line(column, row, attackers, narrow, theme, cx))
             })
-            .when_some(hovered.filter(|_| result.is_none()), |line, (col, row)| {
+            .when_some(hovered, |line, (col, row)| {
                 line.child(
                     div()
                         .debug_selector(|| "hover-readout".to_owned())
@@ -221,13 +221,16 @@ impl NQueensApp {
                         .child(self.square_readout(col, row, narrow)),
                 )
             })
-            .when(idle_line && hovered.is_none(), |line| {
-                line.child(
-                    div()
-                        .text_color(rgb(theme.text))
-                        .child(board_size(self.config.size)),
-                )
-            });
+            .when(
+                selected.is_none() && hovered.is_none() && !crowded,
+                |line| {
+                    line.child(
+                        div()
+                            .text_color(rgb(theme.text))
+                            .child(board_size(self.config.size)),
+                    )
+                },
+            );
         let hint = if result.is_some() {
             None
         } else {

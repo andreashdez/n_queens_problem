@@ -61,7 +61,7 @@ use super::{
     settings::{Direction, Section, Setting},
     store::{PanelPreferences, Saved, SavedConfig, Store},
     theme::{BoardOptions, BoardTheme, Theme, ThemeChoice},
-    widgets::{compact_button, format_elapsed, group_digits, tabular_figures, tip},
+    widgets::{compact_button, group_digits, tabular_figures, tip},
 };
 
 const MIN_BOARD_SIZE: u16 = 4;

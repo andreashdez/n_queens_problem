@@ -31,7 +31,7 @@ The statistics panel sits beside or below the board, whichever leaves more room 
 
 The bar under **Epoch** or **Pass** shows the share of the step limit used by the displayed board. It stays partly filled for an early solution. Improvements flash green, and the bar moves smoothly at **10/s**. **Max** speed and **Reduce Motion** disable both effects.
 
-When a run ends, a summary replaces the legend under the board. It shows the outcome, final epoch or pass and solver time. Selecting a queen hides it until you clear the selection. **Replay** watches the same search again. **Run new seed** starts a fresh search with the same settings. If the run reached its limit and a higher setting is available, **Retry** instead raises the limit to the number shown and reruns the same seed. **Compare** opens History with this result as B and an earlier run as A, preferring the same board size and solver. **×** dismisses the summary without clearing the board.
+When a run ends, buttons for what to do next appear on the line under the board. **Status** shows the outcome. Selecting a queen hides the buttons until you clear the selection. **Replay**, in the toolbar, watches the same search again. **Run new seed** starts a fresh search with the same settings. If the run reached its limit and a higher setting is available, **Retry** instead raises the limit to the number shown and reruns the same seed. **Compare** opens History with this result as B and an earlier run as A, preferring the same board size and solver. **×** hides the buttons without clearing the board.
 
 ### Window layout
 
@@ -93,7 +93,7 @@ The solver keeps running during inspection. **Preview** or **Pinned** marks the 
 The app caches changes to the best board within an 8 MiB budget. Runs reopened from History snap to the nearest saved sample. Missing boards are reconstructed in the background using the original settings and seed. Older solver versions can produce different boards.
 
 - **Log scale** (on by default) keeps small best counts readable next to the population average. While every count shown is 10 or more, the axis starts just below the lowest one instead of at 0.
-- Click a legend entry to hide or show its series. Collapse **Diversity** to give conflicts more space. The readout still shows all the values.
+- Click a legend entry to hide or show its series. Collapse **Diversity** to give conflicts more space. The headings still show the average and the diversity at the cursor; the statistics beside the board show the epoch or pass and the best count.
 - **Restarts** toggles the triangular markers. Hover over one for its iteration or the range it covers. Zoom in to separate nearby markers. Saved history can combine several restarts into one sample.
 - In **Compare A/B**, hover to see both best counts. A dash means the run has already ended. Click **Differences** to collapse or expand the settings table.
 

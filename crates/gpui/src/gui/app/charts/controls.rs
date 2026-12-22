@@ -41,78 +41,19 @@ pub(super) fn empty_state(theme: &'static Theme) -> Div {
                 .child("No progress yet"),
         )
         .child("Start a run to see how conflicts change over time.")
-        .child(div().mt_1().child("Space to run   ·   → to step"))
 }
 
-pub(super) fn readout(sample: Sample, unit: &'static str, theme: &'static Theme) -> Div {
-    let cell = |name: &'static str, value: String, color| {
-        let value: SharedString = value.into();
-        let size = match value.chars().count() {
-            0..=7 => 16.0,
-            8..=10 => 13.0,
-            _ => 11.0,
-        };
-        div()
-            .id(name)
-            .debug_selector(move || format!("readout-{name}"))
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w(px(0.0))
-            .justify_center()
-            .text_center()
-            .text_size(px(11.0))
-            .line_height(px(16.0))
-            .text_color(rgb(theme.muted_text))
-            .tooltip(tip(theme, format!("{name} · {value}")))
-            .child(name)
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(size))
-                    .line_height(px(20.0))
-                    .text_color(rgb(color))
-                    .child(value),
-            )
-    };
-    let divider = || div().w(px(1.0)).h(px(28.0)).bg(rgb(theme.button));
-    let strip = div()
-        .debug_selector(|| "chart-readout".to_owned())
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .h(px(48.0))
-        .rounded_md()
-        .bg(rgb(theme.background))
-        .child(cell(unit, group_digits(sample.iteration), theme.text))
-        .child(divider())
-        .child(cell(
-            "Best",
-            group_digits(sample.best_conflicts),
-            theme.series_best,
-        ))
-        .child(divider());
-    if let Some(share) = sample.diversity {
-        strip
-            .child(cell(
-                "Average",
-                group_digits(format!("{:.1}", sample.average_conflicts)),
-                theme.series_average,
-            ))
-            .child(divider())
-            .child(cell(
-                "Diversity",
-                format!("{:.0}%", share * 100.0),
-                theme.series_diversity,
-            ))
-    } else {
-        strip.child(cell(
-            "Current",
-            group_digits(format!("{:.0}", sample.average_conflicts)),
-            theme.series_average,
-        ))
-    }
+/// A series' value at the cursor, or the latest. The statistics beside the board follow
+/// the cursor too, so only values they lack are read out here. The width is fixed for
+/// common values, so moving the cursor does not move the headings.
+fn reading(name: &'static str, value: String, color: u32) -> Div {
+    div()
+        .debug_selector(move || format!("readout-{name}"))
+        .min_w(px(38.0))
+        .text_right()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(color))
+        .child(value)
 }
 
 fn heading() -> Div {
@@ -186,22 +127,19 @@ impl NQueensApp {
         )
     }
 
+    /// `read` is the sample to read out, or `None` while comparing two runs.
     pub(super) fn conflicts_heading(
         &self,
-        comparing: bool,
+        read: Option<Sample>,
         width: f32,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
-        let row = heading().child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(
-            if comparing {
-                "Best conflicts"
-            } else {
-                "Conflicts"
-            },
-        ));
-        if comparing {
-            return row.children(
+        let title = |name: &'static str| {
+            heading().child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(name))
+        };
+        let Some(sample) = read else {
+            return title("Best conflicts").children(
                 [
                     (
                         "legend-a",
@@ -227,10 +165,19 @@ impl NQueensApp {
                     )
                 }),
             );
-        }
-        let (second, hint) = match self.config.solver {
-            Solver::Ga => ("Average", "Mean attacking pairs across the population"),
-            Solver::MinConflicts => ("Current", "Attacking pairs on the board being repaired"),
+        };
+        let average = sample.average_conflicts;
+        let (second, value, hint) = match self.config.solver {
+            Solver::Ga => (
+                "Average",
+                format!("{average:.1}"),
+                "Mean attacking pairs across the population",
+            ),
+            Solver::MinConflicts => (
+                "Current",
+                format!("{average:.0}"),
+                "Attacking pairs on the board being repaired",
+            ),
         };
         let restarts = tool_button(
             theme,
@@ -251,39 +198,42 @@ impl NQueensApp {
             this.chart_view.shown.restarts = !this.chart_view.shown.restarts;
             cx.notify();
         }));
-        row.child(
-            legend(
-                theme,
-                "legend-best",
-                "Best",
-                theme.series_best,
-                self.chart_view.shown.best,
-                "Fewest attacking pairs found so far",
+        title("Conflicts")
+            .child(
+                legend(
+                    theme,
+                    "legend-best",
+                    "Best",
+                    theme.series_best,
+                    self.chart_view.shown.best,
+                    "Fewest attacking pairs found so far",
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.chart_view.shown.best = !this.chart_view.shown.best;
+                    cx.notify();
+                })),
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.chart_view.shown.best = !this.chart_view.shown.best;
-                cx.notify();
-            })),
-        )
-        .child(
-            legend(
-                theme,
-                "legend-average",
-                second,
-                theme.series_average,
-                self.chart_view.shown.average,
-                hint,
+            .child(
+                legend(
+                    theme,
+                    "legend-average",
+                    second,
+                    theme.series_average,
+                    self.chart_view.shown.average,
+                    hint,
+                )
+                .child(reading(second, group_digits(value), theme.series_average))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.chart_view.shown.average = !this.chart_view.shown.average;
+                    cx.notify();
+                })),
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.chart_view.shown.average = !this.chart_view.shown.average;
-                cx.notify();
-            })),
-        )
-        .child(restarts)
+            .child(restarts)
     }
 
     pub(super) fn diversity_heading(
         &self,
+        share: Option<f32>,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
@@ -320,6 +270,10 @@ impl NQueensApp {
                     .pr_1()
                     .child("Distinct boards"),
             )
+            .children(share.map(|share| {
+                let percent = format!("{:.0}%", share * 100.0);
+                reading("Diversity", percent, theme.series_diversity).pr_1()
+            }))
     }
 
     pub(super) fn chart_footer(

@@ -108,7 +108,7 @@ impl NQueensApp {
         };
         let (color, hint) = match count {
             None => (theme.muted_text, "No board to inspect"),
-            Some(0) => (theme.solved, "Solved · no queens are attacked"),
+            Some(0) => (theme.solved, "No queens are attacked"),
             Some(_) => (
                 theme.error,
                 "Attacked queens on the displayed board, not attacking pairs",
@@ -146,16 +146,7 @@ impl NQueensApp {
                     div()
                         .w(px(if wide { 110.0 } else { 62.0 }))
                         .text_center()
-                        .when(count == Some(0), |label| {
-                            label.text_color(rgb(theme.solved))
-                        })
-                        .child(if count == Some(0) {
-                            "Solved"
-                        } else if wide {
-                            "Attacked queens"
-                        } else {
-                            "Attacked"
-                        }),
+                        .child(if wide { "Attacked queens" } else { "Attacked" }),
                 )
             })
             .child(badge)

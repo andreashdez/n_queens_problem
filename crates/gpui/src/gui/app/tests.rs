@@ -1221,7 +1221,7 @@ fn clicking_a_queen_inspects_it_and_escape_clears_it(cx: &mut TestAppContext) {
 
 #[cfg(debug_assertions)]
 #[gpui::test]
-fn chart_readout_and_controls_fit_at_minimum_size(cx: &mut TestAppContext) {
+fn chart_readings_and_controls_fit_at_minimum_size(cx: &mut TestAppContext) {
     let (app, cx) = narrow_window(cx, 700.0);
     cx.update(|window, _| window.activate_window());
     settle(cx);
@@ -1234,7 +1234,8 @@ fn chart_readout_and_controls_fit_at_minimum_size(cx: &mut TestAppContext) {
     let plot = bounds("chart-conflicts", cx);
     let lower = bounds("chart-diversity", cx);
     let footer = bounds("chart-footer", cx);
-    let strip = bounds("chart-readout", cx);
+    let average = bounds("readout-Average", cx);
+    let diversity = bounds("readout-Diversity", cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.displayed_iteration()),
         Some(last)
@@ -1243,7 +1244,8 @@ fn chart_readout_and_controls_fit_at_minimum_size(cx: &mut TestAppContext) {
     assert!(plot.bottom() < lower.top() && lower.bottom() < footer.top());
     assert!(footer.bottom() <= panel.bottom() - px(PADDING));
     assert!(bounds("hide-charts", cx).right() <= panel.right() - px(PADDING));
-    assert_eq!(bounds("readout-Diversity", cx).right(), strip.right());
+    assert!(diversity.right() <= panel.right() - px(PADDING));
+    assert!(bounds("chart-restarts", cx).right() <= panel.right() - px(PADDING));
     let first = point(lower.left() + px(1.0), lower.center().y);
     cx.simulate_mouse_move(first, None, Modifiers::none());
     settle(cx);
@@ -1251,7 +1253,8 @@ fn chart_readout_and_controls_fit_at_minimum_size(cx: &mut TestAppContext) {
         app.read_with(cx, |app, _| app.displayed_iteration()),
         Some(0)
     );
-    assert_eq!(bounds("chart-readout", cx), strip);
+    assert_eq!(bounds("readout-Average", cx), average);
+    assert_eq!(bounds("readout-Diversity", cx), diversity);
     let label = bounds("chart-cursor-label", cx);
     let axis = bounds("chart-axis", cx);
     assert!(label.left() >= axis.left() && label.right() <= axis.right());
@@ -1294,7 +1297,6 @@ fn min_conflicts_charts_and_their_comparison_fit_at_minimum_size(cx: &mut TestAp
     });
     settle(cx);
     assert!(cx.debug_bounds("readout-Current").is_some());
-    assert!(cx.debug_bounds("readout-Pass").is_some());
     assert!(cx.debug_bounds("readout-Diversity").is_none());
     let marker = "chart-conflicts-restart-2";
     assert!(cx.debug_bounds(marker).is_some());

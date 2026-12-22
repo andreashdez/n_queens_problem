@@ -205,6 +205,8 @@ impl NQueensApp {
         let axis = Axis::new(span, width - BOTH_EDGES, theme);
         let mut panel = panel;
         let conflicts;
+        // The sample the headings read out; a comparison has its own summary.
+        let mut read = None;
         let mut diversity = None;
         let mut restarts = Vec::new();
         let unit;
@@ -232,7 +234,7 @@ impl NQueensApp {
             });
             cursor = hovered.map(|sample| sample.iteration);
             let latest = *self.history.last().expect("nonempty progress");
-            panel = panel.child(controls::readout(hovered.unwrap_or(latest), unit, theme));
+            read = Some(hovered.unwrap_or(latest));
             let buckets = self.history.buckets(span);
             if self.chart_view.shown.restarts {
                 restarts = axis.restarts(self.history.restarts());
@@ -259,10 +261,11 @@ impl NQueensApp {
         let comparing = compared.is_some();
         let show_diversity = !comparing && self.config.solver == Solver::Ga;
         panel
-            .child(self.conflicts_heading(comparing, width, theme, cx))
+            .child(self.conflicts_heading(read, width, theme, cx))
             .child(self.plot_row(&axis, conflicts, false, &restarts, cx))
             .when(show_diversity, |panel| {
-                panel.child(self.diversity_heading(theme, cx))
+                let share = read.and_then(|sample| sample.diversity);
+                panel.child(self.diversity_heading(share, theme, cx))
             })
             .when_some(diversity, |panel, plot| {
                 panel.child(self.plot_row(&axis, plot, true, &restarts, cx))
