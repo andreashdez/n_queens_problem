@@ -275,14 +275,9 @@ impl NQueensApp {
         cx: &Context<Self>,
     ) -> Stats {
         let zoomed = !self.viewport().is_full();
-        let bar = self
-            .board_layout
-            .get()
-            .bar_height
-            .map_or(TOOLBAR_HEIGHT, f32::from);
         let height = f32::from(window.viewport_size().height)
             - super::BOTH_EDGES
-            - bar
+            - TOOLBAR_HEIGHT
             - GAP
             - INSPECTOR_HEIGHT;
         let panel = Panel::fit(theme, width, height, self.focus_mode, zoomed);

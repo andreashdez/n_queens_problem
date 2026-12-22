@@ -31,7 +31,7 @@ The statistics panel sits beside or below the board, whichever leaves more room 
 
 The bar under **Epoch** or **Pass** shows the share of the step limit used by the displayed board. It stays partly filled for an early solution. Improvements flash green, and the bar moves smoothly at **10/s**. **Max** speed and **Reduce Motion** disable both effects.
 
-When a run ends, a summary above the board shows the outcome, final epoch or pass and solver time. **Replay** watches the same search again. **Run new seed** starts a fresh search with the same settings. If the run reached its limit and a higher setting is available, **Retry** instead raises the limit to the number shown and reruns the same seed. **Compare** opens History with this result as B and an earlier run as A, preferring the same board size and solver. **×** dismisses the summary without clearing the board.
+When a run ends, a summary replaces the legend under the board. It shows the outcome, final epoch or pass and solver time. Selecting a queen hides it until you clear the selection. **Replay** watches the same search again. **Run new seed** starts a fresh search with the same settings. If the run reached its limit and a higher setting is available, **Retry** instead raises the limit to the number shown and reruns the same seed. **Compare** opens History with this result as B and an earlier run as A, preferring the same board size and solver. **×** dismisses the summary without clearing the board.
 
 ### Window layout
 

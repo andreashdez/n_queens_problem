@@ -1,5 +1,6 @@
-//! Non-modal actions for a newly finished run. Replay stays in the playback
-//! controls, including after this strip has been dismissed.
+//! Non-modal actions for a newly finished run, on the line under the board. That
+//! line is always there, so a finished run never resizes or moves its board. Replay
+//! stays in the playback controls, including after this strip has been dismissed.
 
 use gpui::{Context, Div, FontWeight, ScrollHandle, div, prelude::*, rgb};
 use n_queens_problem::{Solver, ga::StopReason, run::RunConfig};
@@ -54,8 +55,11 @@ impl NQueensApp {
         self.show_comparison(cx);
     }
 
+    /// The outcome and what to do next. `hovered` describes the square under the
+    /// pointer, in place of the run's length, so the buttons stay where they are.
     pub(super) fn completion_strip(
         &self,
+        hovered: Option<String>,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Option<Div> {
@@ -109,34 +113,36 @@ impl NQueensApp {
         Some(
             div()
                 .debug_selector(|| "run-result".to_owned())
-                .w_full()
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .items_center()
                 .gap_1()
-                .p_1()
-                .rounded_md()
-                .bg(rgb(theme.panel))
-                .text_xs()
                 .child(
                     div()
-                        .ml_1()
+                        .flex_shrink_0()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(color)
                         .child(status),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .text_color(rgb(theme.muted_text))
-                        .child(format!(
+                .child(div().flex_1().min_w_0().truncate().map(|detail| {
+                    if let Some(square) = hovered {
+                        detail
+                            .debug_selector(|| "hover-readout".to_owned())
+                            .text_color(rgb(theme.text))
+                            .child(format!("· {square}"))
+                    } else {
+                        detail.child(format!(
                             "· {unit} {} · {}",
                             group_digits(progress.iteration),
                             format_elapsed(progress.elapsed)
-                        )),
-                )
-                .child(next)
+                        ))
+                    }
+                }))
+                .child(next.text_xs())
                 .child(
                     compact_button(theme, "compare-result", "Compare", pair.is_some())
+                        .text_xs()
                         .debug_selector(|| "compare-result".to_owned())
                         .tooltip(tip(theme, compare_tip))
                         .when_some(pair, |button, pair| {
@@ -147,6 +153,7 @@ impl NQueensApp {
                 )
                 .child(
                     compact_button(theme, "dismiss-result", "×", true)
+                        .text_xs()
                         .debug_selector(|| "dismiss-result".to_owned())
                         .tooltip(tip(theme, "Dismiss this summary and keep the result"))
                         .on_click(cx.listener(|this, _, _, cx| {

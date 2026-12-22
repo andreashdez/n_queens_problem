@@ -13,6 +13,7 @@ use n_queens_problem::{ga::StopReason, run::Progress};
 
 use super::{
     NQueensApp, SCROLL_LINE, Speed, ZOOM_PER_PIXEL, inspector::INSPECTOR_HEIGHT, solver_label,
+    toolbar::TOOLBAR_HEIGHT,
 };
 use crate::gui::{
     board::{self, BoardView, Viewport},
@@ -406,17 +407,12 @@ impl NQueensApp {
         let attackers = self.selected_queen.map_or_else(Vec::new, |column| {
             board::attackers(self.positions(), column)
         });
-        // Until the area, bar, and stats are measured, as in the first frame, the bar
-        // and board fill the area and the board narrows to a square in it.
+        // Until the area and stats are measured, as in the first frame, the bar and
+        // board fill the area and the board narrows to a square in it.
         let layout = self.board_layout.get();
         let beside = matches!(stats, Stats::Beside(_));
         let side = layout.side(beside);
-        let bar = self.render_bar(side, theme, cx).relative().child(measure(
-            &self.board_layout,
-            |layout, bounds| {
-                layout.bar_height = Some(bounds.size.height);
-            },
-        ));
+        let bar = self.render_bar(side, theme, cx);
         let (Stats::Beside(stats) | Stats::Below(stats)) = stats;
         let stats = stats
             .relative()
@@ -449,9 +445,9 @@ impl NQueensApp {
         // Everything stands at the top of the area; a stack beside the board starts
         // level with the board, under the bar, and is as tall as the board.
         let (stack, column) = if beside {
-            let stack = match (side, layout.bar_height) {
-                (Some(side), Some(bar)) => stats.mt(bar + px(GAP)).h(side),
-                _ => stats.h_full(),
+            let stack = match side {
+                Some(side) => stats.mt(px(TOOLBAR_HEIGHT + GAP)).h(side),
+                None => stats.h_full(),
             };
             (Some(stack), column)
         } else {
@@ -539,7 +535,6 @@ pub(super) enum Stats {
 pub(super) struct BoardLayout {
     area: Option<Size<Pixels>>,
     pub(super) map: Bounds<Pixels>,
-    pub(super) bar_height: Option<Pixels>,
     stats: Option<Size<Pixels>>,
 }
 
@@ -548,7 +543,7 @@ impl BoardLayout {
     /// width stats beside it leave if less, and never under the board's smallest.
     /// Whole pixels, as the board is drawn.
     fn side(self, beside: bool) -> Option<Pixels> {
-        let (area, bar, stats) = (self.area?, self.bar_height?, self.stats?);
+        let (area, bar, stats) = (self.area?, px(TOOLBAR_HEIGHT), self.stats?);
         let (width, height) = if beside {
             (
                 area.width - stats.width - px(STACK_GAP),

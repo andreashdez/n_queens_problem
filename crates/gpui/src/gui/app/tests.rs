@@ -2295,12 +2295,23 @@ fn result_actions_retry_compare_and_dismiss_without_losing_history(cx: &mut Test
         cx.simulate_click(button.center(), Modifiers::none());
         settle(cx);
     };
+    settle(cx);
+    let board = app.read_with(cx, |app, _| app.board_bounds.get());
     app.update(cx, NQueensApp::run);
-    cx.run_until_parked();
+    settle(cx);
     let first = app.read_with(cx, |app, _| {
         assert_eq!(app.status(&Theme::LIGHT).0, "Limit reached");
+        assert_eq!(app.board_bounds.get(), board, "the result moved the board");
         app.shown_entry.unwrap()
     });
+    // Hovering the board names the square without taking the buttons away.
+    let retry = cx.debug_bounds("retry-limit").unwrap();
+    let line = cx.debug_bounds("inspection-status").unwrap();
+    assert!(retry.top() >= line.top() && retry.bottom() <= line.bottom());
+    cx.simulate_mouse_move(board.unwrap().center(), None, Modifiers::none());
+    settle(cx);
+    assert!(cx.debug_bounds("hover-readout").is_some());
+    assert_eq!(cx.debug_bounds("retry-limit"), Some(retry));
     click("retry-limit", cx);
     let second = app.read_with(cx, |app, _| {
         assert_eq!(app.config.ga.max_epochs, 10);

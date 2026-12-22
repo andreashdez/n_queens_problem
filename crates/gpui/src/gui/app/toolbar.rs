@@ -260,7 +260,7 @@ impl NQueensApp {
         } else {
             icons::FOCUS
         };
-        let row = toolbar_row(theme)
+        toolbar_row(theme)
             .debug_selector(|| "toolbar".to_owned())
             .child(self.playback_controls(wide, theme, cx))
             .child(div().flex_1())
@@ -300,13 +300,7 @@ impl NQueensApp {
                     .on_click(
                         cx.listener(|this, _, window, cx| this.toggle_focus_mode(window, cx)),
                     ),
-            );
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(row)
-            .children(self.completion_strip(theme, cx))
+            )
     }
 
     fn tool_menu(

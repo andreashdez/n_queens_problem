@@ -138,6 +138,13 @@ impl NQueensApp {
         };
         let narrow = density == Density::Narrow;
         let selected = self.selected_square();
+        let result = if selected.is_none() {
+            let square = hovered.map(|(column, row)| self.square_readout(column, row, narrow));
+            self.completion_strip(square, theme, cx)
+        } else {
+            None
+        };
+        let idle_line = selected.is_none() && result.is_none();
         let line = div()
             .debug_selector(|| "inspection-status".to_owned())
             .flex()
@@ -152,7 +159,7 @@ impl NQueensApp {
                 self.overlays.threats && !(narrow && selected.is_some() && hovered.is_some()),
                 |line| line.child(self.threat_key().debug_selector(|| "threat-key".to_owned())),
             )
-            .when(!self.overlays.threats && selected.is_none(), |line| {
+            .when(!self.overlays.threats && idle_line, |line| {
                 let colors = self.board_theme.colors();
                 let legend = |color, name: &'static str| {
                     div()
@@ -175,7 +182,7 @@ impl NQueensApp {
             .when_some(selected, |line, (column, row)| {
                 line.child(self.selection_line(column, row, attackers, narrow, theme, cx))
             })
-            .when_some(hovered, |line, (col, row)| {
+            .when_some(hovered.filter(|_| result.is_none()), |line, (col, row)| {
                 line.child(
                     div()
                         .debug_selector(|| "hover-readout".to_owned())
@@ -183,14 +190,16 @@ impl NQueensApp {
                         .child(self.square_readout(col, row, narrow)),
                 )
             })
-            .when(selected.is_none() && hovered.is_none(), |line| {
+            .when(idle_line && hovered.is_none(), |line| {
                 line.child(
                     div()
                         .text_color(rgb(theme.text))
                         .child(board_size(self.config.size)),
                 )
             });
-        let hint = if selected.is_some() {
+        let hint = if result.is_some() {
+            None
+        } else if selected.is_some() {
             if narrow || hovered.is_some() {
                 None
             } else if self.timeline.inspecting() {
@@ -225,7 +234,7 @@ impl NQueensApp {
             .flex()
             .flex_col()
             .child(self.inspection_toolbar(density, theme, cx))
-            .child(line.when_some(hint, |line, text| {
+            .child(line.children(result).when_some(hint, |line, text| {
                 line.child(div().ml_auto().min_w_0().truncate().child(text))
             }))
     }
