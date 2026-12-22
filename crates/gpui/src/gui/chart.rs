@@ -26,6 +26,11 @@ const MIN_SPAN: f64 = 8.0;
 /// The smallest gap between two labelled gridlines, as a share of the plot's height,
 /// so their labels do not overlap on the shortest plot.
 const MIN_LABEL_GAP: f32 = 0.12;
+/// A log axis starts at zero while any count it shows is below this. Higher counts
+/// raise it, or the empty decades below them would flatten the progress.
+const MIN_RAISED: f32 = 10.0;
+/// The round numbers in a decade, as multiples of its power of ten.
+const STEPS: [f32; 11] = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0];
 
 /// The iterations a chart shows across its width, from `start` to `end`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,19 +113,24 @@ pub enum Scale {
     Linear {
         max: f32,
     },
-    /// Logarithmic in one plus the value, so zero stays at the bottom and small
+    /// Logarithmic in one plus the value, so an axis can start at zero and small
     /// counts stay readable next to large ones.
     Log {
+        min: f32,
         max: f32,
     },
 }
 
 impl Scale {
-    /// A conflicts axis whose top is a round number at or above `highest`.
-    pub fn conflicts(highest: f32, log: bool) -> Self {
+    /// A conflicts axis whose top is a round number at or above `highest`. A log axis
+    /// starts at a round number below `lowest` once that is [`MIN_RAISED`] or more.
+    pub fn conflicts(lowest: f32, highest: f32, log: bool) -> Self {
         let max = nice_ceiling(highest);
         if log {
-            Self::Log { max }
+            // With no series shown, `lowest` is above `highest`.
+            let raised = (MIN_RAISED..=highest).contains(&lowest);
+            let min = if raised { nice_floor(lowest) } else { 0.0 };
+            Self::Log { min, max }
         } else {
             Self::Linear { max }
         }
@@ -133,7 +143,7 @@ impl Scale {
     #[cfg(test)]
     const fn max(self) -> f32 {
         match self {
-            Self::Linear { max } | Self::Log { max } => max,
+            Self::Linear { max } | Self::Log { max, .. } => max,
         }
     }
 
@@ -141,29 +151,42 @@ impl Scale {
     fn fraction(self, value: f32) -> f32 {
         match self {
             Self::Linear { max } => value / max,
-            Self::Log { max } => value.max(0.0).ln_1p() / max.ln_1p(),
+            Self::Log { min, max } => {
+                let bottom = min.ln_1p();
+                (value.max(0.0).ln_1p() - bottom) / (max.ln_1p() - bottom)
+            }
         }
     }
 
     /// Hairlines across the chart, as fractions up it, each with the value to label it
     /// with, if any. A linear axis labels its bottom and top and halves the height
-    /// between them; a log axis also marks each power of ten below its top, labelled
-    /// where the label has room.
+    /// between them; a log axis also marks each power of ten inside it, labelled where
+    /// the label has room. One within a decade marks round numbers that have room.
     pub fn gridlines(self) -> Vec<(f32, Option<f32>)> {
         match self {
             Self::Linear { max } => vec![(0.0, Some(0.0)), (0.5, None), (1.0, Some(max))],
-            Self::Log { max } => {
-                let mut lines = vec![(0.0, Some(0.0))];
+            Self::Log { min, max } => {
+                let mut lines = vec![(0.0, Some(min))];
                 let mut labelled = 0.0;
-                let powers = std::iter::successors(Some(1.0_f32), |power| Some(power * 10.0));
-                for power in powers.take_while(|&power| power < max) {
-                    let fraction = self.fraction(power);
+                let within_decade = max < 10.0 * min;
+                let steps = if within_decade { &STEPS[..] } else { &[1.0] };
+                let powers = std::iter::successors(Some(magnitude(min.max(1.0))), |power| {
+                    Some(power * 10.0)
+                });
+                let marks = powers
+                    .take_while(|&power| power < max)
+                    .flat_map(|power| steps.iter().map(move |step| step * power))
+                    .filter(|&mark| mark > min && mark < max);
+                for mark in marks {
+                    let fraction = self.fraction(mark);
                     let fits =
                         fraction - labelled >= MIN_LABEL_GAP && 1.0 - fraction >= MIN_LABEL_GAP;
                     if fits {
                         labelled = fraction;
                     }
-                    lines.push((fraction, fits.then_some(power)));
+                    if fits || !within_decade {
+                        lines.push((fraction, fits.then_some(mark)));
+                    }
                 }
                 lines.push((1.0, Some(max)));
                 lines
@@ -224,22 +247,11 @@ pub fn conflicts_plot(
     log: bool,
     theme: &'static Theme,
 ) -> Plot {
-    let highest = buckets
-        .iter()
-        .map(|bucket| {
-            let best = if shown.best {
-                as_f32(bucket.best_conflicts)
-            } else {
-                0.0
-            };
-            let average = if shown.average {
-                bucket.average_conflicts
-            } else {
-                0.0
-            };
-            best.max(average)
-        })
-        .fold(0.0, f32::max);
+    let (lowest, highest) = extent(buckets.iter().flat_map(|bucket| {
+        let best = shown.best.then_some(as_f32(bucket.best_conflicts));
+        let average = shown.average.then_some(bucket.average_conflicts);
+        best.into_iter().chain(average)
+    }));
     let series = |series, color, value: fn(&Sample) -> f32| Line {
         series,
         color,
@@ -275,7 +287,7 @@ pub fn conflicts_plot(
     Plot {
         pinned: None,
         span,
-        scale: Scale::conflicts(highest, log),
+        scale: Scale::conflicts(lowest, highest, log),
         lines: average.into_iter().chain(best).collect(),
         markers: Vec::new(),
         crosshair,
@@ -328,12 +340,13 @@ pub fn compare_plot(
 ) -> Plot {
     let colors = [theme.series_best, theme.series_average];
     let buckets = runs.map(|samples| downsample(visible(samples, span), BUCKETS));
-    let highest = buckets
-        .iter()
-        .zip(shown)
-        .filter(|(_, shown)| *shown)
-        .flat_map(|(buckets, _)| buckets.iter().map(|bucket| as_f32(bucket.best_conflicts)))
-        .fold(0.0, f32::max);
+    let (lowest, highest) = extent(
+        buckets
+            .iter()
+            .zip(shown)
+            .filter(|(_, shown)| *shown)
+            .flat_map(|(buckets, _)| buckets.iter().map(|bucket| as_f32(bucket.best_conflicts))),
+    );
     let lines = buckets
         .iter()
         .zip(colors)
@@ -364,7 +377,7 @@ pub fn compare_plot(
     Plot {
         pinned: None,
         span,
-        scale: Scale::conflicts(highest, log),
+        scale: Scale::conflicts(lowest, highest, log),
         lines,
         markers: Vec::new(),
         crosshair,
@@ -497,15 +510,38 @@ pub fn downsample(samples: &[Sample], buckets: usize) -> Vec<Sample> {
     merged
 }
 
+/// The lowest and highest of some counts; infinity and zero for none.
+fn extent(values: impl Iterator<Item = f32>) -> (f32, f32) {
+    values.fold((f32::INFINITY, 0.0), |(lowest, highest), value| {
+        (lowest.min(value), highest.max(value))
+    })
+}
+
+/// The power of ten at or below `value`.
+fn magnitude(value: f32) -> f32 {
+    10_f32.powf(value.log10().floor())
+}
+
+/// The largest round number at least 5 % below `value`, so the lowest point stays
+/// clear of the axis and the axis never has zero height.
+fn nice_floor(value: f32) -> f32 {
+    let magnitude = magnitude(value);
+    STEPS
+        .into_iter()
+        .rev()
+        .map(|step| step * magnitude)
+        .find(|candidate| candidate * 1.05 <= value)
+        .unwrap_or(0.8 * magnitude)
+}
+
 /// The smallest round number at or above `value`, and at least 1. Round numbers are
-/// 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, or 8 times a power of ten, so the axis top stays
-/// close to the data.
+/// [`STEPS`] times a power of ten, so the axis top stays close to the data.
 pub fn nice_ceiling(value: f32) -> f32 {
     if value <= 1.0 {
         return 1.0;
     }
-    let magnitude = 10_f32.powf(value.log10().floor());
-    [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0]
+    let magnitude = magnitude(value);
+    STEPS
         .into_iter()
         .map(|step| step * magnitude)
         .find(|candidate| *candidate >= value)
@@ -759,8 +795,8 @@ mod tests {
 
     #[test]
     fn log_scale_keeps_zero_at_the_bottom_and_lifts_small_values() {
-        let linear = Scale::conflicts(400.0, false);
-        let log = Scale::conflicts(400.0, true);
+        let linear = Scale::conflicts(0.0, 400.0, false);
+        let log = Scale::conflicts(0.0, 400.0, true);
         assert!(log.fraction(0.0).abs() < f32::EPSILON);
         assert!((log.fraction(log.max()) - 1.0).abs() < 1e-6);
         assert!(log.fraction(3.0) > 4.0 * linear.fraction(3.0));
@@ -769,7 +805,7 @@ mod tests {
     #[test]
     fn log_axis_labels_powers_of_ten_that_have_room() {
         let labels = |max: f32| -> Vec<f32> {
-            Scale::conflicts(max, true)
+            Scale::conflicts(0.0, max, true)
                 .gridlines()
                 .into_iter()
                 .filter_map(|(_, label)| label)
@@ -781,10 +817,41 @@ mod tests {
         // 10 would sit just under the top of 12, so only its hairline shows.
         assert_eq!(labels(12.0), [0.0, 1.0, 12.0]);
         assert_eq!(
-            Scale::conflicts(12.0, true).gridlines().len(),
+            Scale::conflicts(0.0, 12.0, true).gridlines().len(),
             4,
             "an unlabelled hairline at 10"
         );
+    }
+
+    #[test]
+    fn log_axis_rises_to_large_counts_and_returns_to_zero_for_small_ones() {
+        let labels = |lowest, highest| -> Vec<f32> {
+            Scale::conflicts(lowest, highest, true)
+                .gridlines()
+                .into_iter()
+                .filter_map(|(_, label)| label)
+                .collect()
+        };
+        assert_eq!(labels(311.0, 588.0), [250.0, 300.0, 400.0, 500.0, 600.0]);
+        assert_eq!(labels(60.0, 3_000.0), [50.0, 100.0, 1_000.0, 3_000.0]);
+        assert_eq!(labels(9.0, 80.0), [0.0, 1.0, 10.0, 80.0]);
+
+        // Halving the conflicts of a large board takes much of the height.
+        let scale = Scale::conflicts(311.0, 588.0, true);
+        assert!(scale.fraction(588.0) - scale.fraction(311.0) > 0.6);
+
+        // A single count on a round number still has an axis around it.
+        for count in [10.0, 100.0, 120.0, 4_000.0] {
+            let fraction = Scale::conflicts(count, count, true).fraction(count);
+            assert!((0.1..=1.0).contains(&fraction), "{count} at {fraction}");
+        }
+        let hidden = Shown {
+            best: false,
+            average: false,
+        };
+        let samples = [sample(0, 300, 400.0)];
+        let plot = conflicts_plot(&samples, Span::full(1), None, hidden, true, &Theme::DARK);
+        assert_eq!(plot.scale, Scale::Log { min: 0.0, max: 1.0 });
     }
 
     #[test]

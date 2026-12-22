@@ -92,7 +92,7 @@ The solver keeps running during inspection. **Preview** or **Pinned** marks the 
 
 The app caches changes to the best board within an 8 MiB budget. Runs reopened from History snap to the nearest saved sample. Missing boards are reconstructed in the background using the original settings and seed. Older solver versions can produce different boards.
 
-- **Log scale** (on by default) keeps small best counts readable next to the population average.
+- **Log scale** (on by default) keeps small best counts readable next to the population average. While every count shown is 10 or more, the axis starts just below the lowest one instead of at 0.
 - Click a legend entry to hide or show its series. Collapse **Diversity** to give conflicts more space. The readout still shows all the values.
 - **Restarts** toggles the triangular markers. Hover over one for its iteration or the range it covers. Zoom in to separate nearby markers. Saved history can combine several restarts into one sample.
 - In **Compare A/B**, hover to see both best counts. A dash means the run has already ended. Click **Differences** to collapse or expand the settings table.
