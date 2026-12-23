@@ -15,30 +15,6 @@ jobs:
   ci:
     name: Format, lint, test
     if: github.event_name != 'schedule'
-    runs-on: macos-latest
-
-    steps:
-    - uses: actions/checkout@v7
-    - name: Install the toolchain from rust-toolchain.toml
-      run: rustup toolchain install
-    - name: Cache Rust dependencies and build output
-      uses: Swatinem/rust-cache@v2
-      with:
-        shared-key: ci-${{ runner.os }}
-    - name: Check formatting
-      run: cargo fmt --all --check
-    - name: Run clippy
-      run: cargo clippy --locked --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
-    - name: Run default-feature tests
-      run: cargo test --locked --workspace --verbose
-    - name: Run all-features tests
-      run: cargo test --locked --workspace --all-features --verbose
-    - name: Run sweep example tests
-      run: cargo test --locked -p n_queens_problem_cli --all-features --examples --verbose
-
-  linux:
-    name: Lint, test, open the app on Linux
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
@@ -55,10 +31,14 @@ jobs:
     - name: Cache Rust dependencies and build output
       uses: Swatinem/rust-cache@v2
       with:
-        shared-key: linux-${{ runner.os }}
+        shared-key: ci-${{ runner.os }}
+    - name: Check formatting
+      run: cargo fmt --all --check
     - name: Run clippy
       run: cargo clippy --locked --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
-    - name: Run tests
+    - name: Run default-feature tests
+      run: cargo test --locked --workspace --verbose
+    - name: Run all-features tests
       run: cargo test --locked --workspace --all-features --verbose
     - name: Run sweep example tests
       run: cargo test --locked -p n_queens_problem_cli --all-features --examples --verbose
@@ -108,9 +88,7 @@ jobs:
   publish:
     name: Publish to GitHub Pages
     if: github.event_name == 'push'
-    # Not the macOS job: GitHub is sometimes short of macOS runners, and the page does
-    # not need one.
-    needs: [linux, web]
+    needs: [ci, web]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -131,7 +109,7 @@ jobs:
   clippy-sarif:
     name: Clippy SARIF analysis
     if: github.event_name == 'schedule'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
@@ -139,6 +117,10 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+    - name: Install system packages
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
     - name: Install the toolchain from rust-toolchain.toml
       run: rustup toolchain install
     - name: Cache Rust dependencies and build output
