@@ -539,11 +539,6 @@ fn paint_board(
     // Draw over the clipped board so the inner corners stay round
     // even when a zoomed square or selection reaches an edge.
     window.paint_quad(board::ring(frame, px(BORDER), frame_color).corner_radii(px(FRAME_RADIUS)));
-    window.paint_quad(
-        board::ring(squares.dilate(px(1.0)), px(1.0), board.colors.light)
-            .border_color(rgb(board.colors.light).alpha(0.55))
-            .corner_radii(px(FRAME_RADIUS - BORDER + 1.0)),
-    );
     window.paint_inset_shadows(
         squares,
         px(FRAME_RADIUS - BORDER).into(),
