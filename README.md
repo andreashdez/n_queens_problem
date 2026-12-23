@@ -227,6 +227,8 @@ cargo clippy --locked -p n_queens_problem_gpui --target wasm32-unknown-unknown -
 cargo test --locked --workspace --all-features
 ```
 
+To test the browser build, run `trunk build --release` in `crates/gpui`, then `node scripts/test-web.mjs` from the repository root. It opens the page in headless Chrome, solves a board and checks the solution. It needs Node 22 or later and Chrome; set `CHROME` to the executable if it is not found.
+
 `crates/solver/tests/reproducibility.rs` pins the exact results of a few seeds. Each run seeds `rand::rngs::ChaCha12Rng`, a generator named by its algorithm, so a `rand` update cannot quietly change the generator. If that test fails after a dependency update, seeds no longer reproduce earlier runs or recorded benchmarks.
 
 ## License
