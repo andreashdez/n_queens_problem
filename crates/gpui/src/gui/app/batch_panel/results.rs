@@ -99,10 +99,10 @@ impl NQueensApp {
                             .rounded_md()
                             .px_1()
                             .py_1()
-                            .bg(rgb(theme.accent).alpha(0.13))
+                            .bg(rgb(theme.accent).alpha(0.12))
                             .text_color(rgb(theme.changed_text))
                             .cursor_pointer()
-                            .hover(move |style| style.bg(rgb(theme.button_hover)))
+                            .hover(move |style| style.bg(rgb(theme.accent).alpha(0.22)))
                             .hint(
                                 theme,
                                 format!("Solved in {range} steps · Click to clear the filter"),
