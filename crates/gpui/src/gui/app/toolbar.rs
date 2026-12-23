@@ -15,7 +15,7 @@ use super::{Dropdown, Hinted, NQueensApp, Panel, Row, driver::Phase, keys};
 use crate::gui::{
     export,
     theme::{BoardOptions, BoardTheme, QueenStyle, Theme, ThemeChoice},
-    widgets::control,
+    widgets::{beside_segmented, control},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,6 +393,25 @@ pub(super) fn button_base(
         .rounded_md()
         .text_sm()
         .whitespace_nowrap()
+}
+
+/// A button that closes what it stands on: `side` wide, and as tall as its row, which
+/// must stretch its items. Pass the row's height for a square, and its text's `color`.
+pub(super) fn close_button(
+    theme: &'static Theme,
+    id: &'static str,
+    name: &'static str,
+    side: f32,
+    color: u32,
+) -> Stateful<Div> {
+    beside_segmented(button_base(theme, id, name, true))
+        .w(px(side))
+        .px_0()
+        .bg(rgb(theme.button))
+        .cursor_pointer()
+        .hover(move |style| style.bg(rgb(theme.button_hover)))
+        .active(move |style| style.bg(rgb(theme.button_active)))
+        .child(icons::CLOSE.paint(color))
 }
 
 pub(super) fn tool_button(

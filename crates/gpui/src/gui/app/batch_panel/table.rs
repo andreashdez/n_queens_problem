@@ -329,9 +329,8 @@ impl NQueensApp {
         let open = self.is_open(menu);
         let toggle = tool_button(theme, "batch-more", name, icons::MORE, true, open)
             .debug_selector(move || format!("batch-more-{seed}"))
-            .w(px(MORE_WIDTH))
-            .h(px(24.0))
-            .px_1();
+            .size(px(MORE_WIDTH))
+            .px_0();
         div()
             .id(("batch-run", seed))
             .role(Role::ListItem)

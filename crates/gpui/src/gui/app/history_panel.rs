@@ -149,6 +149,9 @@ fn metrics(
         ))
 }
 
+/// The height of the boxes for picking A and B, and of the buttons beside them.
+const BOX_HEIGHT: f32 = 26.0;
+
 impl NQueensApp {
     pub(super) fn comparison_strip(
         &self,
@@ -184,7 +187,7 @@ impl NQueensApp {
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_1()
-                .h(px(26.0))
+                .h(px(BOX_HEIGHT))
                 .items_center()
                 .justify_center()
                 .rounded_md()
@@ -227,6 +230,8 @@ impl NQueensApp {
                     pair,
                     false,
                 )
+                .h(px(BOX_HEIGHT))
+                .px(px(5.0))
                 .hint(theme, "Swap A and B")
                 .when(pair, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| {
@@ -245,7 +250,9 @@ impl NQueensApp {
                     picked,
                     false,
                 )
-                .when(width >= 420.0, |button| button.child("Reset"))
+                .h(px(BOX_HEIGHT))
+                .px(px(5.0))
+                .when(width >= 420.0, |button| button.px(px(7.0)).child("Reset"))
                 .hint(theme, "Reset comparison without deleting any runs")
                 .when(picked, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| {
@@ -398,6 +405,8 @@ impl NQueensApp {
         let idle = self.is_idle();
         let name = format!("Rerun run {id}");
         let rerun = tool_button(theme, "history-rerun", name, icons::REPLAY, idle, false)
+            .size(px(BOX_HEIGHT))
+            .px_0()
             .debug_selector(move || format!("rerun-{id}"))
             .hint(
                 theme,
@@ -414,6 +423,8 @@ impl NQueensApp {
         let name = format!("More actions for run {id}");
         let open = self.is_open(menu);
         let toggle = tool_button(theme, "history-more", name, icons::MORE, true, open)
+            .size(px(BOX_HEIGHT))
+            .px_0()
             .debug_selector(move || format!("more-{id}"));
         let more = self.dropdown(
             menu,

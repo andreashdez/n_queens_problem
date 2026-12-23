@@ -12,7 +12,7 @@ use gpui::{
 use super::{
     Direction, Hinted, Hints, NQueensApp, Theme,
     keys::{self, ResetSidebar, StepSidebar},
-    toolbar::{TOOLBAR_HEIGHT, button_base, icons},
+    toolbar::{TOOLBAR_HEIGHT, close_button},
 };
 use crate::gui::widgets::{beside_segmented, control};
 
@@ -231,14 +231,7 @@ impl NQueensApp {
                     .ml_auto(),
             )
             .child(
-                beside_segmented(button_base(theme, id, hint, true))
-                    .w(px(HEADER_HEIGHT))
-                    .px_0()
-                    .bg(rgb(theme.button))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(rgb(theme.button_hover)))
-                    .active(move |style| style.bg(rgb(theme.button_active)))
-                    .child(icons::CLOSE.paint(theme.text))
+                close_button(theme, id, hint, HEADER_HEIGHT, theme.text)
                     .visual_hint(theme, hint)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.toggle_panel(panel, window, cx);

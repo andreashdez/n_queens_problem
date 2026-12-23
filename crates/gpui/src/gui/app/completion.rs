@@ -7,8 +7,11 @@ use n_queens_problem::{Solver, ga::StopReason, run::RunConfig};
 
 use super::{
     Direction, Hinted, NQueensApp, Panel, Setting, SideTab, Slot, Theme, compact_button,
-    group_digits,
+    group_digits, toolbar::close_button,
 };
+
+/// The height these buttons' text gives them.
+const BUTTON_HEIGHT: f32 = 21.5;
 
 /// Use the same steps and upper bounds as the settings panel, including for
 /// limits typed between two of the steps.
@@ -107,7 +110,7 @@ impl NQueensApp {
                 .ml_auto()
                 .flex()
                 .flex_shrink_0()
-                .items_center()
+                .items_stretch()
                 .gap_1()
                 .child(next.text_xs())
                 .child(
@@ -122,15 +125,18 @@ impl NQueensApp {
                         }),
                 )
                 .child(
-                    compact_button(theme, "dismiss-result", "×", true)
-                        .aria_label("Hide result actions")
-                        .text_xs()
-                        .debug_selector(|| "dismiss-result".to_owned())
-                        .hint(theme, "Hide these buttons and keep the result")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.show_result = false;
-                            cx.notify();
-                        })),
+                    close_button(
+                        theme,
+                        "dismiss-result",
+                        "Hide result actions",
+                        BUTTON_HEIGHT,
+                        theme.muted_text,
+                    )
+                    .hint(theme, "Hide these buttons and keep the result")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_result = false;
+                        cx.notify();
+                    })),
                 ),
         )
     }

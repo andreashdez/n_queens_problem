@@ -193,9 +193,10 @@ impl NQueensApp {
         )
         .aria_toggled(self.chart_view.shown.restarts.into())
         .h_full()
-        .px_1()
+        // As wide as the headings are tall, with the icon alone.
+        .px(px(3.0))
         .text_xs()
-        .when(width >= 420.0, |button| button.child("Restarts"))
+        .when(width >= 420.0, |button| button.px_1().child("Restarts"))
         .hint(
             theme,
             "Toggle restart markers · T and ⇧T pin the next and previous restart · \
@@ -318,7 +319,6 @@ impl NQueensApp {
                     .and_then(|i| self.history.get(i))
                     .copied();
                 tool_button(theme, id, hint, icon, next.is_some(), false)
-                    .px_1()
                     .visual_hint(theme, hint)
                     .when_some(next, |button, sample| {
                         button.on_click(
@@ -403,7 +403,6 @@ impl NQueensApp {
             // The callers round the corners at the strip's ends.
             tool_button(theme, id, hint, icon, enabled, false)
                 .rounded_none()
-                .px_1()
                 .visual_hint(theme, hint)
                 .when(enabled, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| {
