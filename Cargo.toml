@@ -21,9 +21,10 @@ gpui = "0.3.0"
 # gpui 0.3 moved the platform backends out of `gpui`; this crate picks the one for
 # the target. `font-kit` is the macOS text system (without it nothing is drawn), and
 # `runtime_shaders` compiles the Metal shaders at startup, so building needs only the
-# Command Line Tools instead of a full Xcode install.
+# Command Line Tools instead of a full Xcode install. `wayland` and `x11` are the Linux
+# backends: without either, the app builds and starts but never opens a window.
 # The default features only add web worker threads, which need nightly Rust.
-gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders", "wayland", "x11"] }
 # rand's source of random seeds, which has to be told that it runs in a browser.
 getrandom = { version = "0.4", features = ["wasm_js"] }
 # Storage, downloads and the Reduce Motion preference in a browser.
