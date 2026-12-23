@@ -188,6 +188,17 @@ open target/release/bundle/N-Queens.app
 
 The script builds the release binary, wraps it with an `Info.plist` and `assets/AppIcon.icns` in `target/release/bundle/N-Queens.app`, and signs the bundle ad hoc. Drag the app into `/Applications` to keep it. The board and app icon share the Bold queen in `assets/queen.svg`. After editing the SVG, run `swift scripts/make-icon.swift` to regenerate the icon before bundling.
 
+### In a browser
+
+The app also runs in a browser with WebGPU or WebGL2. Install [Trunk](https://trunk-rs.github.io/trunk/), then serve the page at <http://localhost:8080/>:
+
+```bash
+cd crates/gpui
+trunk serve --release
+```
+
+`trunk build --release` writes the page to `target/web/`, ready for any static web host. The browser build is single-threaded: the solver takes turns with the window, so searches run slower than on the desktop, and a batch runs one seed at a time. It does not yet save settings or history, export CSV files, or paste into fields.
+
 ## Library
 
 ```rust

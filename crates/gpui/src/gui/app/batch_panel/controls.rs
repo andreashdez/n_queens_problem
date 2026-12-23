@@ -1,11 +1,12 @@
 //! The execution bar stays within reach even at the bottom of a long batch.
 
-use std::{fs, time::Instant};
+use std::fs;
 
 use gpui::{
     Context, Div, FontWeight, Role, Stateful, Window, canvas, div, fill, prelude::*, px, rgb,
 };
 use n_queens_problem::Solver;
+use web_time::Instant;
 
 use super::{BATCH_POLL, Batch, NQueensApp, Theme, run_count};
 use crate::gui::{

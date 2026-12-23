@@ -11,7 +11,9 @@ use super::{NQueensApp, driver::LIVE_PRIORITY};
 
 /// Bound the active run's snapshots, including lazily calculated conflicts.
 const CACHE_BYTES: usize = 8 * 1024 * 1024;
-const REBUILD_SLICE: Duration = Duration::from_millis(12);
+/// Shorter in a browser, where the rebuild holds up the window.
+const REBUILD_SLICE: Duration =
+    Duration::from_millis(if cfg!(target_family = "wasm") { 8 } else { 12 });
 
 #[derive(Default)]
 pub(super) struct Timeline {

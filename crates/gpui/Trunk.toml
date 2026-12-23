@@ -1,0 +1,7 @@
+[build]
+dist = "../../target/web"
+# Relative paths, so the page also works from a subdirectory of a host.
+public_url = "./"
+
+[watch]
+watch = ["src", "index.html", "Cargo.toml", "../solver/src", "../../assets"]

@@ -1,12 +1,10 @@
 //! Short visual transitions between reports from the same run. Solver state,
 //! inspection and history always use the latest complete board.
 
-use std::{
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{rc::Rc, time::Duration};
 
 use n_queens_problem::{ga::StopReason, run::Progress};
+use web_time::Instant;
 
 // Finish a slide before the next report at 10 steps per second.
 const SLIDE: Duration = Duration::from_millis(90);

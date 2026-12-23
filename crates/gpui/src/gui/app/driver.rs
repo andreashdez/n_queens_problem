@@ -5,21 +5,21 @@
 //! plays or takes a step, or [`Phase::Paused`] while it waits. Pausing hands the run
 //! back to the app, so a paused run costs nothing.
 
-use std::{
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{rc::Rc, time::Duration};
 
 use gpui::{AsyncApp, Context, Priority, Task, WeakEntity};
 use n_queens_problem::{
     ga::StopReason,
     run::{Progress, Run, RunConfig, Sample},
 };
+use web_time::Instant;
 
 use super::{ChartTab, NQueensApp, Samples, Timeline};
 
 /// Solver time per slice; about one frame, so progress redraws at roughly display rate.
-const SLICE_BUDGET: Duration = Duration::from_millis(16);
+/// In a browser the solver shares its thread with the window, which gets the other half.
+const SLICE_BUDGET: Duration =
+    Duration::from_millis(if cfg!(target_family = "wasm") { 8 } else { 16 });
 /// How often a speed-limited run checks whether it may take more steps.
 pub(super) const PACE_TICK: Duration = Duration::from_millis(16);
 /// The board on screen goes before a batch, whose workers take every core.

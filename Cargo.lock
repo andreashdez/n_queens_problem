@@ -1675,9 +1675,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 6.0.0",
  "rand_core 0.10.1",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2038,7 +2040,6 @@ dependencies = [
  "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm_thread",
  "web-sys",
  "web-time",
 ]
@@ -2137,7 +2138,6 @@ dependencies = [
  "futures",
  "parking_lot",
  "rand 0.9.5",
- "wasm_thread",
  "web-time",
 ]
 
@@ -3009,6 +3009,7 @@ dependencies = [
  "rand 0.10.4",
  "rayon",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -3028,6 +3029,7 @@ dependencies = [
 name = "n_queens_problem_gpui"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.3",
  "gpui",
  "gpui_platform",
  "log",
@@ -3038,6 +3040,7 @@ dependencies = [
  "serde",
  "serde_json",
  "simple_logger",
+ "web-time",
 ]
 
 [[package]]
@@ -5548,18 +5551,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "wasm_thread"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7516db7f32decdadb1c3b8deb1b7d78b9df7606c5cc2f6241737c2ab3a0258e"
-dependencies = [
- "futures",
- "js-sys",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]

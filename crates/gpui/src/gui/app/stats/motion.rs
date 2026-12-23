@@ -1,8 +1,9 @@
 //! Only live reports start transitions. The numbers always show the exact step.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use n_queens_problem::run::Progress;
+use web_time::Instant;
 
 use super::{NQueensApp, fraction};
 use crate::gui::app::driver::Speed;

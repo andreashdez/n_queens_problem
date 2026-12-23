@@ -6,13 +6,11 @@ mod results;
 mod summary;
 pub(super) mod table;
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
 
 use gpui::{Context, PromptLevel, ScrollHandle, SharedString, Task, Window};
 use n_queens_problem::run::{RunConfig, RunError};
+use web_time::Instant;
 
 use super::NQueensApp;
 use crate::gui::{

@@ -2,3 +2,5 @@
 # Pinned so new clippy lints or rustc changes arrive only when this is bumped.
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
+# For the browser build of the app.
+targets = ["wasm32-unknown-unknown"]

@@ -20,8 +20,9 @@ use n_queens_problem::{
 
 /// The batch sizes to pick from.
 pub const RUN_COUNTS: [usize; 5] = [5, 10, 20, 50, 100];
-/// Solver time before a worker checks for cancellation and gives up its thread.
-const SLICE: Duration = Duration::from_millis(20);
+/// Solver time before a worker checks for cancellation and gives up its thread, which
+/// in a browser is the one that draws the window.
+const SLICE: Duration = Duration::from_millis(if cfg!(target_family = "wasm") { 8 } else { 20 });
 
 /// How one run of a batch ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

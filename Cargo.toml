@@ -22,7 +22,12 @@ gpui = "0.3.0"
 # the target. `font-kit` is the macOS text system (without it nothing is drawn), and
 # `runtime_shaders` compiles the Metal shaders at startup, so building needs only the
 # Command Line Tools instead of a full Xcode install.
-gpui_platform = { version = "0.3.0", features = ["font-kit", "runtime_shaders"] }
+# The default features only add web worker threads, which need nightly Rust.
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+# rand's source of random seeds, which has to be told that it runs in a browser.
+getrandom = { version = "0.4", features = ["wasm_js"] }
+# `std::time` with an `Instant` that also works in a browser, where the one in std panics.
+web-time = "1.1"
 criterion = "0.8"
 proptest = "1.11"
 # Native View menu checkmarks and the system Reduce Motion preference.

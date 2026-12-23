@@ -4,11 +4,9 @@
 //! [`Run::step_up_to`] with a frame-sized budget, and draws the [`Progress`] it gets
 //! back between slices. A paused run is simply one nobody is stepping.
 
-use std::{
-    error::Error,
-    fmt,
-    time::{Duration, Instant},
-};
+use std::{error::Error, fmt, time::Duration};
+
+use web_time::Instant;
 
 use crate::{
     Solver,

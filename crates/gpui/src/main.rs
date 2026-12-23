@@ -1,4 +1,4 @@
-//! Desktop GUI for the N-Queens solvers, built with gpui.
+//! Desktop and browser GUI for the N-Queens solvers, built with gpui.
 //!
 //! Pick a solver, board size, seed, and solver settings, then run, pause, or step.
 //! Solvers run on gpui's background executor in frame-sized slices, so the window
@@ -6,10 +6,10 @@
 //! size are saved between launches.
 
 mod gui;
+#[cfg(target_family = "wasm")]
+mod web;
 
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
-use log::LevelFilter;
-use simple_logger::SimpleLogger;
 
 use crate::gui::{
     app::{self, NQueensApp, Quit},
@@ -21,17 +21,26 @@ const DEFAULT_WINDOW: (f32, f32) = (1220.0, 920.0);
 /// shrinks to fit, and the sidebar folds into a drawer.
 const MIN_WINDOW: (f32, f32) = (640.0, 700.0);
 
-fn main() {
+#[cfg(not(target_family = "wasm"))]
+fn application() -> gpui::Application {
     // Warnings and errors print to the terminal; `RUST_LOG=info` adds solver progress.
-    if let Err(error) = SimpleLogger::new()
-        .with_level(LevelFilter::Warn)
+    if let Err(error) = simple_logger::SimpleLogger::new()
+        .with_level(log::LevelFilter::Warn)
         .env()
         .init()
     {
         eprintln!("failed to start logging: {error}");
     }
+    gpui_platform::application()
+}
 
-    gpui_platform::application().run(|cx: &mut App| {
+#[cfg(target_family = "wasm")]
+use web::application;
+
+fn main() {
+    application().run(|cx: &mut App| {
+        #[cfg(target_family = "wasm")]
+        web::load_fonts(cx);
         #[cfg(target_os = "macos")]
         cx.set_reduce_motion(
             objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),
@@ -73,7 +82,7 @@ fn main() {
         // gpui 0.3 opens windows asynchronously.
         cx.spawn(async move |cx| {
             if let Err(error) = window.await {
-                eprintln!("failed to open window: {error}");
+                log::error!("failed to open window: {error}");
                 cx.update(|cx| cx.quit());
             }
         })
