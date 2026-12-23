@@ -134,12 +134,13 @@ pub(super) fn labels(board: &BoardView, bounds: Bounds<Pixels>, window: &mut Win
     let theme = board.theme;
     for axis in axes(board) {
         for (number, offset, active) in axis.ticks(board.viewport, bounds.size.width.into()) {
-            // Center the labels in the gutters outside the five-pixel frame.
+            // Center the labels in the gutters outside the five-pixel frame, with the
+            // rows' far enough out to keep a highlighted four-digit number off it.
             let center = bounds.origin
                 + if axis.columns {
                     point(px(offset), px(-15.0))
                 } else {
-                    point(px(-22.0), px(offset))
+                    point(px(-24.0), px(offset))
                 };
             let ink = if active { theme.text } else { theme.muted_text };
             let label = shape(number.to_string(), px(11.0), rgb(ink), window);
