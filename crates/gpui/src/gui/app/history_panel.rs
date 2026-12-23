@@ -37,10 +37,10 @@ const fn slot_text(slot: Slot, theme: &Theme) -> u32 {
 }
 
 fn badge(entry: &Entry, theme: &Theme) -> (Div, &'static str, Rgba) {
-    let (label, color) = match entry.progress.stop_reason {
-        None => ("Unfinished", rgb(theme.muted_text)),
-        Some(reason) => outcome(reason, theme),
-    };
+    let (label, color) = entry.progress.stop_reason.map_or_else(
+        || ("Unfinished", rgb(theme.muted_text)),
+        |reason| outcome(reason, theme),
+    );
     let marker = match entry.progress.stop_reason {
         Some(StopReason::Solved) => div().child(icons::CHECK.paint(theme.solved)),
         Some(StopReason::Unsolvable) => div().child(icons::CLOSE.paint(theme.error)),
@@ -158,6 +158,55 @@ fn metrics(
 const BOX_HEIGHT: f32 = 26.0;
 
 impl NQueensApp {
+    /// The box for the run picked as A or B. Clicking it removes the pick.
+    fn comparison_slot(
+        &self,
+        slot: Slot,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let selection = self.runs.picked(slot);
+        let name = slot.label();
+        let (color, ink) = if selection.is_some() {
+            (slot_color(slot, theme), slot_text(slot, theme))
+        } else {
+            (theme.muted_text, theme.muted_text)
+        };
+        let label = selection.map_or_else(
+            || format!("{name} · Pick a run"),
+            |id| format!("{name} · #{id}"),
+        );
+        let hint = selection.map_or_else(
+            || format!("Click {name} on a run to select it"),
+            |id| format!("Remove run #{id} from {name}"),
+        );
+        let id = ("compare-slot", slot as usize);
+        let picked = selection.is_some();
+        control(div().id(id), theme, Role::Button, hint.clone(), picked)
+            .debug_selector(move || format!("compare-{name}"))
+            .flex()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap_1()
+            .h(px(BOX_HEIGHT))
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .px_1()
+            .text_xs()
+            .text_color(rgb(ink))
+            .bg(rgb(color).alpha(0.12))
+            .visual_hint(theme, hint)
+            .child(div().truncate().child(label))
+            .when_some(selection, |chip, id| {
+                chip.cursor_pointer()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .hover(move |style| style.bg(rgb(color).alpha(0.22)))
+                    .child(icons::CLOSE.paint(ink))
+                    .on_click(cx.listener(move |this, _, _, cx| this.pick_run(slot, id, cx)))
+            })
+    }
+
     pub(super) fn comparison_strip(
         &self,
         width: f32,
@@ -168,48 +217,6 @@ impl NQueensApp {
         let picked = Slot::BOTH
             .into_iter()
             .any(|slot| self.runs.picked(slot).is_some());
-        let chip = |slot: Slot| {
-            let selection = self.runs.picked(slot);
-            let name = slot.label();
-            let (color, ink) = if selection.is_some() {
-                (slot_color(slot, theme), slot_text(slot, theme))
-            } else {
-                (theme.muted_text, theme.muted_text)
-            };
-            let label = selection.map_or_else(
-                || format!("{name} · Pick a run"),
-                |id| format!("{name} · #{id}"),
-            );
-            let hint = selection.map_or_else(
-                || format!("Click {name} on a run to select it"),
-                |id| format!("Remove run #{id} from {name}"),
-            );
-            let id = ("compare-slot", slot as usize);
-            let picked = selection.is_some();
-            control(div().id(id), theme, Role::Button, hint.clone(), picked)
-                .debug_selector(move || format!("compare-{name}"))
-                .flex()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap_1()
-                .h(px(BOX_HEIGHT))
-                .items_center()
-                .justify_center()
-                .rounded_md()
-                .px_1()
-                .text_xs()
-                .text_color(rgb(ink))
-                .bg(rgb(color).alpha(0.12))
-                .visual_hint(theme, hint)
-                .child(div().truncate().child(label))
-                .when_some(selection, |chip, id| {
-                    chip.cursor_pointer()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .hover(move |style| style.bg(rgb(color).alpha(0.22)))
-                        .child(icons::CLOSE.paint(ink))
-                        .on_click(cx.listener(move |this, _, _, cx| this.pick_run(slot, id, cx)))
-                })
-        };
         div()
             .debug_selector(|| "comparison-strip".to_owned())
             .flex()
@@ -225,7 +232,7 @@ impl NQueensApp {
                     .text_color(rgb(theme.muted_text))
                     .child("Compare"),
             )
-            .child(chip(Slot::A))
+            .child(self.comparison_slot(Slot::A, theme, cx))
             .child(
                 tool_button(
                     theme,
@@ -245,7 +252,7 @@ impl NQueensApp {
                     }))
                 }),
             )
-            .child(chip(Slot::B))
+            .child(self.comparison_slot(Slot::B, theme, cx))
             .child(
                 tool_button(
                     theme,

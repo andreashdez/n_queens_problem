@@ -102,10 +102,12 @@ impl NQueensApp {
         }
     }
 
-    pub(super) fn close_drawer(&mut self) -> bool {
+    /// Closes the drawer, and returns whether one was open.
+    pub(super) fn close_drawer(&mut self, cx: &mut Context<Self>) -> bool {
         let open = !self.focus_mode && self.drawer.take().is_some();
         if open {
             keys::check_view_menu(self);
+            cx.notify();
         }
         open
     }
@@ -119,7 +121,7 @@ impl NQueensApp {
         if !self.shows(panel) {
             self.reveal_panel(panel, cx);
         } else if self.is_compact() {
-            self.close_drawer();
+            self.close_drawer(cx);
         } else {
             match panel {
                 Panel::Controls => self.panels.controls_hidden = true,
