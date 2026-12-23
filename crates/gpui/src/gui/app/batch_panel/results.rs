@@ -203,7 +203,7 @@ impl NQueensApp {
         let summary = if batch.shown.is_some() {
             summary.child(self.batch_summary(width, theme, cx))
         } else {
-            summary.border_t_1().border_color(rgb(theme.button)).mt_1()
+            summary.border_t_1().border_color(rgb(theme.button)).mt(px(10.0))
                 .child(div().flex().items_center().gap_2().py_1().text_sm()
                     .child(icons::BATCH.paint(theme.changed_text))
                     .child("Compare consecutive seeds"))

@@ -100,6 +100,7 @@ impl NQueensApp {
             .items_center()
             .gap_1()
             .h(px(24.0))
+            .mt_1()
             .rounded_md()
             .cursor_pointer()
             .hover(|style| style.bg(rgb(theme.button_hover)))
@@ -125,8 +126,8 @@ impl NQueensApp {
                     .child(format!("{runs} {}", if runs == 1 { "run" } else { "runs" })),
             );
         div()
-            .border_t_1()
-            .border_color(rgb(theme.button))
+            .mt_1()
+            .child(div().h(px(1.0)).bg(rgb(theme.button)))
             .child(heading)
             .when(!collapsed, |section| {
                 section.child(self.batch_bars(title, theme, cx))

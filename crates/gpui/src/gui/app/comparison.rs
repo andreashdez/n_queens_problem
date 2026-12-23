@@ -199,11 +199,12 @@ impl NQueensApp {
             .text_xs()
             .line_height(px(16.0))
             .whitespace_nowrap()
-            .child(comparison_notes(pair, theme));
+            .child(comparison_notes(pair, theme))
+            .child(div().h(px(1.0)).my_1().bg(rgb(theme.button)));
         if changes.is_empty() {
             return panel.child(
                 div()
-                    .h(px(24.0))
+                    .h(px(20.0))
                     .flex()
                     .items_center()
                     .text_color(rgb(theme.muted_text))
@@ -218,7 +219,7 @@ impl NQueensApp {
         let header = control(header, theme, role, "Setting differences", true)
             .aria_expanded(!collapsed)
             .debug_selector(|| "comparison-disclosure".to_owned())
-            .h(px(24.0))
+            .h(px(20.0))
             .font_weight(FontWeight::SEMIBOLD)
             .rounded_md()
             .cursor_pointer()
@@ -275,8 +276,9 @@ impl NQueensApp {
                 .role(Role::ListItem)
                 .aria_label(format!("{}: A {a}, B {b}", change.name))
                 .h(px(ROW_HEIGHT))
-                .border_t_1()
-                .border_color(rgb(theme.button).alpha(0.6))
+                .when(index > 0, |row| {
+                    row.border_t_1().border_color(rgb(theme.button).alpha(0.6))
+                })
                 .visual_hint(theme, format!("{}\nA: {a}\nB: {b}", change.name))
                 .child(
                     div()
@@ -337,37 +339,33 @@ fn comparison_notes(pair: [&Entry; 2], theme: &'static Theme) -> Div {
         details.push_str(&warning);
     }
     let warning = || div().flex_shrink_0().text_color(rgb(theme.warning));
-    div()
-        .h(px(21.0))
-        .border_b_1()
-        .border_color(rgb(theme.button))
-        .child(
-            div()
-                .id("comparison-notes")
-                .debug_selector(|| "comparison-notes".to_owned())
-                .flex()
-                .h_full()
-                .items_center()
-                .gap_2()
-                .text_size(px(11.0))
-                .text_color(rgb(theme.muted_text))
-                .hint(theme, details)
-                .child(div().flex_1().min_w(px(0.0)).truncate().child(seeds))
-                .when(a.config.size != b.config.size, |row| {
-                    row.child(
-                        warning()
-                            .debug_selector(|| "comparison-size-warning".to_owned())
-                            .child("Board sizes differ"),
-                    )
-                })
-                .when(a.config.solver != b.config.solver, |row| {
-                    row.child(
-                        warning()
-                            .debug_selector(|| "comparison-solver-warning".to_owned())
-                            .child("Epochs ≠ passes"),
-                    )
-                }),
-        )
+    div().h(px(16.0)).child(
+        div()
+            .id("comparison-notes")
+            .debug_selector(|| "comparison-notes".to_owned())
+            .flex()
+            .h_full()
+            .items_center()
+            .gap_2()
+            .text_size(px(11.0))
+            .text_color(rgb(theme.muted_text))
+            .hint(theme, details)
+            .child(div().flex_1().min_w(px(0.0)).truncate().child(seeds))
+            .when(a.config.size != b.config.size, |row| {
+                row.child(
+                    warning()
+                        .debug_selector(|| "comparison-size-warning".to_owned())
+                        .child("Board sizes differ"),
+                )
+            })
+            .when(a.config.solver != b.config.solver, |row| {
+                row.child(
+                    warning()
+                        .debug_selector(|| "comparison-solver-warning".to_owned())
+                        .child("Epochs ≠ passes"),
+                )
+            }),
+    )
 }
 
 #[cfg(test)]
