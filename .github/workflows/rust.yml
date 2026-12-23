@@ -90,7 +90,9 @@ jobs:
   publish:
     name: Publish to GitHub Pages
     if: github.event_name == 'push'
-    needs: [ci, linux, web]
+    # Not the macOS job: GitHub is sometimes short of macOS runners, and the page does
+    # not need one.
+    needs: [linux, web]
     runs-on: ubuntu-latest
     permissions:
       pages: write
