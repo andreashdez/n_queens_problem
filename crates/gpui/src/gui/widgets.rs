@@ -317,10 +317,10 @@ pub fn segment(
     }
 }
 
-/// Sizes `button` to stand on one line with a [`segmented`] control: [`compact`], with
-/// the strip's 2 px padding added, so the two are as tall.
+/// Sizes `button` to stand on one line with a [`segmented`] control: [`compact`], and as
+/// tall as the strip in a row that stretches its items.
 pub fn beside_segmented(button: Stateful<Div>) -> Stateful<Div> {
-    compact(button).py(px(2.0))
+    compact(button).h_auto()
 }
 
 /// A compact button with the same height as the other compact controls.

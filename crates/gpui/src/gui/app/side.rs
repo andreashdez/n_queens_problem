@@ -5,6 +5,7 @@ use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
 
 use super::{
     LOCKED_TIP, NQueensApp, Panel, SideTab,
+    panels::HEADER_HEIGHT,
     toolbar::{button_base, icons, tool_button},
 };
 use crate::gui::{
@@ -20,6 +21,13 @@ impl NQueensApp {
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
+        let labeled = width >= 440.0;
+        let action = self
+            .render_side_action(labeled, theme, cx)
+            // An icon alone is square, but gives way first if the font is wide.
+            .when(!labeled, |action| {
+                action.w(px(HEADER_HEIGHT)).min_w(px(0.0)).flex_shrink_1()
+            });
         let panel = div()
             .debug_selector(|| "controls-panel".to_owned())
             .flex_shrink_1()
@@ -33,7 +41,7 @@ impl NQueensApp {
             .child(Self::panel_header(
                 Panel::Controls,
                 self.render_side_tabs(theme, cx),
-                self.render_side_action(width >= 440.0, theme, cx),
+                action,
                 theme,
                 cx,
             ))

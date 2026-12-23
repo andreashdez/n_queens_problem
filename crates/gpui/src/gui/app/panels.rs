@@ -10,12 +10,14 @@ use gpui::{
 };
 
 use super::{
-    Direction, Hinted, Hints, NQueensApp, Theme, compact_button,
+    Direction, Hinted, Hints, NQueensApp, Theme,
     keys::{self, ResetSidebar, StepSidebar},
-    toolbar::TOOLBAR_HEIGHT,
+    toolbar::{TOOLBAR_HEIGHT, button_base, icons},
 };
 use crate::gui::widgets::{beside_segmented, control};
 
+/// The height the tabs give a panel's header, for square buttons beside them.
+pub(super) const HEADER_HEIGHT: f32 = 28.5;
 pub(super) const PADDING: f32 = 16.0;
 pub(super) const BOTH_EDGES: f32 = 2.0 * PADDING;
 pub(super) const SIDEBAR_GAP: f32 = 24.0;
@@ -217,7 +219,7 @@ impl NQueensApp {
         div()
             .flex()
             .flex_shrink_0()
-            .items_center()
+            .items_stretch()
             .gap_1()
             .child(tabs)
             .child(
@@ -229,9 +231,14 @@ impl NQueensApp {
                     .ml_auto(),
             )
             .child(
-                compact_button(theme, id, "×", true)
-                    .aria_label(hint)
-                    .debug_selector(move || id.to_owned())
+                beside_segmented(button_base(theme, id, hint, true))
+                    .w(px(HEADER_HEIGHT))
+                    .px_0()
+                    .bg(rgb(theme.button))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(rgb(theme.button_hover)))
+                    .active(move |style| style.bg(rgb(theme.button_active)))
+                    .child(icons::CLOSE.paint(theme.text))
                     .visual_hint(theme, hint)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.toggle_panel(panel, window, cx);
