@@ -61,22 +61,21 @@ pub(super) fn layout(
             .h(px(23.0))
             .px_1()
             .gap_2()
-            .text_size(px(11.0))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_xs()
             .text_color(rgb(theme.muted_text))
             .child(label)
             .child(div().flex_1().h(px(1.0)).bg(rgb(theme.button)))
     };
     let list = list.w(px(394.0)).p_2().children(items.by_ref().take(first));
     let mut line = || div().flex().gap_1().children(items.by_ref().take(COLUMNS));
-    list.child(heading("WINDOW THEME"))
+    list.child(heading("Window theme"))
         .child(line())
-        .child(heading("BOARD THEME"))
+        .child(heading("Board theme"))
         .child(line())
         .child(line().mt_1())
-        .child(heading("QUEEN STYLE"))
+        .child(heading("Queen style"))
         .child(line())
-        .child(heading("DISPLAY"))
+        .child(heading("Display"))
         .children(items)
 }
 

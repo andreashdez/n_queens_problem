@@ -17,7 +17,7 @@ use crate::gui::{
     hints::Hinted,
     history::{CAPACITY, Entry, Slot},
     theme::Theme,
-    widgets::{board_size, control, format_elapsed, group_digits, selection_bar},
+    widgets::{ROW_LABEL, board_size, control, format_elapsed, group_digits, selection_bar},
 };
 pub(super) use actions::HistoryAction;
 use sparkline::sparkline;
@@ -216,7 +216,7 @@ impl NQueensApp {
             .border_color(rgb(theme.button))
             .child(
                 div()
-                    .text_xs()
+                    .text_size(px(ROW_LABEL))
                     .text_color(rgb(theme.muted_text))
                     .child("Compare"),
             )

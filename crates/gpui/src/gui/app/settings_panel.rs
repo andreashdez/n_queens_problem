@@ -10,7 +10,7 @@ use crate::gui::{
     hints::Hinted,
     settings::{Section, Setting},
     theme::Theme,
-    widgets::{board_size, control, group_digits, segment},
+    widgets::{ROW_LABEL, board_size, control, group_digits, segment},
 };
 
 pub(super) const ROW_HEIGHT: f32 = 30.0;
@@ -27,7 +27,7 @@ pub(super) fn row(theme: &Theme, name: &'static str, control: impl IntoElement) 
             div()
                 .w(px(130.0))
                 .flex_shrink_0()
-                .text_size(px(13.0))
+                .text_size(px(ROW_LABEL))
                 .text_color(rgb(theme.muted_text))
                 .child(name),
         )
@@ -308,7 +308,7 @@ impl NQueensApp {
                 .justify_center()
                 .h_full()
                 .whitespace_nowrap()
-                .text_size(px(12.0))
+                .text_sm()
                 .hint(theme, hint)
                 .on_click(cx.listener(move |this, _, _, cx| this.select_solver(solver, cx)))
         });

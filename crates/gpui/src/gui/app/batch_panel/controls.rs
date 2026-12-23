@@ -18,7 +18,7 @@ use crate::gui::{
     batch::{self, RUN_COUNTS},
     export,
     hints::Hinted,
-    widgets::{group_digits, label, segmented, tab_segment},
+    widgets::{ROW_LABEL, group_digits, label, segmented, tab_segment},
 };
 
 impl Batch {
@@ -160,7 +160,11 @@ impl NQueensApp {
                     .flex()
                     .items_center()
                     .gap_4()
-                    .child(label(theme, "Runs").min_w(px(60.0)))
+                    .child(
+                        label(theme, "Runs")
+                            .text_size(px(ROW_LABEL))
+                            .min_w(px(60.0)),
+                    )
                     .child(selector),
             )
             .child(

@@ -30,7 +30,7 @@ impl NQueensApp {
         };
         let last = batch::seed_at(config.seed, total - 1);
         let seeds: SharedString = format!(
-            "Seeds {} – {}{}",
+            "Seeds {}–{}{}",
             group_digits(config.seed),
             group_digits(last),
             if last < config.seed { " (wraps)" } else { "" }
@@ -304,7 +304,7 @@ fn stat_cell(
         .flex_col()
         .items_center()
         .whitespace_nowrap()
-        .child(label)
+        .child(div().text_xs().child(label))
         .child(
             div()
                 .flex()
@@ -392,6 +392,7 @@ fn stats(summary: &Summary, median: &'static str, width: f32, theme: &'static Th
                 .pt_1()
                 .flex()
                 .justify_between()
+                .text_xs()
                 .child("Best conflicts")
                 .child(div().text_color(rgb(theme.text)).child(conflicts)),
         )

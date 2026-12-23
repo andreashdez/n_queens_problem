@@ -392,6 +392,9 @@ pub fn selection_bar(theme: &Theme) -> Div {
         .bg(rgb(theme.accent))
 }
 
+/// The text size of a label at the start of a row of controls, in pixels.
+pub const ROW_LABEL: f32 = 13.0;
+
 pub fn label(theme: &Theme, text: impl Into<SharedString>) -> Div {
     div()
         .text_sm()
