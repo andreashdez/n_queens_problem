@@ -19,7 +19,7 @@ jobs:
     runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install the toolchain from rust-toolchain.toml
       run: rustup toolchain install
     - name: Cache Rust dependencies and build output
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install the toolchain from rust-toolchain.toml
       run: rustup toolchain install
     - name: Cache Rust dependencies and build output
@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install the toolchain from rust-toolchain.toml
       run: rustup toolchain install
     - name: Cache Rust dependencies and build output
@@ -92,7 +92,7 @@ jobs:
       actions: read
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install the toolchain from rust-toolchain.toml
       run: rustup toolchain install
     - name: Cache Rust dependencies and build output
