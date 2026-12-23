@@ -45,6 +45,17 @@ pub(super) fn row(theme: &Theme, name: &'static str, control: impl IntoElement) 
         )
 }
 
+/// The line between two sections, apart from both so that neither one's corners nor hover
+/// color reach it. Rows fill their height but a header has space around its title, so a
+/// line `after_rows` needs more room above it to look centered.
+fn section_separator(after_rows: bool, theme: &Theme) -> Div {
+    div()
+        .flex_shrink_0()
+        .h(px(1.0))
+        .when(after_rows, Styled::mt_2)
+        .bg(rgb(theme.button))
+}
+
 pub(super) fn read_only(value: impl Into<SharedString>, color: u32) -> Div {
     div()
         .flex_1()
@@ -96,8 +107,12 @@ impl NQueensApp {
     ) -> E {
         let config = &self.config;
         let defaults = RunConfig::new(config.solver, config.size, config.seed);
+        let mut after_rows = None;
         for &section in Section::for_solver(config.solver) {
             let expanded = self.expanded_sections.contains(&section);
+            if let Some(after_rows) = after_rows.replace(expanded) {
+                panel = panel.child(section_separator(after_rows, theme));
+            }
             panel = panel.child(self.section_header(section, expanded, &defaults, theme, cx));
             if !expanded {
                 continue;
@@ -185,9 +200,6 @@ impl NQueensApp {
             .h(px(28.0))
             .px_1()
             .rounded_md()
-            .when(section != Section::General, |row| {
-                row.mt_1().border_t_1().border_color(rgb(theme.button))
-            })
             .cursor_pointer()
             .hover(move |style| style.bg(rgb(theme.button)))
             .active(move |style| style.bg(rgb(theme.button_active)))

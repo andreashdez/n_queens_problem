@@ -137,6 +137,17 @@ pub(super) struct Row {
     pub(super) shortcut: Option<&'static str>,
 }
 
+/// `row` under a line centered between it and the row above. The line is outside the row,
+/// so the highlight cannot reach it.
+fn separated(row: Stateful<Div>, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .child(div().h(px(1.0)).my_1().bg(rgb(theme.button)))
+        .child(row)
+}
+
 /// `row` under the title of the group it starts.
 fn titled(title: SharedString, row: Stateful<Div>, theme: &Theme) -> Div {
     div()
@@ -344,9 +355,6 @@ impl NQueensApp {
                     .into_any_element();
             }
             let row_div = item
-                .when(which.starts_group(index), |row| {
-                    row.mt_1().border_t_1().border_color(rgb(theme.button))
-                })
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -403,6 +411,8 @@ impl NQueensApp {
             // Wrap a group title with its first item so scroll_to_item still uses row indices.
             if let Some(title) = self.group_title(which, index) {
                 titled(title, row_div, theme).into_any_element()
+            } else if which.starts_group(index) {
+                separated(row_div, theme).into_any_element()
             } else {
                 row_div.into_any_element()
             }
