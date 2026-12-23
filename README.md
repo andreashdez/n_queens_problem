@@ -2,6 +2,8 @@
 
 An app for placing N queens on an N×N board so that no two share a row, column, or diagonal. Watch a genetic algorithm or a min-conflicts search work on boards of up to 5,000×5,000, on the desktop or [in a browser](#in-a-browser). The UI is built with [GPUI](https://gpui.rs), Zed's GPU-accelerated UI framework. A command-line runner is included.
 
+**[Try it in your browser](https://andreashdez.com/n_queens_problem/)**
+
 This repository is a Cargo workspace with three crates:
 
 | Crate | Path | What it is |
@@ -192,7 +194,7 @@ The script builds the release binary, wraps it with an `Info.plist` and `assets/
 
 ### In a browser
 
-The app also runs in a browser with WebGPU or WebGL2. Install [Trunk](https://trunk-rs.github.io/trunk/), then serve the page at <http://localhost:8080/>:
+The app also runs in a browser with WebGPU or WebGL2. CI publishes the latest version from `main` to [GitHub Pages](https://andreashdez.com/n_queens_problem/). To build it yourself, install [Trunk](https://trunk-rs.github.io/trunk/), then serve the page at <http://localhost:8080/>:
 
 ```bash
 cd crates/gpui

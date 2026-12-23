@@ -81,6 +81,32 @@ jobs:
     # The runner comes with Node and Chrome.
     - name: Solve a board in Chrome
       run: node scripts/test-web.mjs
+    - name: Keep the tested page for publishing
+      if: github.event_name == 'push'
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: target/web
+
+  publish:
+    name: Publish to GitHub Pages
+    if: github.event_name == 'push'
+    needs: [ci, linux, web]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # Let a running deployment finish rather than leave the site half updated.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    steps:
+    - name: Deploy the page
+      id: deployment
+      uses: actions/deploy-pages@v5
 
   clippy-sarif:
     name: Clippy SARIF analysis
