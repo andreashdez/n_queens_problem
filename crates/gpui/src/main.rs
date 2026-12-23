@@ -19,6 +19,9 @@ use crate::gui::{
     store::Store,
 };
 
+/// Names the desktop entry that `scripts/install-linux.sh` installs, so that Linux
+/// desktops show its icon for the window.
+const APP_ID: &str = "dev.nqueens.app";
 const DEFAULT_WINDOW: (f32, f32) = (1220.0, 920.0);
 /// Half of a 1280×800 display, once the menu bar and title bar are counted. The board
 /// shrinks to fit, and the sidebar folds into a drawer.
@@ -80,6 +83,7 @@ fn main() {
                     ..Default::default()
                 }),
                 window_min_size: Some(size(px(MIN_WINDOW.0), px(MIN_WINDOW.1))),
+                app_id: Some(APP_ID.into()),
                 ..Default::default()
             },
             move |window, cx| cx.new(|cx| NQueensApp::new_in_window(window, cx, store, &saved)),

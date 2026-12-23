@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 100 100">
+  <!-- The Linux app icon: the design of scripts/make-icon.swift with a narrower margin.
+       It has no clipping or filters, which some launchers do not draw. -->
+  <defs>
+    <!-- Copied from queen.svg. -->
+    <g id="queen" transform="translate(2.5 6) scale(.93)" stroke-linejoin="round">
+      <path d="M20 33 L33 58 Q50 54 67 58 L80 33 L62 47 L65 23 L54 43
+               L50 17 L46 43 L35 23 L38 47 Z"/>
+      <circle cx="20" cy="33" r="5.6"/>
+      <circle cx="35" cy="23" r="5.6"/>
+      <circle cx="50" cy="17" r="5.6"/>
+      <circle cx="65" cy="23" r="5.6"/>
+      <circle cx="80" cy="33" r="5.6"/>
+      <path d="M32 62 Q50 58 68 62 L68 65 Q65 67 67 71 L72 76 H28
+               L33 71 Q35 67 32 65 Z"/>
+      <rect x="25" y="79" width="50" height="7" rx="3.5"/>
+    </g>
+  </defs>
+  <rect x="4" y="4" width="92" height="92" rx="20" fill="#ebd8bb"/>
+  <path d="M50 4 H76 A20 20 0 0 1 96 24 V50 H50 Z" fill="#a67b5b"/>
+  <path d="M50 96 H24 A20 20 0 0 1 4 76 V50 H50 Z" fill="#a67b5b"/>
+  <g transform="translate(4 4) scale(.92)">
+    <use xlink:href="#queen" fill="#fae8cb" stroke="#fae8cb" stroke-width="3.4"/>
+    <use xlink:href="#queen" fill="#211c1a"/>
+  </g>
+</svg>

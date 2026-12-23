@@ -183,6 +183,16 @@ On macOS, the Xcode Command Line Tools are enough. The `runtime_shaders` GPUI fe
 
 On Linux, the app runs on Wayland and X11. Building it needs a C compiler, pkg-config, and the Fontconfig, XCB and xkbcommon development packages: `build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev` on Debian and Ubuntu, or `base-devel fontconfig libxcb libxkbcommon libxkbcommon-x11` on Arch. Running it needs a graphics driver with Vulkan or OpenGL ES support.
 
+### Linux app launcher
+
+To find N-Queens in your app launcher, install it for your user:
+
+```bash
+scripts/install-linux.sh
+```
+
+The script builds the release binary and copies it to `~/.local/bin`, then adds a desktop entry and `assets/AppIcon.svg` under `~/.local/share`. Run it again to update the app. To uninstall, delete the three files it lists.
+
 ### macOS app bundle
 
 `cargo run` starts the bare executable, so the menu bar and Dock show `n_queens_problem_gpui` and a generic icon. To get a proper app named N-Queens with its own icon, build the bundle:
@@ -192,7 +202,7 @@ scripts/bundle-macos.sh
 open target/release/bundle/N-Queens.app
 ```
 
-The script builds the release binary, wraps it with an `Info.plist` and `assets/AppIcon.icns` in `target/release/bundle/N-Queens.app`, and signs the bundle ad hoc. Drag the app into `/Applications` to keep it. The board and app icon share the Bold queen in `assets/queen.svg`. After editing the SVG, run `swift scripts/make-icon.swift` to regenerate the icon before bundling.
+The script builds the release binary, wraps it with an `Info.plist` and `assets/AppIcon.icns` in `target/release/bundle/N-Queens.app`, and signs the bundle ad hoc. Drag the app into `/Applications` to keep it. The board and app icon share the Bold queen in `assets/queen.svg`. After editing the SVG, run `swift scripts/make-icon.swift` to regenerate the icon before bundling, and copy the change to `assets/AppIcon.svg`, the Linux icon.
 
 ### In a browser
 
