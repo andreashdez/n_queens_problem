@@ -610,13 +610,12 @@ fn queen_cell(
     Bounds::new(origin + point(px(x), px(y)), size(px(side), px(side)))
 }
 
-/// Reserve a fixed fraction for badges even when zoom hides their numbers.
+/// Shrink around the cell's center to leave badges room, even when zoom hides them.
 fn queen_icon(cell: Bounds<Pixels>, badges: bool) -> Bounds<Pixels> {
     if !badges {
         return cell;
     }
-    let side = cell.size.width;
-    cell.inset(side * 0.08) + point(side * -0.03, side * 0.07)
+    cell.inset(cell.size.width * 0.08)
 }
 
 fn pixel_marker(square: Bounds<Pixels>, minimum: Pixels) -> Bounds<Pixels> {
@@ -828,6 +827,7 @@ mod tests {
                 ]
             };
             let reference = geometry(50.0, 20, 31);
+            assert!(reference[2].abs() < 1e-5 && reference[3].abs() < 1e-5);
             for side in [14.0, 25.49, 25.99, 26.0, 26.01, 26.51, 43.99, 44.01] {
                 for (column, row) in [(20, 31), (21, 33), (28, 35)] {
                     for (actual, expected) in geometry(side, column, row).into_iter().zip(reference)

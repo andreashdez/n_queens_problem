@@ -61,7 +61,7 @@ const OUTLINE: Art = art!(
     "4.8",
     "8",
     r#"
-    <g fill="none">
+    <g fill="none" transform="translate(0 1.5)">
         <path d="M20 38 L38 49 L50 23 L62 49 L80 38 L69 67 H31 Z M30 76 H70 L74 85 H26 Z"/>
         <circle cx="18" cy="32" r="5"/><circle cx="50" cy="17" r="5"/><circle cx="82" cy="32" r="5"/>
     </g>"#
