@@ -798,12 +798,13 @@ mod tests {
         assert!(metadata["rayon_threads"].as_u64().unwrap() > 0);
         assert_eq!(metadata["os"], std::env::consts::OS);
         // Committed metadata must not carry the hostname of the machine that ran it.
+        // Whole words only: a kernel release such as `7.3.10-5-omarchy` may contain it.
         if let (Some(system), Some(nodename)) = (
             metadata["system"].as_str(),
             command_output("uname", &["-n"]),
         ) {
             assert!(
-                !nodename.is_empty() && !system.contains(&nodename),
+                !nodename.is_empty() && system.split_whitespace().all(|word| word != nodename),
                 "system metadata leaked the hostname: {system}"
             );
         }
