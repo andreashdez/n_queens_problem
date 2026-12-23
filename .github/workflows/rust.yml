@@ -15,7 +15,6 @@ jobs:
   ci:
     name: Format, lint, test
     if: github.event_name != 'schedule'
-    # gpui's Linux backends need extra system packages; macOS builds out of the box.
     runs-on: macos-latest
 
     steps:
@@ -38,12 +37,19 @@ jobs:
       run: cargo test --locked -p n_queens_problem_cli --all-features --examples --verbose
 
   linux:
-    name: Solver and CLI on Linux
+    name: Lint, test, open the app on Linux
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v7
+    # The first line is for building the app; the second is for opening it without a
+    # display or a GPU.
+    - name: Install system packages
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+        sudo apt-get install --yes libvulkan1 mesa-vulkan-drivers xdotool xvfb
     - name: Install the toolchain from rust-toolchain.toml
       run: rustup toolchain install
     - name: Cache Rust dependencies and build output
@@ -51,9 +57,21 @@ jobs:
       with:
         shared-key: linux-${{ runner.os }}
     - name: Run clippy
-      run: cargo clippy --locked -p n_queens_problem -p n_queens_problem_cli --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
+      run: cargo clippy --locked --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
     - name: Run tests
-      run: cargo test --locked -p n_queens_problem -p n_queens_problem_cli --all-features --verbose
+      run: cargo test --locked --workspace --all-features --verbose
+    - name: Run sweep example tests
+      run: cargo test --locked -p n_queens_problem_cli --all-features --examples --verbose
+    - name: Build the app
+      run: cargo build --locked -p n_queens_problem_gpui
+    # Without a display backend the app still builds, starts and passes its tests.
+    - name: Open the app's window
+      run: |
+        xvfb-run --auto-servernum bash -c '
+          target/debug/n_queens_problem_gpui &
+          trap "kill $!" EXIT
+          timeout 60 xdotool search --sync --onlyvisible --name "^N-Queens$"
+        '
 
   web:
     name: Browser build
