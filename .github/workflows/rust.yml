@@ -7,6 +7,8 @@ on:
     branches: [ "main" ]
   schedule:
     - cron: '22 11 * * 4'
+  # Runs the weekly analysis on demand.
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -14,7 +16,7 @@ env:
 jobs:
   ci:
     name: Format, lint, test
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
 
     steps:
@@ -55,7 +57,7 @@ jobs:
 
   web:
     name: Browser build
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     # The browser build needs none of the system packages of gpui's Linux backends.
     runs-on: ubuntu-latest
 
@@ -108,7 +110,7 @@ jobs:
 
   clippy-sarif:
     name: Clippy SARIF analysis
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
