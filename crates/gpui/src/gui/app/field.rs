@@ -245,7 +245,7 @@ impl NQueensApp {
                 .flex_shrink_0()
                 .w(px(1.0))
                 .h(px(16.0))
-                .bg(rgb(theme.button))
+                .bg(rgb(theme.button_hover))
         };
         if field == Field::Seed {
             return group.child(value).child(divider()).child(

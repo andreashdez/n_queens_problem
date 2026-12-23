@@ -325,7 +325,7 @@ fn stat_cell(
 
 fn stats(summary: &Summary, median: &'static str, width: f32, theme: &'static Theme) -> Div {
     let size = if width < 400.0 { 17.0 } else { 19.0 };
-    let divider = || div().w(px(1.0)).my_1().bg(rgb(theme.button));
+    let divider = || div().w(px(1.0)).my_1().bg(rgb(theme.button_hover));
     let (elapsed, unit) = match summary.median_elapsed {
         Some(time) if time.as_millis() == 0 => (time.as_micros().to_string(), "µs"),
         Some(time) => elapsed_parts(time),
