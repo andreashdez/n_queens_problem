@@ -25,12 +25,12 @@ use super::{
             PickHighlighted,
         },
     },
-    toolbar::{Menu, Tool},
+    toolbar::{Menu, Tool, icons},
 };
 use crate::gui::{hints::Hinted, presets::Preset, theme::Theme};
 
-/// The width of the check mark column, so the labels line up.
-const CHECK_WIDTH: f32 = 16.0;
+/// The width of the check mark column, with a gap after the mark, so the labels line up.
+const CHECK_WIDTH: f32 = 20.0;
 
 #[derive(Clone, Copy)]
 enum Arrow {
@@ -354,6 +354,13 @@ impl NQueensApp {
                 return appearance::control(item, self, tool, row.label, highlighted, theme)
                     .into_any_element();
             }
+            let ink = if !enabled {
+                theme.disabled_text
+            } else if highlighted {
+                theme.on_accent
+            } else {
+                theme.text
+            };
             let row_div = item
                 .flex()
                 .flex_shrink_0()
@@ -362,10 +369,8 @@ impl NQueensApp {
                 .px_2()
                 .py_1()
                 .rounded_sm()
-                .when(highlighted, |row| {
-                    row.bg(rgb(theme.accent)).text_color(rgb(theme.on_accent))
-                })
-                .when(!enabled, |row| row.text_color(rgb(theme.disabled_text)))
+                .when(highlighted, |row| row.bg(rgb(theme.accent)))
+                .text_color(rgb(ink))
                 .child(
                     div()
                         .flex()
@@ -380,11 +385,12 @@ impl NQueensApp {
                                     | Dropdown::Batch(_)
                             ),
                             |label| {
-                                label.child(div().w(px(CHECK_WIDTH)).child(if checked {
-                                    "✓"
-                                } else {
-                                    ""
-                                }))
+                                label.child(
+                                    div()
+                                        .w(px(CHECK_WIDTH))
+                                        .flex_shrink_0()
+                                        .when(checked, |mark| mark.child(icons::CHECK.paint(ink))),
+                                )
                             },
                         )
                         .map(|label| {

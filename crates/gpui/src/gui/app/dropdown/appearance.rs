@@ -3,7 +3,7 @@
 
 use gpui::{AnyElement, Div, FontWeight, SharedString, Stateful, div, prelude::*, px, rgb};
 
-use super::{Arrow, Dropdown, Menu, NQueensApp, Tool};
+use super::{Arrow, Dropdown, Menu, NQueensApp, Tool, icons};
 use crate::gui::{
     board::queen_preview,
     theme::{BoardColors, BoardTheme, QueenStyle, Theme, ThemeChoice},
@@ -146,7 +146,13 @@ pub(super) fn control(
         div()
             .flex()
             .gap_1()
-            .when(checked, |text| text.child("✓"))
+            .when(checked, |text| {
+                text.child(icons::CHECK.paint(if highlighted {
+                    theme.on_accent
+                } else {
+                    theme.changed_text
+                }))
+            })
             .child(label),
     )
 }

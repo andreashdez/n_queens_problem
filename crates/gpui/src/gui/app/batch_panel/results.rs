@@ -111,7 +111,7 @@ impl NQueensApp {
                                 cx.listener(|this, _, _, cx| this.filter_batch(Filter::All, cx)),
                             )
                             .child(div().truncate().child(range))
-                            .child("×"),
+                            .child(icons::CLOSE.paint(theme.changed_text)),
                     )
                 }
                 _ => row.child(div().font_weight(FontWeight::SEMIBOLD).child("Results")),

@@ -31,7 +31,7 @@ icon!(
 icon!(RESET, r#"<path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.8 8"/>"#);
 icon!(
     REPLAY,
-    r#"<path d="M4 3v6h6M4 9a9 9 0 1 1 0 7"/><path fill="black" stroke-width="1" d="M10 8l6 4-6 4z"/>"#
+    r#"<path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.8 8"/><path fill="black" stroke-width="1" d="M11 8.5l5.5 3.5-5.5 3.5z"/>"#
 );
 icon!(
     PANELS,
@@ -76,8 +76,8 @@ icon!(
     THREATS,
     r#"<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 3v18M3 12h18"/><path fill="black" d="M12 3h6q3 0 3 3v6h-9z"/>"#
 );
-icon!(PREVIOUS, r#"<path d="m15 5-7 7 7 7"/>"#);
-icon!(NEXT, r#"<path d="m9 5 7 7-7 7"/>"#);
+icon!(PREVIOUS, r#"<path d="m15 6-6 6 6 6"/>"#);
+icon!(NEXT, r#"<path d="m9 6 6 6-6 6"/>"#);
 icon!(CHECK, r#"<path d="m4 12 5 5L20 6"/>"#);
 icon!(
     TRASH,
