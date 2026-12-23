@@ -14,6 +14,9 @@ use crate::gui::{
 };
 
 pub(super) const ROW_HEIGHT: f32 = 30.0;
+/// Room for the longest label and a reset button, with a gap on both sides of it.
+const LABEL_WIDTH: f32 = 134.0;
+const RESET_SIZE: f32 = 20.0;
 
 pub(super) fn row(theme: &Theme, name: &'static str, control: impl IntoElement) -> Div {
     div()
@@ -25,7 +28,7 @@ pub(super) fn row(theme: &Theme, name: &'static str, control: impl IntoElement) 
         .debug_selector(move || format!("settings-{name}"))
         .child(
             div()
-                .w(px(130.0))
+                .w(px(LABEL_WIDTH))
                 .flex_shrink_0()
                 .text_size(px(ROW_LABEL))
                 .text_color(rgb(theme.muted_text))
@@ -392,9 +395,9 @@ fn reset_button(
     control(button, theme, Role::Button, hint.clone(), true)
         .debug_selector(move || format!("reset-{name}"))
         .absolute()
-        .left(px(106.0))
-        .top(px(3.0))
-        .size(px(24.0))
+        .left(px(LABEL_WIDTH - 4.0 - RESET_SIZE))
+        .top(px((ROW_HEIGHT - RESET_SIZE) / 2.0))
+        .size(px(RESET_SIZE))
         .rounded_md()
         .group(name)
         .flex()
@@ -414,8 +417,8 @@ fn reset_button(
         .child(
             div()
                 .absolute()
-                .top(px(4.0))
-                .left(px(4.0))
+                .top(px(2.0))
+                .left(px(2.0))
                 .invisible()
                 .group_hover(name, gpui::Styled::visible)
                 .child(icons::RESET.paint(theme.changed_text)),
