@@ -237,4 +237,4 @@ To test the browser build, run `trunk build --release` in `crates/gpui`, then `n
 
 ## License
 
-[MIT](LICENSE). The fonts in `assets/fonts`, which the browser build includes, are under the SIL Open Font License: [IBM Plex Sans](assets/fonts/IBMPlexSans-LICENSE.txt) and two glyphs of [Noto Sans Symbols 2](assets/fonts/NotoSansSymbols2-LICENSE.txt).
+[MIT](LICENSE). The fonts in `assets/fonts`, which the Linux and browser builds include, are under the SIL Open Font License: [IBM Plex Sans](assets/fonts/IBMPlexSans-LICENSE.txt) and two glyphs of [Noto Sans Symbols 2](assets/fonts/NotoSansSymbols2-LICENSE.txt).

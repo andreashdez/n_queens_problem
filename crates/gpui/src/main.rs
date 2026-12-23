@@ -5,6 +5,8 @@
 //! stays responsive and the board and stats update live. Settings and the window
 //! size are saved between launches.
 
+#[cfg(not(any(target_os = "macos", windows)))]
+mod fonts;
 mod gui;
 #[cfg(target_family = "wasm")]
 mod web;
@@ -40,11 +42,10 @@ use web::application;
 
 fn main() {
     application().run(|cx: &mut App| {
+        #[cfg(not(any(target_os = "macos", windows)))]
+        fonts::load(cx);
         #[cfg(target_family = "wasm")]
-        {
-            web::load_fonts(cx);
-            cx.set_reduce_motion(web::prefers_reduced_motion());
-        }
+        cx.set_reduce_motion(web::prefers_reduced_motion());
         #[cfg(target_os = "macos")]
         cx.set_reduce_motion(
             objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),

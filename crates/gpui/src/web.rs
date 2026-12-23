@@ -1,27 +1,15 @@
-//! What the app needs from a browser: startup, fonts, saved files, and downloads.
+//! What the app needs from a browser: startup, saved files, and downloads.
 //!
 //! The app is single-threaded there, so the page needs neither nightly Rust nor
 //! cross-origin isolation headers.
 
-use std::borrow::Cow;
-
-use gpui::{App, Application};
+use gpui::Application;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Url};
 
 /// How long a downloaded file stays readable. The browser does not say when it has
 /// read the file.
 const DOWNLOAD_MILLISECONDS: i32 = 60_000;
-
-/// IBM Plex Sans is the font gpui falls back to in a browser. It has no ⇧ or ⌘, so
-/// a subset of Noto Sans Symbols 2 adds them.
-const FONTS: [&[u8]; 5] = [
-    include_bytes!("../../../assets/fonts/IBMPlexSans-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/IBMPlexSans-Medium.ttf"),
-    include_bytes!("../../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
-    include_bytes!("../../../assets/fonts/IBMPlexSans-Bold.ttf"),
-    include_bytes!("../../../assets/fonts/NotoSansSymbols2-Keys.ttf"),
-];
 
 /// Whether the system asks for less motion.
 pub fn prefers_reduced_motion() -> bool {
@@ -92,11 +80,4 @@ pub mod storage {
 pub fn application() -> Application {
     gpui_platform::web_init();
     gpui_platform::single_threaded_web()
-}
-
-/// Call before opening the window, which measures text at once.
-pub fn load_fonts(cx: &App) {
-    if let Err(error) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).into()) {
-        log::error!("failed to load the fonts: {error}");
-    }
 }
