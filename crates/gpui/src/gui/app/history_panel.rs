@@ -29,6 +29,13 @@ const fn slot_color(slot: Slot, theme: &Theme) -> u32 {
     }
 }
 
+const fn slot_text(slot: Slot, theme: &Theme) -> u32 {
+    match slot {
+        Slot::A => theme.text_best,
+        Slot::B => theme.text_average,
+    }
+}
+
 fn badge(entry: &Entry, theme: &Theme) -> (Div, &'static str, Rgba) {
     let (label, color) = match entry.progress.stop_reason {
         None => ("Unfinished", rgb(theme.muted_text)),
@@ -164,10 +171,10 @@ impl NQueensApp {
         let chip = |slot: Slot| {
             let selection = self.runs.picked(slot);
             let name = slot.label();
-            let color = if selection.is_some() {
-                slot_color(slot, theme)
+            let (color, ink) = if selection.is_some() {
+                (slot_color(slot, theme), slot_text(slot, theme))
             } else {
-                theme.muted_text
+                (theme.muted_text, theme.muted_text)
             };
             let label = selection.map_or_else(
                 || format!("{name} · Pick a run"),
@@ -191,7 +198,7 @@ impl NQueensApp {
                 .rounded_md()
                 .px_1()
                 .text_xs()
-                .text_color(rgb(color))
+                .text_color(rgb(ink))
                 .bg(rgb(color).alpha(0.12))
                 .visual_hint(theme, hint)
                 .child(div().truncate().child(label))
@@ -199,7 +206,7 @@ impl NQueensApp {
                     chip.cursor_pointer()
                         .font_weight(FontWeight::SEMIBOLD)
                         .hover(move |style| style.bg(rgb(color).alpha(0.22)))
-                        .child(icons::CLOSE.paint(color))
+                        .child(icons::CLOSE.paint(ink))
                         .on_click(cx.listener(move |this, _, _, cx| this.pick_run(slot, id, cx)))
                 })
         };
@@ -394,7 +401,9 @@ impl NQueensApp {
                 .font_weight(FontWeight::SEMIBOLD)
                 .hint(theme, hint)
                 .when(selected, |button| {
-                    button.bg(rgb(color).alpha(0.16)).text_color(rgb(color))
+                    button
+                        .bg(rgb(color).alpha(0.16))
+                        .text_color(rgb(slot_text(slot, theme)))
                 })
                 .hover(move |style| style.bg(rgb(color).alpha(0.25)))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick_run(slot, id, cx)))

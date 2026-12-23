@@ -93,11 +93,13 @@ impl NQueensApp {
         theme: &'static Theme,
     ) -> Div {
         let colors = [theme.series_best, theme.series_average];
+        let inks = [theme.text_best, theme.text_average];
         let cards = Slot::BOTH.into_iter().enumerate().map(|(index, slot)| {
             let run = pair[index];
             let progress = &run.progress;
             let name = slot.label();
             let color = rgb(colors[index]);
+            let ink = rgb(inks[index]);
             let title: SharedString = format!("{name} #{}", group_digits(run.id)).into();
             let unit = match (run.config.solver, progress.iteration) {
                 (Solver::Ga, 1) => "epoch",
@@ -118,7 +120,7 @@ impl NQueensApp {
                 let best = best_at(run, iteration);
                 status
                     .debug_selector(move || format!("comparison-best-{name}"))
-                    .text_color(color)
+                    .text_color(ink)
                     .child(format!("Best {best}"))
             } else {
                 let (label, tint) = progress.stop_reason.map_or_else(
@@ -155,7 +157,7 @@ impl NQueensApp {
                                 .min_w(px(0.0))
                                 .truncate()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color)
+                                .text_color(ink)
                                 .hint(theme, title.clone())
                                 .child(title),
                         )
@@ -251,12 +253,12 @@ impl NQueensApp {
             .child(div().flex_1())
             .child(
                 value_cell()
-                    .text_color(rgb(theme.series_best))
+                    .text_color(rgb(theme.text_best))
                     .child(format!("A #{}", group_digits(pair[0].id))),
             )
             .child(
                 value_cell()
-                    .text_color(rgb(theme.series_average))
+                    .text_color(rgb(theme.text_average))
                     .child(format!("B #{}", group_digits(pair[1].id))),
             );
         panel.child(header).when(!collapsed, |panel| {

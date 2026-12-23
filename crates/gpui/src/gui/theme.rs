@@ -30,6 +30,9 @@ pub struct Theme {
     /// separation, and at least 3:1 contrast.
     pub series_best: u32,
     pub series_average: u32,
+    /// The same hues for small text: at least 4.5:1 on the panel and on their own resting tints.
+    pub text_best: u32,
+    pub text_average: u32,
     /// Diversity has its own chart, so its hue only needs to differ from the conflicts series.
     pub series_diversity: u32,
     pub chart_grid: u32,
@@ -59,6 +62,8 @@ impl Theme {
         // CVD ΔE 26.8, normal-vision ΔE 31.8 against the panel.
         series_best: 0x39_87_e5,
         series_average: 0xd9_59_26,
+        text_best: 0x7a_b0_f7,
+        text_average: 0xf0_98_6e,
         series_diversity: 0x19_9e_70,
         chart_grid: 0x34_39_43,
         chart_crosshair: 0x9a_a0_ab,
@@ -86,6 +91,8 @@ impl Theme {
         // CVD ΔE 24.7, normal-vision ΔE 33.6 against the panel.
         series_best: 0x2a_78_d6,
         series_average: 0xeb_68_34,
+        text_best: 0x1c_5c_ab,
+        text_average: 0xa8_3c_0f,
         series_diversity: 0x00_83_00,
         chart_grid: 0xe6_e8_ec,
         chart_crosshair: 0x5c_62_6d,

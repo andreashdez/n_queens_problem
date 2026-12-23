@@ -230,7 +230,7 @@ impl NQueensApp {
                     self.chart_view.shown.average,
                     hint,
                 )
-                .child(reading(second, group_digits(value), theme.series_average))
+                .child(reading(second, group_digits(value), theme.text_average))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.chart_view.shown.average = !this.chart_view.shown.average;
                     cx.notify();
