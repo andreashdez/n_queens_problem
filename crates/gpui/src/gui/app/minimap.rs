@@ -104,6 +104,9 @@ impl NQueensApp {
                         board.paint(bounds, window, cx);
                         let frame = handle(view, bounds);
                         window.paint_quad(board::ring(bounds, px(1.0), board.colors.frame));
+                        // The outline is as bright as attacked queens, so set it off from them.
+                        let rim = frame.dilate(px(1.0)).intersect(&bounds);
+                        window.paint_quad(board::ring(rim, px(1.0), board.colors.rim));
                         window.paint_quad(fill(frame, rgb(board.colors.selection).alpha(0.16)));
                         window.paint_quad(board::ring(frame, px(2.0), board.colors.selection));
                     },
