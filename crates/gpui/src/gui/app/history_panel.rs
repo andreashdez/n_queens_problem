@@ -32,13 +32,11 @@ const fn slot_color(slot: Slot, theme: &Theme) -> u32 {
 fn badge(entry: &Entry, theme: &Theme) -> (Div, &'static str, Rgba) {
     let (label, color) = match entry.progress.stop_reason {
         None => ("Unfinished", rgb(theme.muted_text)),
-        Some(StopReason::Cancelled) => ("Stopped", rgb(theme.muted_text)),
         Some(reason) => outcome(reason, theme),
     };
     let marker = match entry.progress.stop_reason {
         Some(StopReason::Solved) => div().child(icons::CHECK.paint(theme.solved)),
         Some(StopReason::Unsolvable) => div().child(icons::CLOSE.paint(theme.error)),
-        Some(StopReason::Cancelled) => div().size(px(7.0)).rounded_sm().bg(color),
         _ => div().size(px(6.0)).rounded_full().bg(color),
     };
     (
