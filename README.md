@@ -67,7 +67,7 @@ Lines connect a selected queen to its attackers. Other queens dim, and arrows at
 
 **Threats** shades each square by the number of queens attacking it along its row, column and diagonals. A queen never counts itself. The color key runs from 0 to 5 or more. Hover for an exact count, even on a large board. Zoom in to 96 squares across or fewer to see the colors.
 
-During **Step** and **10/s** playback, queens glide between rows, conflict colors and badges fade in and out, and newly safe squares briefly turn green. Faster speeds and dense boards update the pieces instantly. The frame turns green and pulses once when the solver finds a solution. The app reads the macOS **Reduce Motion** setting at launch and skips these animations when it is on.
+During **Step** and **10/s** playback, queens glide between rows, conflict colors and badges fade in and out, and newly safe squares briefly turn green. Faster speeds and dense boards update the pieces instantly. The frame turns green and pulses once when the solver finds a solution. The app reads the **Reduce Motion** setting of macOS or the browser at launch and skips these animations when it is on.
 
 The red badge counts **attacked queens** on the displayed board, not pairs. A green check marks a solution. Use the arrows around the badge or **A** and **Shift-A** to inspect the next or previous attacked queen. **Q** and **Shift-Q** step through every queen, safe or not. When zoomed in, the view moves to the inspected queen.
 
@@ -123,7 +123,7 @@ Click a column heading to sort, and click again to reverse the order. Hover over
 - **Export CSV** saves the run on the board, once it has finished or is paused, through the system's save dialog; picking an existing file replaces it. Each row is one epoch or pass with the run's settings, stop reason, final epoch, restart count, and solver time repeated, so the file stays rectangular. For min-conflicts, `max_epochs` holds the pass limit and `current_conflicts_sum` the board under repair. A run reopened from the history holds at most 1,024 samples and is marked `downsampled`.
 - **Copy CLI command** copies a `cargo run -p n_queens_problem_cli` command with the current settings. Run it in a checkout of this repository; the same seed gives the same result.
 
-If the CSV cannot be saved, an alert says why.
+In a browser, **Export CSV** downloads the file instead of asking where to save it. If the CSV cannot be saved, an alert says why.
 
 ### Theme and saved settings
 
@@ -131,7 +131,7 @@ Use **Appearance** (the sliders icon) or the **View** menu to choose **Walnut** 
 
 In **Appearance**, choose **Classic**, **Modern**, or **Outline** queens. Toggle **Coordinates**, **Row and column guides on hover**, and **Conflict badges** independently. Guides also mark a selected queen's row and column. Use the arrow keys to navigate the gallery, Enter or Space to choose, and Esc to dismiss. The app remembers these choices. Changing them preserves the run, zoom, and selection.
 
-The app remembers the run settings, speed, board colors, window theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. The run history is saved beside it in `history.json`. Missing or invalid values in either file fall back to the defaults; delete a file to start over. If a file is not valid JSON, the app starts without it and keeps the old file with a `.json.bad` extension.
+The app remembers the run settings, speed, board colors, window theme, log scale, and window size between launches, in `settings.json` under `~/Library/Application Support/n_queens_problem_gpui/` on macOS, `%APPDATA%\n_queens_problem_gpui\` on Windows, and `$XDG_CONFIG_HOME/n_queens_problem_gpui/` (or `~/.config/…`) on Linux. The run history is saved beside it in `history.json`. Missing or invalid values in either file fall back to the defaults; delete a file to start over. If a file is not valid JSON, the app starts without it and keeps the old file with a `.json.bad` extension. In a browser, both live in the site's local storage under `n_queens_problem_gpui/`; clearing the site's data removes them.
 
 ### Menus, tooltips, and keyboard shortcuts
 
@@ -140,6 +140,8 @@ The **File**, **Edit**, **Run**, and **View** menus hold every action with its s
 **Tab** and **Shift-Tab** move through every button, field and tab strip. Space or Enter presses the outlined control, and **←** and **→** move through a tab strip. Lists and fields give the focus back when they close. After a click, Space runs again. Controls, statistics, the board and the charts have names and values for screen readers such as VoiceOver.
 
 Tab to the board to explore it by keyboard. The arrows move an outline from square to square, with the same readout as hovering, and Enter inspects the queen there or clears the selection. When zoomed in, the view follows the outline, and **Shift** with an arrow pans by half a view, so the minimap needs no pointer. Tab to the divider beside the sidebar to resize it with **←** and **→**; Enter restores its default width. **↑** and **↓** scroll the focused table of differences between two runs.
+
+On Windows and Linux, use Ctrl instead of ⌘.
 
 | Key | Action |
 |---|---|
@@ -163,7 +165,7 @@ Tab to the board to explore it by keyboard. The arrows move an outline from squa
 | ⌘0 | Fit the whole board |
 | ⌘E | Export CSV |
 | ⇧⌘C | Copy CLI command |
-| ⌘Q | Quit |
+| ⌘Q | Quit (desktop only) |
 
 ## Get started
 
@@ -197,7 +199,7 @@ cd crates/gpui
 trunk serve --release
 ```
 
-`trunk build --release` writes the page to `target/web/`, ready for any static web host. The browser build is single-threaded: the solver takes turns with the window, so searches run slower than on the desktop, and a batch runs one seed at a time. It does not yet save settings or history, export CSV files, or paste into fields.
+`trunk build --release` writes the page to `target/web/`, ready for any static web host. The browser build is single-threaded: the solver takes turns with the window, so searches run slower than on the desktop, and a batch runs one seed at a time. There is no menu bar; every action has a button or a key.
 
 ## Library
 

@@ -1,7 +1,7 @@
 use gpui::{ClipboardItem, TestAppContext};
 
 use super::*;
-use crate::gui::{app::key_bindings, store::Saved};
+use crate::gui::{app::key_bindings, command_key::CommandKey, store::Saved};
 
 fn saved_preset(name: &str, config: RunConfig) -> SavedPreset {
     SavedPreset {
@@ -35,7 +35,7 @@ fn invalid_names_do_not_hide_valid_presets_or_replace_an_earlier_one() {
 
 #[gpui::test]
 fn the_name_field_edits_text_without_triggering_shortcuts(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, view) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -77,7 +77,7 @@ fn save_apply_rename_and_confirm_delete_at_minimum_size(cx: &mut TestAppContext)
     use gpui::{Modifiers, VisualTestContext, size};
     use n_queens_problem::Solver;
 
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let mut original = Preset::Hybrid.config(51);
     original.solver = Solver::MinConflicts;
     original.size = 93;

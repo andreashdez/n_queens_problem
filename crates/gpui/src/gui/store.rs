@@ -1,13 +1,12 @@
 //! Settings and run history kept between launches, as JSON files in the user's
-//! config directory.
+//! config directory, or in a browser's storage under the same names.
 //!
 //! Every field has a default, so a file from an older version, or one edited by
 //! hand, still loads: missing fields keep their defaults, and values the solver
 //! would reject fall back to the defaults too.
 
 use std::{
-    fs::{self, File},
-    io::{self, Write as _},
+    io,
     ops::RangeInclusive,
     path::{Path, PathBuf},
 };
@@ -20,6 +19,8 @@ use n_queens_problem::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::{history::SavedHistory, presets::Preset, theme::BoardOptions};
+#[cfg(target_family = "wasm")]
+use crate::web::storage as files;
 
 /// The seed a first launch starts with.
 pub const DEFAULT_SEED: u64 = 42;
@@ -174,8 +175,11 @@ impl Store {
 
     /// The settings file in the platform's config directory: Application Support on
     /// macOS, `%APPDATA%` on Windows, and `$XDG_CONFIG_HOME` or `~/.config` elsewhere.
+    /// A browser keeps a site's storage apart from the others, so there is no base.
     pub fn default_location() -> Option<Self> {
-        let base = if cfg!(target_os = "macos") {
+        let base = if cfg!(target_family = "wasm") {
+            PathBuf::new()
+        } else if cfg!(target_os = "macos") {
             std::env::home_dir()?.join("Library/Application Support")
         } else if cfg!(windows) {
             PathBuf::from(std::env::var_os("APPDATA")?)
@@ -204,7 +208,7 @@ impl Store {
 
     pub fn save(&self, saved: &Saved) -> io::Result<()> {
         let text = serde_json::to_string_pretty(saved).map_err(io::Error::other)?;
-        write_atomically(&self.path, &text)
+        files::write(&self.path, &text)
     }
 
     /// The saved run history; empty if there is no file or it cannot be read.
@@ -215,7 +219,7 @@ impl Store {
     pub fn save_history(&self, history: &SavedHistory) -> io::Result<()> {
         // Compact: the history holds thousands of chart samples.
         let text = serde_json::to_string(history).map_err(io::Error::other)?;
-        write_atomically(&self.history_path(), &text)
+        files::write(&self.history_path(), &text)
     }
 }
 
@@ -224,10 +228,10 @@ impl Store {
 /// A file that does not parse is renamed with a `.bad` extension first, so the next
 /// save does not overwrite what the user may want to repair.
 fn read_json<T: DeserializeOwned + Default>(path: &Path) -> T {
-    match fs::read_to_string(path) {
+    match files::read(path) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
             let kept = path.with_extension("json.bad");
-            match fs::rename(path, &kept) {
+            match files::rename(path, &kept) {
                 Ok(()) => log::warn!(
                     "ignoring unreadable {}: {error}; kept it as {}",
                     path.display(),
@@ -248,21 +252,33 @@ fn read_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     }
 }
 
-/// Writes `text` through a temporary file that reaches the disk before it replaces
-/// the old one, so neither a crash nor a power cut leaves a half-written file behind.
-fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
-    if let Some(directory) = path.parent() {
-        fs::create_dir_all(directory)?;
+#[cfg(not(target_family = "wasm"))]
+mod files {
+    pub use std::fs::{read_to_string as read, rename};
+    use std::{
+        fs::{self, File},
+        io::{self, Write as _},
+        path::Path,
+    };
+
+    /// Writes `text` through a temporary file that reaches the disk before it replaces
+    /// the old one, so neither a crash nor a power cut leaves a half-written file behind.
+    pub fn write(path: &Path, text: &str) -> io::Result<()> {
+        if let Some(directory) = path.parent() {
+            fs::create_dir_all(directory)?;
+        }
+        let temporary = path.with_extension("json.tmp");
+        let mut file = File::create(&temporary)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)
     }
-    let temporary = path.with_extension("json.tmp");
-    let mut file = File::create(&temporary)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&temporary, path)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use n_queens_problem::run::Run;
 
     use super::*;

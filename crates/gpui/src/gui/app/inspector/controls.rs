@@ -160,7 +160,10 @@ impl NQueensApp {
                     "zoom-in",
                     "Zoom in",
                     icons::PLUS,
-                    "Zoom in on the selected queen or the center (⌘=)",
+                    self.command_key.pick(
+                        "Zoom in on the selected queen or the center (⌘=)",
+                        "Zoom in on the selected queen or the center (Ctrl+=)",
+                    ),
                     self.can_zoom_in(),
                 )
             } else {
@@ -168,7 +171,7 @@ impl NQueensApp {
                     "zoom-out",
                     "Zoom out",
                     icons::MINUS,
-                    "Zoom out (⌘−)",
+                    self.command_key.pick("Zoom out (⌘−)", "Zoom out (Ctrl+−)"),
                     zoomed,
                 )
             };
@@ -189,7 +192,13 @@ impl NQueensApp {
         };
         let reset = |button: Stateful<Div>| {
             button
-                .hint(theme, "Show the whole board (⌘0 or double-click)")
+                .hint(
+                    theme,
+                    self.command_key.pick(
+                        "Show the whole board (⌘0 or double-click)",
+                        "Show the whole board (Ctrl+0 or double-click)",
+                    ),
+                )
                 .when(zoomed, |button| {
                     button.on_click(cx.listener(|this, _, _, cx| this.show_whole_board(cx)))
                 })

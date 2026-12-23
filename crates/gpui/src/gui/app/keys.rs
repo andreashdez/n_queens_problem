@@ -10,6 +10,7 @@ use super::{
     NQueensApp, Panel, board_cursor::BOARD_CONTEXT, driver::Speed, panels::DIVIDER_CONTEXT,
 };
 use crate::gui::{
+    command_key::CommandKey,
     hints::StepHint,
     number_input,
     presets::Preset,
@@ -152,8 +153,9 @@ pub(super) const DROPDOWN_CONTEXT: &str = "Dropdown";
 pub(super) const TABLE_CONTEXT: &str = "Table";
 
 /// The window's keyboard shortcuts, and the keys of its number fields, dropdowns, and
-/// tab strips. The menus show the shortcuts.
-pub fn key_bindings() -> Vec<KeyBinding> {
+/// tab strips. The menus show the shortcuts. Those with ⌘ on a Mac use Ctrl elsewhere.
+pub fn key_bindings(command_key: CommandKey) -> Vec<KeyBinding> {
+    let key = |command, control| command_key.pick(command, control);
     // Keys without a modifier would be typed into a field or move through a dropdown
     // instead.
     let context = Some("NQueens && !NumberField && !Dropdown && !PresetDialog");
@@ -169,7 +171,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     let focusable = Some("NQueens && !Dropdown");
     let shortcuts = [
         KeyBinding::new("escape", number_input::Cancel, Some("PresetDialog")),
-        KeyBinding::new("cmd-q", Quit, None),
+        // A page cannot quit the browser.
+        #[cfg(not(target_family = "wasm"))]
+        KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
         KeyBinding::new("tab", FocusNext, focusable),
         KeyBinding::new("shift-tab", FocusPrevious, focusable),
         KeyBinding::new("tab", CloseDropdown, dropdown),
@@ -204,9 +208,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("2", SpeedMedium, context),
         KeyBinding::new("3", SpeedFast, context),
         KeyBinding::new("4", SpeedMax, context),
-        KeyBinding::new("cmd-=", ZoomIn, context),
-        KeyBinding::new("cmd--", ZoomOut, context),
-        KeyBinding::new("cmd-0", ShowWholeBoard, context),
+        KeyBinding::new(key("cmd-=", "ctrl-="), ZoomIn, context),
+        KeyBinding::new(key("cmd--", "ctrl--"), ZoomOut, context),
+        KeyBinding::new(key("cmd-0", "ctrl-0"), ShowWholeBoard, context),
         KeyBinding::new("f", ToggleFocusMode, context),
         KeyBinding::new("q", NextQueen, context),
         KeyBinding::new("shift-q", PreviousQueen, context),
@@ -218,8 +222,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-h", StepHint { forward: false }, context),
         KeyBinding::new("t", NextRestart, context),
         KeyBinding::new("shift-t", PreviousRestart, context),
-        KeyBinding::new("cmd-e", ExportCsv, Some(KEY_CONTEXT)),
-        KeyBinding::new("cmd-shift-c", CopyCliCommand, Some(KEY_CONTEXT)),
+        KeyBinding::new(key("cmd-e", "ctrl-e"), ExportCsv, Some(KEY_CONTEXT)),
+        KeyBinding::new(
+            key("cmd-shift-c", "ctrl-shift-c"),
+            CopyCliCommand,
+            Some(KEY_CONTEXT),
+        ),
         KeyBinding::new("up", HighlightPrevious, dropdown),
         KeyBinding::new("down", HighlightNext, dropdown),
         KeyBinding::new("left", HighlightLeft, dropdown),
@@ -246,7 +254,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ];
     shortcuts
         .into_iter()
-        .chain(number_input::key_bindings())
+        .chain(number_input::key_bindings(command_key))
         .collect()
 }
 

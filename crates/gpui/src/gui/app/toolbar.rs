@@ -4,11 +4,9 @@
 pub(super) mod icons;
 mod playback;
 
-use std::{io, path::Path};
-
 use gpui::{
-    ClipboardItem, Context, Div, Pixels, PromptLevel, Role, SharedString, Stateful, Window, div,
-    prelude::*, px, rgb,
+    ClipboardItem, Context, Div, Pixels, PromptLevel, Role, SharedString, Stateful, Task, Window,
+    div, prelude::*, px, rgb,
 };
 
 use super::{Dropdown, Hinted, NQueensApp, Panel, Row, driver::Phase, keys};
@@ -124,9 +122,12 @@ impl Tool {
                 } else {
                     "Export CSV… · run a search first"
                 };
-                (label, Some("⌘E"))
+                (label, Some(app.command_key.pick("⌘E", "Ctrl+E")))
             }
-            Self::CliCommand => ("Copy CLI command", Some("⇧⌘C")),
+            Self::CliCommand => (
+                "Copy CLI command",
+                Some(app.command_key.pick("⇧⌘C", "Ctrl+Shift+C")),
+            ),
             Self::Controls => ("Show Controls", None),
             Self::Charts => ("Show Charts", None),
             Self::Theme(ThemeChoice::System) => ("System", None),
@@ -176,9 +177,42 @@ impl NQueensApp {
     ) {
         let progress = progress.clone();
         let samples = samples.to_vec();
-        Self::save_csv(&export::file_name(&config), window, cx, move |path| {
-            export::write_csv(path, &config, &progress, &samples)
+        Self::save_csv(&export::file_name(&config), window, cx, move || {
+            export::csv(&config, &progress, &samples)
         });
+    }
+
+    /// Asks where to save the CSV that `csv` makes, then writes it in the background.
+    /// Returns a message and its detail if that fails.
+    #[cfg(not(target_family = "wasm"))]
+    fn write_csv(
+        name: &str,
+        cx: &Context<Self>,
+        csv: impl FnOnce() -> String + Send + 'static,
+    ) -> Task<Result<(), (&'static str, String)>> {
+        let chosen = cx.prompt_for_new_path(&export::export_directory(), Some(name));
+        cx.background_spawn(async move {
+            match chosen.await {
+                Ok(Ok(Some(path))) => std::fs::write(path, csv())
+                    .map_err(|error| ("Could not save the CSV", error.to_string())),
+                // Cancelled, or the window closed while the dialog was open.
+                Ok(Ok(None)) | Err(_) => Ok(()),
+                Ok(Err(error)) => Err(("Could not open the save dialog", error.to_string())),
+            }
+        })
+    }
+
+    /// Downloads the CSV that `csv` makes. The browser decides where it goes.
+    #[cfg(target_family = "wasm")]
+    fn write_csv(
+        name: &str,
+        _: &Context<Self>,
+        csv: impl FnOnce() -> String + Send + 'static,
+    ) -> Task<Result<(), (&'static str, String)>> {
+        Task::ready(
+            crate::web::download_csv(name, &csv())
+                .map_err(|error| ("Could not download the CSV", format!("{error:?}"))),
+        )
     }
 
     /// The run and batch exporters share a save dialog, background write and alerts.
@@ -186,22 +220,11 @@ impl NQueensApp {
         name: &str,
         window: &Window,
         cx: &Context<Self>,
-        write: impl FnOnce(&Path) -> io::Result<()> + Send + 'static,
+        csv: impl FnOnce() -> String + Send + 'static,
     ) {
-        let chosen = cx.prompt_for_new_path(&export::export_directory(), Some(name));
+        let written = Self::write_csv(name, cx, csv);
         cx.spawn_in(window, async move |_, cx| {
-            let failure = match chosen.await {
-                Ok(Ok(Some(path))) => cx
-                    .background_executor()
-                    .spawn(async move { write(&path) })
-                    .await
-                    .err()
-                    .map(|error| ("Could not save the CSV", error.to_string())),
-                // Cancelled, or the window closed while the dialog was open.
-                Ok(Ok(None)) | Err(_) => None,
-                Ok(Err(error)) => Some(("Could not open the save dialog", error.to_string())),
-            };
-            if let Some((message, detail)) = failure {
+            if let Err((message, detail)) = written.await {
                 cx.update(|window, cx| {
                     // The alert has one button, so which closed it does not matter.
                     drop(window.prompt(PromptLevel::Critical, message, Some(&detail), &["OK"], cx));
@@ -326,7 +349,10 @@ impl NQueensApp {
                 "export",
                 icons::EXPORT,
                 "Export",
-                "Export CSV (⌘E) or copy CLI command (⇧⌘C)",
+                self.command_key.pick(
+                    "Export CSV (⌘E) or copy CLI command (⇧⌘C)",
+                    "Export CSV (Ctrl+E) or copy CLI command (Ctrl+Shift+C)",
+                ),
             ),
             Menu::Panels => (
                 "panels",

@@ -4,6 +4,7 @@ pub mod app;
 mod batch;
 mod board;
 mod chart;
+pub mod command_key;
 mod export;
 mod hints;
 mod history;

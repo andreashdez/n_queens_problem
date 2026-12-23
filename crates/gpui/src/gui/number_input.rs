@@ -18,7 +18,7 @@ use gpui::{
     prelude::*, px, rgb, size,
 };
 
-use super::theme::Theme;
+use super::{command_key::CommandKey, theme::Theme};
 
 /// The field's key context. Its keys are typed into the field, not taken as shortcuts.
 pub const KEY_CONTEXT: &str = "NumberField";
@@ -63,8 +63,9 @@ use actions::{
 pub use actions::{Cancel, Confirm, Decrement, Increment};
 
 /// The keys a focused field takes.
-pub fn key_bindings() -> [KeyBinding; 18] {
+pub fn key_bindings(command_key: CommandKey) -> impl Iterator<Item = KeyBinding> {
     let context = Some(KEY_CONTEXT);
+    let key = |command, control| command_key.pick(command, control);
     [
         KeyBinding::new("enter", Confirm, context),
         KeyBinding::new("escape", Cancel, context),
@@ -76,15 +77,19 @@ pub fn key_bindings() -> [KeyBinding; 18] {
         KeyBinding::new("right", Right, context),
         KeyBinding::new("shift-left", SelectLeft, context),
         KeyBinding::new("shift-right", SelectRight, context),
-        KeyBinding::new("cmd-a", SelectAll, context),
+        KeyBinding::new(key("cmd-a", "ctrl-a"), SelectAll, context),
         KeyBinding::new("home", Home, context),
-        KeyBinding::new("cmd-left", Home, context),
+        KeyBinding::new(key("cmd-left", "ctrl-home"), Home, context),
         KeyBinding::new("end", End, context),
-        KeyBinding::new("cmd-right", End, context),
-        KeyBinding::new("cmd-c", Copy, context),
-        KeyBinding::new("cmd-x", Cut, context),
-        KeyBinding::new("cmd-v", Paste, context),
+        KeyBinding::new(key("cmd-right", "ctrl-end"), End, context),
+        KeyBinding::new(key("cmd-c", "ctrl-c"), Copy, context),
+        KeyBinding::new(key("cmd-x", "ctrl-x"), Cut, context),
+        // A browser shows the clipboard only to its own paste command, which hands the
+        // text to the field. Taking the key would stop that command.
+        #[cfg(not(target_family = "wasm"))]
+        KeyBinding::new(key("cmd-v", "ctrl-v"), Paste, context),
     ]
+    .into_iter()
 }
 
 /// Convert a platform offset to a byte boundary, rounding down inside a surrogate pair.

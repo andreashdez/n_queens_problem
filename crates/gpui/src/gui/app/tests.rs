@@ -337,7 +337,7 @@ fn settings_sections_follow_the_solver_and_keep_their_state(cx: &mut TestAppCont
 #[gpui::test]
 fn settings_reset_one_value_and_lock_without_moving_the_charts(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        cx.bind_keys(key_bindings());
+        cx.bind_keys(key_bindings(CommandKey::Command));
         cx.set_reduce_motion(true);
     });
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -419,7 +419,7 @@ fn settings_reset_one_value_and_lock_without_moving_the_charts(cx: &mut TestAppC
 #[gpui::test]
 fn statistics_share_a_surface_and_leave_only_essential_metrics_in_focus(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        cx.bind_keys(key_bindings());
+        cx.bind_keys(key_bindings(CommandKey::Command));
         cx.set_reduce_motion(true);
     });
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -574,7 +574,7 @@ fn settle(cx: &mut VisualTestContext) {
 #[gpui::test]
 fn focus_mode_preserves_board_inspection_and_playback(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        cx.bind_keys(key_bindings());
+        cx.bind_keys(key_bindings(CommandKey::Command));
         cx.set_reduce_motion(true);
     });
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -668,7 +668,7 @@ fn controls_fit_the_active_tab_and_scroll_before_squeezing_the_charts(cx: &mut T
 fn panels_toggle_independently_and_focus_temporarily_hides_the_layout(cx: &mut TestAppContext) {
     use super::keys::actions::{ToggleCharts, ToggleControls};
 
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -920,7 +920,7 @@ fn a_half_screen_window_opens_panels_in_a_drawer_and_keeps_the_saved_layout(
 #[gpui::test]
 fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        cx.bind_keys(key_bindings());
+        cx.bind_keys(key_bindings(CommandKey::Command));
         cx.set_reduce_motion(true);
     });
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -1006,7 +1006,7 @@ fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -1110,7 +1110,7 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
 
 #[gpui::test]
 fn a_focused_tab_strip_takes_the_arrows_and_leaves_the_other_shortcuts(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -1420,7 +1420,7 @@ fn space_toggles_between_running_and_paused(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn every_shortcut_has_an_action_handler(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -1451,7 +1451,7 @@ fn every_shortcut_has_an_action_handler(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -1471,6 +1471,13 @@ fn the_seed_field_takes_typed_digits_instead_of_shortcuts(cx: &mut TestAppContex
         assert_eq!(app.field_input.read(cx).text(), "1524");
         assert!(app.progress.is_none(), "→ does not step");
     });
+    assert!(
+        key_bindings(CommandKey::Control)
+            .iter()
+            .flat_map(gpui::KeyBinding::keystrokes)
+            .all(|key| !key.modifiers().platform),
+        "no shortcut needs ⌘ off a Mac"
+    );
     // A paste keeps only the digits, replacing the selection.
     cx.write_to_clipboard(ClipboardItem::new_string("seed 7 7".to_owned()));
     cx.simulate_keystrokes("cmd-a cmd-v");
@@ -1803,7 +1810,7 @@ fn narrow_window(
     height: f32,
 ) -> (Entity<NQueensApp>, &mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(key_bindings());
+        cx.bind_keys(key_bindings(CommandKey::Command));
         cx.set_reduce_motion(true);
     });
     let (app, cx) = cx.add_window_view(|window, cx| {
@@ -2499,7 +2506,7 @@ fn sorting_a_batch_preserves_the_seed_loaded_from_a_row(cx: &mut TestAppContext)
 #[gpui::test]
 fn batch_filters_keep_the_original_results_and_row_actions_use_full_seeds(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        cx.bind_keys(key_bindings());
+        cx.bind_keys(key_bindings(CommandKey::Command));
         cx.set_reduce_motion(true);
     });
     let config = RunConfig::new(Solver::MinConflicts, 12, u64::MAX);
@@ -2688,7 +2695,7 @@ fn export_waits_for_a_run_that_is_not_moving(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -2725,7 +2732,7 @@ fn typed_sizes_and_settings_apply_or_say_what_they_take(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_steps_through_the_attacked_queens(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -2904,7 +2911,7 @@ fn replay_of_a_stopped_run_ends_at_its_last_step(cx: &mut TestAppContext) {
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn minimap_navigates_without_changing_zoom_or_selection(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -3133,7 +3140,7 @@ fn inspector_counts_distinct_attacked_queens_and_disables_navigation_without_tar
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn inspect_and_zoom_using_the_board_controls(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         NQueensApp::new_in_window(window, cx, None, &Saved::default())
     });
@@ -3245,7 +3252,7 @@ fn the_inspector_follows_a_visible_queen_but_respects_panning(cx: &mut TestAppCo
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn the_board_palette_can_change_while_inspecting_a_run(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         let saved = Saved {
             board_theme: "unknown".into(),
@@ -3459,7 +3466,7 @@ fn timeline_reconstructs_saved_boards_without_replacing_the_result(cx: &mut Test
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn hover_drag_pin_and_return_to_the_latest_board(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(key_bindings()));
+    cx.update(|cx| cx.bind_keys(key_bindings(CommandKey::Command)));
     let (app, cx) = cx.add_window_view(|window, cx| {
         let saved = Saved {
             speed: "max".into(),

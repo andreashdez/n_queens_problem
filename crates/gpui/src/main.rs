@@ -13,6 +13,7 @@ use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*
 
 use crate::gui::{
     app::{self, NQueensApp, Quit},
+    command_key::CommandKey,
     store::Store,
 };
 
@@ -40,12 +41,15 @@ use web::application;
 fn main() {
     application().run(|cx: &mut App| {
         #[cfg(target_family = "wasm")]
-        web::load_fonts(cx);
+        {
+            web::load_fonts(cx);
+            cx.set_reduce_motion(web::prefers_reduced_motion());
+        }
         #[cfg(target_os = "macos")]
         cx.set_reduce_motion(
             objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion(),
         );
-        cx.bind_keys(app::key_bindings());
+        cx.bind_keys(app::key_bindings(CommandKey::of_system(cx)));
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.set_menus(app::menus());
         // A single-window app: closing the window ends it.

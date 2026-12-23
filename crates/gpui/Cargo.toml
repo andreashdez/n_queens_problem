@@ -20,6 +20,9 @@ simple_logger.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 getrandom.workspace = true
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+web-sys.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit.workspace = true

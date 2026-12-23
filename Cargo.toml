@@ -26,6 +26,10 @@ gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
 # rand's source of random seeds, which has to be told that it runs in a browser.
 getrandom = { version = "0.4", features = ["wasm_js"] }
+# Storage, downloads and the Reduce Motion preference in a browser.
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["Blob", "BlobPropertyBag", "Document", "Element", "HtmlAnchorElement", "HtmlElement", "MediaQueryList", "Storage", "Url", "Window"] }
 # `std::time` with an `Instant` that also works in a browser, where the one in std panics.
 web-time = "1.1"
 criterion = "0.8"

@@ -56,6 +56,7 @@ use self::{
 use super::{
     board::{BoardMotion, Overlays, Viewport},
     chart::{Samples, Shown, Span},
+    command_key::CommandKey,
     hints::{self, Hinted, Hints, StepHint},
     history::{RunHistory, Slot},
     number_input::NumberInput,
@@ -69,8 +70,10 @@ use super::{
 const MIN_BOARD_SIZE: u16 = 4;
 const MAX_BOARD_SIZE: u16 = 5_000;
 /// How long a settings change waits before it is written, so a burst of changes,
-/// such as holding ↑ to grow the board, costs one write.
-const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// such as holding ↑ to grow the board, costs one write. A browser can close the page
+/// without telling the app, and writes to memory first, so there it does not wait.
+const SAVE_DELAY: Duration =
+    Duration::from_millis(if cfg!(target_family = "wasm") { 0 } else { 500 });
 /// How much one pixel of vertical scrolling zooms the board or the charts, as a power of e.
 const ZOOM_PER_PIXEL: f32 = 0.005;
 /// Lines of scrolling from a mouse wheel, in pixels.
@@ -237,6 +240,8 @@ pub struct NQueensApp {
     /// The pending settings write; replacing it restarts the delay.
     save_task: Option<Task<()>>,
 
+    /// The key that shortcuts hold, for the tooltips and menus that name them.
+    command_key: CommandKey,
     /// Keeps keyboard focus in the window, so shortcuts reach it.
     focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -341,6 +346,7 @@ impl NQueensApp {
             map_drag: None,
             editing: None,
             field_input: cx.new(|cx| NumberInput::new(MAX_DIGITS, cx)),
+            command_key: CommandKey::of_system(cx),
             custom_presets: custom_presets::CustomPresets::from_saved(&saved.custom_presets),
             runs: RunHistory::default(),
             batch: Batch::default(),

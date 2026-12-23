@@ -3032,6 +3032,7 @@ dependencies = [
  "getrandom 0.4.3",
  "gpui",
  "gpui_platform",
+ "js-sys",
  "log",
  "n_queens_problem",
  "objc2-app-kit 0.3.2",
@@ -3040,6 +3041,8 @@ dependencies = [
  "serde",
  "serde_json",
  "simple_logger",
+ "wasm-bindgen",
+ "web-sys",
  "web-time",
 ]
 

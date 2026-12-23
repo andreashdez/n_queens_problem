@@ -1,10 +1,8 @@
 //! A run or batch as CSV, and a run's settings as a command for the command-line edition.
 
-use std::{
-    fmt::Write as _,
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::fmt::Write as _;
+#[cfg(not(target_family = "wasm"))]
+use std::path::PathBuf;
 
 use n_queens_problem::{
     Solver,
@@ -104,16 +102,6 @@ pub fn csv(config: &RunConfig, progress: &Progress, samples: &[Sample]) -> Strin
     output
 }
 
-/// Writes a run's CSV to `path`, replacing any file there.
-pub fn write_csv(
-    path: &Path,
-    config: &RunConfig,
-    progress: &Progress,
-    samples: &[Sample],
-) -> io::Result<()> {
-    fs::write(path, csv(config, progress, samples))
-}
-
 /// A file name that says which run the CSV holds.
 pub fn file_name(config: &RunConfig) -> String {
     format!(
@@ -123,6 +111,7 @@ pub fn file_name(config: &RunConfig) -> String {
 }
 
 /// Where the save dialog starts: Downloads if there is one, else the home directory.
+#[cfg(not(target_family = "wasm"))]
 pub fn export_directory() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
     let downloads = home.join("Downloads");
@@ -322,24 +311,6 @@ mod tests {
             assert_eq!(column(header, &second, "final_epoch"), "11");
             assert_eq!(column(header, &second, "best_conflicts_sum"), "0");
         }
-    }
-
-    #[test]
-    fn write_csv_replaces_an_existing_file() {
-        let config = RunConfig::new(Solver::MinConflicts, 8, 1);
-        let (progress, samples) = finished(config);
-        let path = std::env::temp_dir().join(format!("n_queens_export_{}.csv", std::process::id()));
-        fs::write(
-            &path,
-            "old contents that are longer than nothing\n".repeat(100),
-        )
-        .unwrap();
-        write_csv(&path, &config, &progress, &samples).unwrap();
-        assert_eq!(
-            fs::read_to_string(&path).unwrap(),
-            csv(&config, &progress, &samples)
-        );
-        fs::remove_file(&path).unwrap();
     }
 
     #[test]

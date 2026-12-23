@@ -1,7 +1,5 @@
 //! The execution bar stays within reach even at the bottom of a long batch.
 
-use std::fs;
-
 use gpui::{
     Context, Div, FontWeight, Role, Stateful, Window, canvas, div, fill, prelude::*, px, rgb,
 };
@@ -194,9 +192,7 @@ impl NQueensApp {
         // The export follows the sort, not the current table filter.
         let runs = self.batch.results.clone();
         let name = format!("batch-{}", export::file_name(&config));
-        Self::save_csv(&name, window, cx, move |path| {
-            fs::write(path, export::batch_csv(&config, &runs))
-        });
+        Self::save_csv(&name, window, cx, move || export::batch_csv(&config, &runs));
     }
 
     /// Cancel while a batch runs, or else run one.
