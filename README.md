@@ -14,7 +14,7 @@ Both apps use the same library, so a seed gives the same run in each.
 
 ## Status
 
-Usable on macOS, the only platform CI builds the app on. In the **Settings** tab, pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run above the board. The board and stats update while the solver searches. **Status** and **Best conflicts** turn green when the board is solved. The bar under **Epoch** or **Pass** shows how much of the step limit the solver has used. It can finish anywhere along that bar.
+Usable on macOS and in a browser, the platforms CI builds the app for. In the **Settings** tab, pick the genetic algorithm or the min-conflicts baseline, a board size from 4 to 5,000, and a seed, then press Run above the board. The board and stats update while the solver searches. **Status** and **Best conflicts** turn green when the board is solved. The bar under **Epoch** or **Pass** shows how much of the step limit the solver has used. It can finish anywhere along that bar.
 
 **−** and **+** change the board size by 1 up to 100, by 10 up to 1,000, and by 100 above that; click the size to type any size from 4 to 5,000. The board grows to fill the window. On boards too large for the window to show every square, the checker pattern is left out and each queen is a small square mark, with attacked queens drawn on top. Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
@@ -223,6 +223,7 @@ The [benchmark report](benchmarks/README.md) records how the solver defaults wer
 ```bash
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
+cargo clippy --locked -p n_queens_problem_gpui --target wasm32-unknown-unknown -- -D clippy::pedantic -D clippy::nursery -D warnings
 cargo test --locked --workspace --all-features
 ```
 

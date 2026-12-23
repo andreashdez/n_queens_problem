@@ -55,6 +55,30 @@ jobs:
     - name: Run tests
       run: cargo test --locked -p n_queens_problem -p n_queens_problem_cli --all-features --verbose
 
+  web:
+    name: Browser build
+    if: github.event_name != 'schedule'
+    # The browser build needs none of the system packages of gpui's Linux backends.
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install the toolchain from rust-toolchain.toml
+      run: rustup toolchain install
+    - name: Cache Rust dependencies and build output
+      uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: web-${{ runner.os }}
+    - name: Install Trunk
+      uses: taiki-e/install-action@v2
+      with:
+        tool: trunk@0.22.3
+    - name: Run clippy
+      run: cargo clippy --locked -p n_queens_problem_gpui --target wasm32-unknown-unknown -- -D clippy::pedantic -D clippy::nursery -D warnings
+    - name: Build the page
+      working-directory: crates/gpui
+      run: trunk build --release --locked
+
   clippy-sarif:
     name: Clippy SARIF analysis
     if: github.event_name == 'schedule'
