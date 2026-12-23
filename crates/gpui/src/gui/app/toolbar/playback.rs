@@ -141,7 +141,7 @@ impl NQueensApp {
             .cursor_pointer()
             .when(open, |button| {
                 button
-                    .bg(rgb(theme.button))
+                    .bg(rgb(theme.accent).alpha(0.14))
                     .text_color(rgb(theme.changed_text))
             })
             .hover(move |style| style.bg(rgb(theme.button_hover)))
