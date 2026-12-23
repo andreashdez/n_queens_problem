@@ -1,13 +1,13 @@
-# N-Queens in Rust (GPUI)
+# N-Queens in Rust
 
-A desktop app for placing N queens on an N×N board so that no two share a row, column, or diagonal. The UI is built with [GPUI](https://gpui.rs), Zed's GPU-accelerated UI framework.
+An app for placing N queens on an N×N board so that no two share a row, column, or diagonal. Watch a genetic algorithm or a min-conflicts search work on boards of up to 5,000×5,000, on the desktop or [in a browser](#in-a-browser). The UI is built with [GPUI](https://gpui.rs), Zed's GPU-accelerated UI framework. A command-line runner is included.
 
 This repository is a Cargo workspace with three crates:
 
 | Crate | Path | What it is |
 |---|---|---|
 | `n_queens_problem` | `crates/solver` | The solver library: the genetic algorithm, the min-conflicts baseline, and `run::Run` |
-| `n_queens_problem_gpui` | `crates/gpui` | The desktop app described below |
+| `n_queens_problem_gpui` | `crates/gpui` | The desktop and browser app described below |
 | `n_queens_problem_cli` | `crates/cli` | The command-line runner and the `parameter_sweep` example; see [its README](crates/cli/README.md) |
 
 Both apps use the same library, so a seed gives the same run in each.
@@ -233,4 +233,4 @@ To test the browser build, run `trunk build --release` in `crates/gpui`, then `n
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The fonts in `assets/fonts`, which the browser build includes, are under the SIL Open Font License: [IBM Plex Sans](assets/fonts/IBMPlexSans-LICENSE.txt) and two glyphs of [Noto Sans Symbols 2](assets/fonts/NotoSansSymbols2-LICENSE.txt).

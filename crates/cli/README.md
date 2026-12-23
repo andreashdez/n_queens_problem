@@ -2,7 +2,7 @@
 
 A genetic algorithm that places N queens on an N×N board without sharing a row, column, or diagonal. Run seeded experiments from the command line or use the Rust library.
 
-This is the command-line crate of the N-Queens workspace. It shares the solver library, `n_queens_problem` in `crates/solver`, with the desktop app in `crates/gpui`, so a seed gives the same run in both. Run the commands below from the workspace root.
+This is the command-line crate of the N-Queens workspace. It shares the solver library, `n_queens_problem` in `crates/solver`, with the desktop and browser app in `crates/gpui`, so a seed gives the same run in both. Run the commands below from the workspace root.
 
 ## Get started
 
