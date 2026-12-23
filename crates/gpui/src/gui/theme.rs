@@ -208,6 +208,24 @@ impl BoardTheme {
             solved: if night { 0x6a_c6_9d } else { 0x39_88_68 },
         }
     }
+
+    /// The colors while threat shading covers the squares. The shades are light on every
+    /// board, so the night boards' light pieces and highlights turn dark to stand out.
+    pub const fn colors_over_threats(self) -> BoardColors {
+        let colors = self.colors();
+        if !matches!(self, Self::Graphite | Self::Midnight) {
+            return colors;
+        }
+        let day = Self::Slate.colors();
+        BoardColors {
+            queen: colors.frame,
+            attacked: day.attacked,
+            rim: day.rim,
+            selection: day.selection,
+            diagonal: day.diagonal,
+            ..colors
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

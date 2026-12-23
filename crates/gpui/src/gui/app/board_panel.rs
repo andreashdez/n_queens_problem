@@ -340,9 +340,13 @@ impl NQueensApp {
             })
         };
         let options = self.board_options;
+        let viewport = self.viewport();
+        let shaded = self.overlays.threats
+            && self.displayed().is_some()
+            && board::threats::visible(viewport);
         let board = BoardView {
             animation: self.board_motion.frame(now),
-            viewport: self.viewport(),
+            viewport,
             progress: self.displayed().cloned(),
             selected,
             options,
@@ -350,7 +354,11 @@ impl NQueensApp {
             overlays: self.overlays,
             hovered,
             theme,
-            colors: self.board_theme.colors(),
+            colors: if shaded {
+                self.board_theme.colors_over_threats()
+            } else {
+                self.board_theme.colors()
+            },
         };
         let board_bounds = Rc::clone(&self.board_bounds);
         self.bind_board_keys(div().id("board"), cx)
