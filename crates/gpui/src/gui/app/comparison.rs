@@ -220,6 +220,7 @@ impl NQueensApp {
             .aria_expanded(!collapsed)
             .debug_selector(|| "comparison-disclosure".to_owned())
             .h(px(20.0))
+            .px_1()
             .font_weight(FontWeight::SEMIBOLD)
             .rounded_md()
             .cursor_pointer()
@@ -276,6 +277,8 @@ impl NQueensApp {
                 .role(Role::ListItem)
                 .aria_label(format!("{}: A {a}, B {b}", change.name))
                 .h(px(ROW_HEIGHT))
+                // In line with the heading above.
+                .px_1()
                 .when(index > 0, |row| {
                     row.border_t_1().border_color(rgb(theme.button).alpha(0.6))
                 })

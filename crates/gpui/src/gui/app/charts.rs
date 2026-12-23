@@ -425,7 +425,7 @@ impl NQueensApp {
             .flex()
             .flex_1()
             .flex_grow(if diversity { 1.0 } else { 3.0 })
-            .min_h(px(if diversity { 42.0 } else { 65.0 }))
+            .min_h(px(if diversity { 42.0 } else { 60.0 }))
             .py(px(5.0))
             .pr(px(axis::RIGHT))
             .child(labels)

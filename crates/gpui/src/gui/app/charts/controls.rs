@@ -251,6 +251,7 @@ impl NQueensApp {
         control(toggle, theme, Role::DisclosureTriangle, "Diversity", true)
             .aria_expanded(!collapsed)
             .debug_selector(|| "diversity-toggle".to_owned())
+            .px_1()
             .rounded_md()
             .cursor_pointer()
             .hover(move |style| style.bg(rgb(theme.button_hover)))
@@ -276,12 +277,11 @@ impl NQueensApp {
             .child(
                 div()
                     .text_color(rgb(theme.muted_text))
-                    .pr_1()
                     .child("Distinct boards"),
             )
             .children(share.map(|share| {
                 let percent = format!("{:.0}%", share * 100.0);
-                reading("Diversity", percent, theme.series_diversity).pr_1()
+                reading("Diversity", percent, theme.series_diversity)
             }))
     }
 

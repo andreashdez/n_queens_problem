@@ -216,10 +216,16 @@ impl NQueensApp {
             Panel::Controls => ("hide-controls", "Hide Controls"),
             Panel::Charts => ("hide-charts", "Hide Charts"),
         };
+        // Leave 8 px under the tabs, counting the gap each panel has between its rows.
+        let margin = match panel {
+            Panel::Controls => 4.0,
+            Panel::Charts => 5.0,
+        };
         div()
             .flex()
             .flex_shrink_0()
             .items_stretch()
+            .mb(px(margin))
             .gap_1()
             .child(tabs)
             .child(

@@ -211,7 +211,7 @@ impl NQueensApp {
             .flex_shrink_0()
             .items_center()
             .gap_1()
-            .py_1()
+            .pb_1()
             .border_b_1()
             .border_color(rgb(theme.button))
             .child(

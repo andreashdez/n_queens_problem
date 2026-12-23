@@ -101,6 +101,7 @@ impl NQueensApp {
             .gap_1()
             .h(px(24.0))
             .mt_1()
+            .px_1()
             .rounded_md()
             .cursor_pointer()
             .hover(|style| style.bg(rgb(theme.button_hover)))
@@ -121,7 +122,6 @@ impl NQueensApp {
             .child(
                 div()
                     .ml_auto()
-                    .pr_1()
                     .text_color(rgb(theme.muted_text))
                     .child(format!("{runs} {}", if runs == 1 { "run" } else { "runs" })),
             );

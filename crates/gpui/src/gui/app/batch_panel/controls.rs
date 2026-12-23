@@ -153,7 +153,6 @@ impl NQueensApp {
             .flex()
             .flex_col()
             .gap_1()
-            .pt_1()
             .flex_shrink_0()
             .child(
                 div()
