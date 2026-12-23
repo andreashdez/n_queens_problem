@@ -224,7 +224,8 @@ impl NQueensApp {
             .font_weight(FontWeight::SEMIBOLD)
             .rounded_md()
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme.button_hover)))
+            .hover(|style| style.bg(rgb(theme.button)))
+            .active(|style| style.bg(rgb(theme.button_active)))
             .hint(
                 theme,
                 if collapsed {

@@ -254,7 +254,7 @@ impl NQueensApp {
             .px_1()
             .rounded_md()
             .cursor_pointer()
-            .hover(move |style| style.bg(rgb(theme.button_hover)))
+            .hover(move |style| style.bg(rgb(theme.button)))
             .active(move |style| style.bg(rgb(theme.button_active)))
             .hint(
                 theme,
