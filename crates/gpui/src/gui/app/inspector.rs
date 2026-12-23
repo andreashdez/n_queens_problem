@@ -363,7 +363,7 @@ impl NQueensApp {
                             .bg(rgb(theme.panel))
                             .border_1()
                             .border_color(rgb(theme.button))
-                            .hover(move |style| style.bg(rgb(theme.button_hover)))
+                            .hover(move |style| style.bg(rgb(theme.button)))
                             .hint(theme, "Inspect this attacker")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.inspect_column(other, cx);

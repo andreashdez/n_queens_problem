@@ -172,7 +172,16 @@ impl NQueensApp {
                     zoomed,
                 )
             };
+            // Round only the corners at the strip's ends.
             tool_button(theme, id, name, icon, enabled, false)
+                .rounded_none()
+                .map(|button| {
+                    if zoom_in {
+                        button.rounded_r_md()
+                    } else {
+                        button.rounded_l_md()
+                    }
+                })
                 .hint(theme, hint)
                 .when(enabled, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| this.zoom_board(zoom_in, cx)))
@@ -189,6 +198,7 @@ impl NQueensApp {
         let magnification = button_base(theme, "zoom-level", "Board zoom", false)
             .aria_value(format!("{zoom:.1}×"))
             .w(px(56.0))
+            .rounded_none()
             .text_xs()
             .when(zoomed, |button| {
                 button

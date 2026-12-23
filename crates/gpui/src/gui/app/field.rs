@@ -3,8 +3,8 @@
 //! and Esc cancels.
 
 use gpui::{
-    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Role, Stateful, Window, div,
-    prelude::*, px, rgb,
+    Context, Div, ElementId, Focusable, FontWeight, MouseButton, Role, SharedString, Stateful,
+    Window, div, prelude::*, px, rgb,
 };
 use n_queens_problem::run::RunConfig;
 
@@ -12,7 +12,7 @@ use super::{
     LOCKED_TIP, MAX_BOARD_SIZE, MIN_BOARD_SIZE, NQueensApp,
     settings_panel::read_only,
     step_board_size,
-    toolbar::{icons, tool_button},
+    toolbar::{button_base, icons},
 };
 use crate::gui::{
     hints::Hinted,
@@ -24,6 +24,8 @@ use crate::gui::{
 
 /// The most digits a field takes: `u64::MAX`, the largest seed, has 20.
 pub(super) const MAX_DIGITS: usize = 20;
+/// The corner radius inside a field's border: its 6 px corners less the 1 px border.
+const INNER_RADIUS: f32 = 5.0;
 
 /// A value that can be typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,19 +250,15 @@ impl NQueensApp {
                 .bg(rgb(theme.button_hover))
         };
         if field == Field::Seed {
-            return group.child(value).child(divider()).child(
-                tool_button(
-                    theme,
-                    "new-seed",
-                    "Random seed",
-                    icons::SHUFFLE,
-                    true,
-                    false,
-                )
-                .h_full()
-                .hint(theme, "Pick a random seed (N)")
-                .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
-            );
+            return group
+                .child(value.rounded_l(px(INNER_RADIUS)))
+                .child(divider())
+                .child(
+                    inner_button(theme, "new-seed", "Random seed", icons::SHUFFLE, true)
+                        .rounded_r(px(INNER_RADIUS))
+                        .hint(theme, "Pick a random seed (N)")
+                        .on_click(cx.listener(|this, _, _, cx| this.new_seed(cx))),
+                );
         }
         group
             .child(self.step_button(field, Direction::Down, theme, cx))
@@ -366,8 +364,11 @@ impl NQueensApp {
             (_, _, Field::Size, Direction::Up) => "Larger board (↑ or =)".to_owned(),
             _ => format!("{action} {name}"),
         };
-        tool_button(theme, id, format!("{action} {name}"), icon, enabled, false)
-            .h_full()
+        inner_button(theme, id, format!("{action} {name}"), icon, enabled)
+            .map(|button| match direction {
+                Direction::Down => button.rounded_l(px(INNER_RADIUS)),
+                Direction::Up => button.rounded_r(px(INNER_RADIUS)),
+            })
             .debug_selector(move || format!("{id}-{name}"))
             .hint(theme, hint)
             .when(enabled, |button| {
@@ -378,6 +379,33 @@ impl NQueensApp {
                 }))
             })
     }
+}
+
+/// A button at one end of a field, inside its border. It is square where it meets the
+/// value, so round only the corners at the field's end. Its hover color is the border's.
+fn inner_button(
+    theme: &'static Theme,
+    id: &'static str,
+    name: impl Into<SharedString>,
+    icon: icons::Icon,
+    enabled: bool,
+) -> Stateful<Div> {
+    let color = if enabled {
+        theme.text
+    } else {
+        theme.disabled_text
+    };
+    button_base(theme, id, name, enabled)
+        .h_full()
+        .px(px(7.0))
+        .rounded_none()
+        .when(enabled, |button| {
+            button
+                .cursor_pointer()
+                .hover(move |style| style.bg(rgb(theme.button)))
+                .active(move |style| style.bg(rgb(theme.button_active)))
+        })
+        .child(icon.paint(color))
 }
 
 /// Reserve room for all 20 seed digits and the grouping spaces at minimum width.

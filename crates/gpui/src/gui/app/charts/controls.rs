@@ -400,7 +400,9 @@ impl NQueensApp {
         let step = |id, icon, factor, hint: &'static str| {
             let next = span.zoom(anchor, factor, last);
             let enabled = next != self.chart_span;
+            // The callers round the corners at the strip's ends.
             tool_button(theme, id, hint, icon, enabled, false)
+                .rounded_none()
                 .px_1()
                 .visual_hint(theme, hint)
                 .when(enabled, |button| {
@@ -423,12 +425,9 @@ impl NQueensApp {
             .flex_shrink_0()
             .rounded_md()
             .bg(rgb(theme.background))
-            .child(step(
-                "chart-zoom-out",
-                icons::MINUS,
-                2.0,
-                "Zoom the timeline out",
-            ))
+            .child(
+                step("chart-zoom-out", icons::MINUS, 2.0, "Zoom the timeline out").rounded_l_md(),
+            )
             .child(
                 button_base(
                     theme,
@@ -436,6 +435,7 @@ impl NQueensApp {
                     "Show the entire timeline",
                     zoomed,
                 )
+                .rounded_none()
                 .text_xs()
                 .min_w(px(44.0))
                 .text_color(rgb(if zoomed {
@@ -455,11 +455,6 @@ impl NQueensApp {
                 })
                 .child(level),
             )
-            .child(step(
-                "chart-zoom-in",
-                icons::PLUS,
-                0.5,
-                "Zoom the timeline in",
-            ))
+            .child(step("chart-zoom-in", icons::PLUS, 0.5, "Zoom the timeline in").rounded_r_md())
     }
 }

@@ -301,7 +301,8 @@ pub fn segment(
     selected: bool,
     enabled: bool,
 ) -> Stateful<Div> {
-    let segment = div().id(id).px_2().rounded_sm().child(text.into());
+    // Every strip insets its segments by 3 px, so this follows its 6 px corners.
+    let segment = div().id(id).px_2().rounded(px(3.0)).child(text.into());
     if selected {
         segment
             .bg(rgb(theme.accent))
