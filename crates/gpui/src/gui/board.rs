@@ -39,8 +39,9 @@ const MIN_RIMMED_DOT: f32 = 4.0;
 /// Below this many pixels per square, the board shows no checker pattern and queens
 /// are square markers instead of dots.
 const MIN_CHECKER_SQUARE: f32 = 3.0;
-/// A queen marker's smallest side in pixels, however fine the board.
-const MIN_MARKER: f32 = 2.0;
+/// A safe queen marker's side in pixels, however wide its rounded square is. An
+/// attacked queen's is one more.
+const MARKER: f32 = 2.0;
 /// Below this many pixels per square, attacked queens show as a heatmap.
 pub const MIN_MARKER_SQUARE: f32 = 1.0;
 /// The side of a heatmap cell, in pixels.
@@ -506,20 +507,17 @@ impl BoardView {
         }
     }
 
-    /// Queens as squares of at least [`MIN_MARKER`] pixels, one path per color.
+    /// Queens as squares of [`MARKER`] pixels, or one more if attacked, one path per color.
     /// Markers can overlap on boards finer than the screen, so attacked queens go
     /// last to keep conflicts visible.
     fn paint_markers(&self, queens: &[(usize, Bounds<Pixels>, u32)], window: &mut Window) {
         for (attacked, color) in [(false, self.colors.queen), (true, self.colors.attacked)] {
-            let minimum = px(if attacked {
-                MIN_MARKER + 1.0
-            } else {
-                MIN_MARKER
-            });
+            let side = px(if attacked { MARKER + 1.0 } else { MARKER });
+            let scale = window.scale_factor();
             let mut markers = queens
                 .iter()
                 .filter(|(_, _, conflicts)| (*conflicts > 0) == attacked)
-                .map(|(_, square, _)| pixel_marker(*square, minimum))
+                .map(|(_, square, _)| pixel_marker(*square, side, scale))
                 .peekable();
             if markers.peek().is_some() {
                 paint_rects(markers, rgb(color), window);
@@ -535,10 +533,11 @@ impl BoardView {
         queens: &[(usize, Bounds<Pixels>, u32)],
         window: &mut Window,
     ) {
+        let scale = window.scale_factor();
         let mut safe = queens
             .iter()
             .filter(|(_, _, conflicts)| *conflicts == 0)
-            .map(|(_, square, _)| pixel_marker(*square, px(1.0)))
+            .map(|(_, square, _)| pixel_marker(*square, px(1.0), scale))
             .peekable();
         if safe.peek().is_some() {
             paint_rects(safe, rgb(self.colors.queen).alpha(0.82), window);
@@ -618,11 +617,12 @@ fn queen_icon(cell: Bounds<Pixels>, badges: bool) -> Bounds<Pixels> {
     cell.inset(cell.size.width * 0.08)
 }
 
-fn pixel_marker(square: Bounds<Pixels>, minimum: Pixels) -> Bounds<Pixels> {
-    let mut marker = at_least(square, minimum);
-    marker.origin.x = marker.origin.x.round();
-    marker.origin.y = marker.origin.y.round();
-    marker
+/// A marker of one size for every queen, in the middle of its square as closely as the
+/// screen's pixels allow at `scale` of them per logical pixel.
+fn pixel_marker(square: Bounds<Pixels>, side: Pixels, scale: f32) -> Bounds<Pixels> {
+    let snap = |center: Pixels| ((center - side / 2.0) * scale).round() / scale;
+    let center = square.center();
+    Bounds::new(point(snap(center.x), snap(center.y)), size(side, side))
 }
 
 fn corner(side: f32) -> Pixels {
