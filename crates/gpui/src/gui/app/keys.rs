@@ -139,12 +139,13 @@ use actions::{
     BoardGraphite, BoardMaple, BoardMidnight, BoardSage, BoardSlate, BoardWalnut, CancelBatch,
     CloseDropdown, CopyCliCommand, ExportCsv, FocusNext, FocusPrevious, HighlightLeft,
     HighlightNext, HighlightPrevious, HighlightRight, LargerBoard, NewSeed, NextAttackedQueen,
-    NextQueen, NextRestart, NextSample, NextTab, PickHighlighted, PresetDemo, PresetHugeBoard,
-    PresetHybrid, PresetLargeBoard, PresetMinConflicts, PresetRecommended, PreviousAttackedQueen,
-    PreviousQueen, PreviousRestart, PreviousSample, PreviousTab, ReplayRun, ResetBoard, RunBatch,
-    SelectGa, SelectMinConflicts, ShowWholeBoard, SmallerBoard, SpeedFast, SpeedMax, SpeedMedium,
-    SpeedSlow, StepOnce, StopRun, ThemeDark, ThemeLight, ThemeSystem, ToggleCharts, ToggleControls,
-    ToggleFocusMode, ToggleRun, ZoomIn, ZoomOut,
+    NextQueen, NextRestart, NextSample, NextTab, OpenHowItWorks, OpenUserGuide, PickHighlighted,
+    PresetDemo, PresetHugeBoard, PresetHybrid, PresetLargeBoard, PresetMinConflicts,
+    PresetRecommended, PreviousAttackedQueen, PreviousQueen, PreviousRestart, PreviousSample,
+    PreviousTab, ReplayRun, ResetBoard, RunBatch, SelectGa, SelectMinConflicts, ShowWholeBoard,
+    SmallerBoard, SpeedFast, SpeedMax, SpeedMedium, SpeedSlow, StepOnce, StopRun, ThemeDark,
+    ThemeLight, ThemeSystem, ToggleCharts, ToggleControls, ToggleFocusMode, ToggleRun, ZoomIn,
+    ZoomOut,
 };
 
 pub(super) use actions::{InspectSquare, ResetSidebar};

@@ -955,7 +955,7 @@ fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(1356.0), px(1400.0)));
     settle(cx);
     let wide = slots(cx);
-    assert!(cx.debug_bounds("toolbar").unwrap().size.width >= px(840.0));
+    assert_eq!(cx.debug_bounds("toolbar").unwrap().size.width, px(900.0));
     cx.simulate_resize(gpui::size(px(1220.0), px(920.0)));
     settle(cx);
     let compact = slots(cx);
