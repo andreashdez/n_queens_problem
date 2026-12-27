@@ -83,14 +83,37 @@ jobs:
       run: node scripts/test-web.mjs
     - name: Keep the tested page for publishing
       if: github.event_name == 'push'
-      uses: actions/upload-pages-artifact@v5
+      uses: actions/upload-artifact@v7
       with:
+        name: app
         path: target/web
+        if-no-files-found: error
+        retention-days: 1
+
+  docs:
+    name: Documentation
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install the toolchain from rust-toolchain.toml
+      run: rustup toolchain install
+    - name: Build the guides and the API reference
+      run: scripts/build-docs.sh
+    - name: Keep the pages for publishing
+      if: github.event_name == 'push'
+      uses: actions/upload-artifact@v7
+      with:
+        name: docs
+        path: target/site
+        if-no-files-found: error
+        retention-days: 1
 
   publish:
     name: Publish to GitHub Pages
     if: github.event_name == 'push'
-    needs: [ci, web]
+    needs: [ci, web, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -103,8 +126,24 @@ jobs:
       group: pages
       cancel-in-progress: false
 
+    # Each deploy replaces the whole site, so the app and the documentation go together:
+    # the app at the root, with docs/ and api/ beside it.
     steps:
-    - name: Deploy the page
+    - name: Fetch the app
+      uses: actions/download-artifact@v8
+      with:
+        name: app
+        path: site
+    - name: Fetch the documentation
+      uses: actions/download-artifact@v8
+      with:
+        name: docs
+        path: site
+    - name: Pack the site
+      uses: actions/upload-pages-artifact@v5
+      with:
+        path: site
+    - name: Deploy the site
       id: deployment
       uses: actions/deploy-pages@v5
 

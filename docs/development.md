@@ -9,10 +9,10 @@ You need Git and Rust with Cargo. `rust-toolchain.toml` pins the Rust version an
 - **macOS**: the Xcode Command Line Tools are enough. The `runtime_shaders` GPUI feature compiles the Metal shaders when the app starts, so you don't need the `metal` compiler from a full Xcode install.
 - **Linux**: the app runs on Wayland and X11. Building it needs a C compiler, pkg-config, and the Fontconfig, XCB and xkbcommon development packages. Running it needs a graphics driver with Vulkan or OpenGL ES support. The solver and CLI need none of the graphics packages.
 
-  | Distribution | Packages |
-  |---|---|
-  | Debian, Ubuntu | `build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev` |
-  | Arch | `base-devel fontconfig libxcb libxkbcommon libxkbcommon-x11` |
+    | Distribution | Packages |
+    |---|---|
+    | Debian, Ubuntu | `build-essential pkg-config libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev` |
+    | Arch | `base-devel fontconfig libxcb libxkbcommon libxkbcommon-x11` |
 
 ## Desktop app
 
@@ -58,9 +58,21 @@ trunk serve --release
 
 `trunk build --release` writes the page to `target/web/`, ready for any static web host.
 
+## Documentation
+
+The guides in `docs/` are published as a [website](https://andreashdez.com/n_queens_problem/docs/), built with [Zensical](https://zensical.org/), next to the solver library's [API reference](https://andreashdez.com/n_queens_problem/api/). To build both into `target/site`, you need Python 3.11 or later:
+
+```bash
+scripts/build-docs.sh
+```
+
+The build fails on broken links between guides. Files outside `docs/` are not on the site, so link to them with full GitHub URLs, which the build does not check. The guides are also read on GitHub, so keep to Markdown that works in both places, and indent anything nested in a list by four spaces.
+
+To preview the guides while you edit, run the script once, then `target/docs-venv/bin/zensical serve`. `scripts/docs-requirements.txt` pins Zensical and says how to update it.
+
 ## Checks
 
-CI runs these checks on Linux, in [`rust.yml`](../.github/workflows/rust.yml):
+CI runs these checks on Linux, in [`rust.yml`](https://github.com/andreashdez/n_queens_problem/blob/main/.github/workflows/rust.yml):
 
 ```bash
 cargo fmt --all --check
@@ -89,4 +101,10 @@ CI also opens the Linux app on a virtual display and waits for its window. It do
 
 ## Publishing
 
-**Every push to `main` publishes the browser app** to [GitHub Pages](https://andreashdez.com/n_queens_problem/) once the test job and the browser job both pass.
+**Every push to `main` publishes the browser app and the documentation** to [GitHub Pages](https://andreashdez.com/n_queens_problem/) once the test, browser and documentation jobs all pass. They go out together because each deploy replaces the whole site.
+
+| Address | Content |
+|---|---|
+| [`/n_queens_problem/`](https://andreashdez.com/n_queens_problem/) | The browser app |
+| [`/n_queens_problem/docs/`](https://andreashdez.com/n_queens_problem/docs/) | The guides |
+| [`/n_queens_problem/api/`](https://andreashdez.com/n_queens_problem/api/) | The library's API reference |

@@ -126,7 +126,7 @@ The summary keeps describing the settings the batch started with, even if you ch
 ## Export and reproduce a run
 
 - **Export CSV** saves the run on the board once it has finished or is paused. See [CSV export](#csv-export) for the columns.
-- **Copy CLI command** copies a command that repeats the run. Paste it in a checkout of this repository; the same seed gives the same result. See the [CLI README](../crates/cli/README.md).
+- **Copy CLI command** copies a command that repeats the run. Paste it in a checkout of this repository; the same seed gives the same result. See the [CLI README](https://github.com/andreashdez/n_queens_problem/blob/main/crates/cli/README.md).
 
 ## Arrange the window
 

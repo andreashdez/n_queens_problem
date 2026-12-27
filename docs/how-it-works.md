@@ -102,7 +102,7 @@ About 1 in 10 million random 18×18 arrangements is a solution. This run found o
 | Minimum diversity | 10 % | Steps in earlier with random boards |
 | Local search rate | 0 % | Improves more boards directly, but adds work to every epoch |
 
-The [benchmark report](../benchmarks/README.md#choosing-the-defaults) explains how the defaults were chosen.
+The [benchmark report](https://github.com/andreashdez/n_queens_problem/blob/main/benchmarks/README.md#choosing-the-defaults) explains how the defaults were chosen.
 
 ## Why min-conflicts is so much faster
 
@@ -112,7 +112,7 @@ The [benchmark report](../benchmarks/README.md#choosing-the-defaults) explains h
 | 100×100 | 49.9 ms | 0.021 ms |
 | 1,000×1,000 | not measured | 0.16 ms |
 
-These are median times over 20 seeds, from the [min-conflicts benchmark](../benchmarks/README.md#min-conflicts-baseline-2026-10-22). Three things add up:
+These are median times over 20 seeds, from the [min-conflicts benchmark](https://github.com/andreashdez/n_queens_problem/blob/main/benchmarks/README.md#min-conflicts-baseline-2026-10-22). Three things add up:
 
 - **It starts closer.** A greedy board has few conflicts; a random one has many.
 - **It aims.** Every swap starts from an attacked queen, and it only keeps swaps that help. Crossover and mutation change boards blindly and leave the sorting out to selection.

@@ -1,0 +1,48 @@
+# The documentation site, built by scripts/build-docs.sh.
+[project]
+site_name = "N-Queens"
+site_description = "Watch a genetic algorithm or a min-conflicts search solve N-Queens"
+site_url = "https://andreashdez.com/n_queens_problem/docs/"
+site_dir = "target/site/docs"
+repo_url = "https://github.com/andreashdez/n_queens_problem"
+repo_name = "GitHub"
+edit_uri = "edit/main/docs/"
+nav = [
+  { "Home" = "index.md" },
+  { "User guide" = "user-guide.md" },
+  { "How it works" = "how-it-works.md" },
+  { "Development" = "development.md" },
+  { "Library reference" = "https://andreashdez.com/n_queens_problem/api/" },
+]
+
+[project.theme]
+logo = "images/icon.svg"
+favicon = "images/icon.svg"
+# System fonts, so that pages load nothing from Google Fonts.
+font = false
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.top",
+]
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"

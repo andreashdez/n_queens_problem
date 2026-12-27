@@ -1,0 +1,15 @@
+# The site generator and everything it needs, pinned so that a new release cannot break a
+# deploy. To update, change the zensical version and run:
+#   echo zensical==VERSION | uv pip compile --universal --python-version 3.11 --no-header --no-annotate -
+click==8.5.1
+jinja2==3.1.6
+markdown==3.11.5
+markupsafe==3.0.4
+pathspec==1.1.1
+pygments==2.21.1
+pymdown-extensions==12.3 ; python_full_version < '3.11.5'
+pymdown-extensions==14.0.1 ; python_full_version >= '3.11.5'
+pyyaml==6.0.5
+tomli==2.5.0
+zensical==0.1.8
+zensical-ui==0.0.47

@@ -43,7 +43,8 @@
 //! The same configuration and seed give the same run with the same version of this
 //! crate and its dependencies. Only the measured times differ.
 //!
-//! `docs/how-it-works.md` at the workspace root follows both algorithms on real runs.
+//! [How it works](https://andreashdez.com/n_queens_problem/docs/how-it-works/) follows
+//! both algorithms on real runs.
 
 #![warn(missing_docs)]
 

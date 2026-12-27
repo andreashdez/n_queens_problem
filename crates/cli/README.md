@@ -20,11 +20,7 @@ A fixed seed reproduces a run with the same implementation and dependencies. Kee
 
 ## Library
 
-To call the solvers from Rust, use the `n_queens_problem` crate. Its API reference has examples:
-
-```bash
-cargo doc --open --no-deps -p n_queens_problem
-```
+To call the solvers from Rust, use the `n_queens_problem` crate. Its [API reference](https://andreashdez.com/n_queens_problem/api/) has examples.
 
 ## Benchmarks and tuning
 

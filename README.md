@@ -31,6 +31,8 @@ The app runs on macOS, on Linux and in a browser. CI builds and tests the Linux 
 
 ## Documentation
 
+Read it on the [documentation site](https://andreashdez.com/n_queens_problem/docs/), or here on GitHub:
+
 - [User guide](docs/user-guide.md): settings, inspection, replay, batches, export, and keyboard shortcuts
 - [How it works](docs/how-it-works.md): both algorithms, followed step by step on real runs
 - [CLI](crates/cli/README.md): seeded experiments from the terminal
@@ -54,7 +56,7 @@ let result = min_conflicts::solve(MinConflictsConfig::new(8, 1_000, 42)).unwrap(
 println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().get_conflicts_sum());
 ```
 
-`ga::build_genetic_algorithm()` builds the genetic algorithm. `run::Run` steps either solver in time-boxed slices, which is how the app shows live progress. Run `cargo doc --open --no-deps -p n_queens_problem` for the API reference.
+`ga::build_genetic_algorithm()` builds the genetic algorithm. `run::Run` steps either solver in time-boxed slices, which is how the app shows live progress. The [API reference](https://andreashdez.com/n_queens_problem/api/) describes both.
 
 ## License
 
