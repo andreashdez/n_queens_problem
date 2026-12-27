@@ -1,7 +1,18 @@
+//! A board as both solvers store it, with its conflict counts.
+
 use std::{cell::RefCell, error::Error, fmt, sync::OnceLock};
 
 use rand::{Rng, RngExt, seq::SliceRandom};
 
+/// One board: the row of the queen in each column, always a permutation.
+///
+/// ```
+/// use n_queens_problem::ga::chromosome::Chromosome;
+///
+/// let board = Chromosome::new(vec![3, 1, 4, 2, 0, 6, 5, 7]);
+/// assert_eq!(board.get_conflicts_sum(), 3); // attacking pairs
+/// assert_eq!(board.get_conflicts(), [0, 1, 0, 1, 0, 1, 2, 1]); // attackers per queen
+/// ```
 pub struct Chromosome {
     positions: Vec<u16>,
     conflicts: OnceLock<Vec<u32>>,
@@ -37,11 +48,16 @@ impl fmt::Debug for Chromosome {
     }
 }
 
+/// Why a list of rows is not a valid board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChromosomeError {
+    /// The list is empty.
     BoardSizeZero,
+    /// The board has more rows than a `u16` can number.
     BoardSizeTooLarge,
+    /// A row is not below the board size.
     PositionOutOfBounds,
+    /// Two columns use the same row.
     DuplicatePosition,
 }
 
@@ -100,6 +116,9 @@ impl Chromosome {
         }
     }
 
+    /// Swaps the rows of two random columns, whether or not that helps.
+    ///
+    /// Resets the fitness to zero. A single-queen board stays as it is.
     pub fn mutate_swap(&mut self, rng: &mut impl Rng) {
         if self.positions.len() < 2 {
             return;
@@ -185,24 +204,31 @@ impl Chromosome {
             && index_two < self.positions.len()
     }
 
+    /// The row of the queen in each column, counted from zero.
     pub fn get_positions(&self) -> &[u16] {
         &self.positions
     }
 
+    /// How many queens attack the queen in each column, counted on first use.
     pub fn get_conflicts(&self) -> &[u32] {
         self.conflicts
             .get_or_init(|| count_conflicts(&self.positions))
             .as_slice()
     }
 
+    /// The number of attacking pairs, each counted once. Zero means the board is solved.
     pub const fn get_conflicts_sum(&self) -> u32 {
         self.conflicts_sum
     }
 
+    /// The board's odds in roulette selection, from 0 for the worst board to 1 for the best.
+    ///
+    /// Zero until the genetic algorithm scores the population.
     pub const fn get_fitness(&self) -> f32 {
         self.fitness
     }
 
+    /// Sets the value that [`Self::get_fitness`] returns.
     pub const fn set_fitness(&mut self, fitness: f32) {
         self.fitness = fitness;
     }

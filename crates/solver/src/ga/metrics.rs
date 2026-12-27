@@ -10,6 +10,7 @@ use web_time::Instant;
 
 use super::chromosome::Chromosome;
 
+/// The state of a run after one epoch. Epoch zero is the starting population.
 #[derive(Debug, Clone)]
 pub struct EpochMetrics {
     epoch: u32,
@@ -61,36 +62,43 @@ impl EpochMetrics {
         self.last_restart_epoch
     }
 
+    /// The epoch's number, counted from zero.
     #[must_use]
     pub const fn epoch(&self) -> u32 {
         self.epoch
     }
 
+    /// Attacking pairs on the best board seen so far, across restarts.
     #[must_use]
     pub const fn best_conflicts_sum(&self) -> u32 {
         self.best_conflicts_sum
     }
 
+    /// Boards in the population.
     #[must_use]
     pub const fn population_size(&self) -> usize {
         self.population_size
     }
 
+    /// Milliseconds since the run started, including any time between steps.
     #[must_use]
     pub const fn elapsed_ms(&self) -> u128 {
         self.elapsed_ms
     }
 
+    /// Attacking pairs per board, averaged over the population.
     #[must_use]
     pub const fn average_conflicts_sum(&self) -> f32 {
         self.average_conflicts_sum
     }
 
+    /// Distinct boards in the population.
     #[must_use]
     pub const fn unique_chromosomes(&self) -> usize {
         self.unique_chromosomes
     }
 
+    /// Distinct boards as a share of the population, from 0 to 1.
     #[must_use]
     #[allow(
         clippy::cast_precision_loss,
@@ -104,31 +112,37 @@ impl EpochMetrics {
         }
     }
 
+    /// The mutation rate this epoch used, raised above the configured one while stuck.
     #[must_use]
     pub const fn mutation_rate(&self) -> f32 {
         self.mutation_rate
     }
 
+    /// The elite ratio this epoch used, lowered below the configured one while stuck.
     #[must_use]
     pub const fn elite_ratio(&self) -> f32 {
         self.elite_ratio
     }
 
+    /// Children the configuration breeds each epoch.
     #[must_use]
     pub const fn offspring_count(&self) -> usize {
         self.offspring_count
     }
 
+    /// Boards that local search improved this epoch.
     #[must_use]
     pub const fn local_search_improvements(&self) -> usize {
         self.local_search_improvements
     }
 
+    /// Epochs since the best board last improved or the population restarted.
     #[must_use]
     pub const fn stagnation_epochs(&self) -> u32 {
         self.stagnation_epochs
     }
 
+    /// Boards replaced with random ones this epoch because too few were distinct.
     #[must_use]
     pub const fn diversity_replacements(&self) -> usize {
         self.diversity_replacements
@@ -138,10 +152,14 @@ impl EpochMetrics {
 /// Why a run stopped. Finding a solution takes precedence over callback cancellation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum StopReason {
+    /// The best board has no conflicts.
     Solved,
+    /// The run used all its epochs, or passes for min-conflicts, without a solution.
     #[default]
     EpochLimit,
+    /// The caller asked the run to stop.
     Cancelled,
+    /// The board has size 2 or 3, which have no solution.
     Unsolvable,
 }
 
@@ -181,17 +199,26 @@ impl Default for RunOptions {
 /// are excluded. Population metrics include the uniqueness `HashSet` construction.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PhaseTimings {
+    /// Picking parents and building children.
     pub crossover_ns: u128,
+    /// Swapping random columns.
     pub mutation_ns: u128,
+    /// Trying swaps that remove conflicts.
     pub local_search_ns: u128,
+    /// Cutting the population back to size.
     pub survivor_selection_ns: u128,
+    /// Ranking boards for roulette selection.
     pub fitness_ns: u128,
+    /// Finding the best board, the average, and the number of distinct boards.
     pub population_metrics_ns: u128,
+    /// Replacing boards when too few are distinct.
     pub diversity_refresh_ns: u128,
+    /// Rebuilding the population in soft restarts.
     pub restart_ns: u128,
 }
 
 impl PhaseTimings {
+    /// The timings as a JSON object keyed by field name.
     #[must_use]
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
@@ -216,6 +243,7 @@ pub(super) fn measure<T>(enabled: bool, total_ns: &mut u128, work: impl FnOnce()
     result
 }
 
+/// What happened during a run, epoch by epoch.
 #[derive(Debug, Clone, Default)]
 pub struct RunMetrics {
     pub(super) epochs: Vec<EpochMetrics>,
@@ -229,6 +257,7 @@ pub struct RunMetrics {
     pub(super) last_restart_epoch: Option<u32>,
 }
 
+/// An epoch's metrics with the best board so far, as progress callbacks receive it.
 #[derive(Debug, Clone)]
 pub struct EpochSnapshot {
     pub(super) metrics: EpochMetrics,
@@ -238,6 +267,7 @@ pub struct EpochSnapshot {
 }
 
 impl RunMetrics {
+    /// Why the run stopped. Reads [`StopReason::EpochLimit`] while it is still going.
     #[must_use]
     pub const fn stop_reason(&self) -> StopReason {
         self.stop_reason
@@ -249,16 +279,19 @@ impl RunMetrics {
         self.profile.then_some(&self.phase_timings)
     }
 
+    /// Every epoch from zero on, or only the latest without [`RunOptions::collect_history`].
     #[must_use]
     pub fn epochs(&self) -> &[EpochMetrics] {
         &self.epochs
     }
 
+    /// The epoch that found a solution, if any.
     #[must_use]
     pub const fn solved_epoch(&self) -> Option<u32> {
         self.solved_epoch
     }
 
+    /// Milliseconds from start to stop, or zero while the run is still going.
     #[must_use]
     pub const fn total_elapsed_ms(&self) -> u128 {
         self.total_elapsed_ms
@@ -302,21 +335,25 @@ impl RunMetrics {
 }
 
 impl EpochSnapshot {
+    /// The metrics of the latest epoch.
     #[must_use]
     pub const fn metrics(&self) -> &EpochMetrics {
         &self.metrics
     }
 
+    /// The best board so far, as the row of the queen in each column.
     #[must_use]
     pub fn best_positions(&self) -> &[u16] {
         &self.best_positions
     }
 
+    /// How many queens attack the queen in each column of the best board.
     #[must_use]
     pub fn best_conflicts(&self) -> &[u32] {
         &self.best_conflicts
     }
 
+    /// Attacking pairs on the best board.
     #[must_use]
     pub const fn best_conflicts_sum(&self) -> u32 {
         self.best_conflicts_sum

@@ -34,17 +34,23 @@ const PARTNER_TRIES: usize = 32;
 /// Random unplaced rows tried per column while building the greedy start board.
 const GREEDY_TRIES: usize = 16;
 
+/// Settings for a min-conflicts search.
 #[derive(Debug, Clone, Copy)]
 pub struct MinConflictsConfig {
+    /// Queens, rows and columns on the board. At least 1.
     pub size: u16,
     /// Repair passes allowed across all restarts; each pass visits every column once.
+    /// At least 1.
     pub max_passes: u32,
+    /// Starts the random generator. The same settings and seed repeat a search.
     pub seed: u64,
     /// Search boards of size 2 or 3 for experiments despite their known impossibility.
     pub allow_unsolvable: bool,
 }
 
 impl MinConflictsConfig {
+    /// Creates a configuration that stops at once on unsolvable boards, without
+    /// validating it.
     #[must_use]
     pub const fn new(size: u16, max_passes: u32, seed: u64) -> Self {
         Self {
@@ -55,6 +61,7 @@ impl MinConflictsConfig {
         }
     }
 
+    /// Sets [`Self::allow_unsolvable`].
     #[must_use]
     pub const fn with_allow_unsolvable(mut self, allow_unsolvable: bool) -> Self {
         self.allow_unsolvable = allow_unsolvable;
@@ -78,9 +85,12 @@ impl MinConflictsConfig {
     }
 }
 
+/// Why [`MinConflictsConfig::validate`] rejected a configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MinConflictsConfigError {
+    /// [`MinConflictsConfig::size`] is zero.
     BoardSizeZero,
+    /// [`MinConflictsConfig::max_passes`] is zero.
     MaxPassesZero,
 }
 
@@ -95,6 +105,7 @@ impl fmt::Display for MinConflictsConfigError {
 
 impl Error for MinConflictsConfigError {}
 
+/// How a search ended, with its best board.
 #[derive(Debug, Clone)]
 pub struct MinConflictsResult {
     best_chromosome: Chromosome,
@@ -137,6 +148,7 @@ impl MinConflictsResult {
         self.restarts
     }
 
+    /// Milliseconds since the search started, including building the start board.
     #[must_use]
     pub const fn elapsed_ms(&self) -> u128 {
         self.elapsed_ms
@@ -156,6 +168,7 @@ pub struct PassMetrics {
 }
 
 impl PassMetrics {
+    /// Repair passes completed.
     #[must_use]
     pub const fn pass(&self) -> u32 {
         self.pass
@@ -191,6 +204,7 @@ impl PassMetrics {
         self.last_restart_pass
     }
 
+    /// Milliseconds since the search started, including any time between steps.
     #[must_use]
     pub const fn elapsed_ms(&self) -> u128 {
         self.elapsed_ms
@@ -205,6 +219,7 @@ pub struct PassSnapshot {
 }
 
 impl PassSnapshot {
+    /// The search state after the latest pass.
     #[must_use]
     pub const fn metrics(&self) -> &PassMetrics {
         &self.metrics
@@ -377,6 +392,7 @@ impl MinConflictsSearch {
         &self.best_rows
     }
 
+    /// The metrics after the latest pass, with a copy of the best board.
     #[must_use]
     pub fn snapshot(&self) -> PassSnapshot {
         PassSnapshot {

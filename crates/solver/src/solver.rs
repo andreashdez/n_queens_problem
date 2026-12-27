@@ -2,6 +2,7 @@
 
 use std::{fmt, str::FromStr};
 
+/// Which search algorithm to run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Solver {
     /// The genetic algorithm in [`crate::ga`].
@@ -12,6 +13,7 @@ pub enum Solver {
 }
 
 impl Solver {
+    /// Every solver, the default first.
     pub const ALL: [Self; 2] = [Self::Ga, Self::MinConflicts];
 
     /// The name used on the command line and in exported data.

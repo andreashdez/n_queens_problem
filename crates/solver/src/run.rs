@@ -26,9 +26,13 @@ pub const DEFAULT_MAX_PASSES: u32 = 1_000;
 /// Everything a run needs. Only the settings of the chosen solver are used.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RunConfig {
+    /// The search algorithm to run.
     pub solver: Solver,
+    /// Queens, rows and columns on the board. At least 1.
     pub size: u16,
+    /// Starts the random generator. The same settings and seed repeat a run.
     pub seed: u64,
+    /// The genetic algorithm's tuning, unused by min-conflicts.
     pub ga: GaSettings,
     /// Repair passes the min-conflicts baseline may spend across all restarts.
     pub max_passes: u32,
@@ -58,17 +62,29 @@ impl RunConfig {
 }
 
 /// The genetic algorithm's tuning, which is [`GaConfig`] without the board size and seed.
+///
+/// [`GaConfig`] describes each setting and its range.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GaSettings {
+    /// Boards in the population: [`GaConfig::initial_population`].
     pub population: usize,
+    /// Epochs to run before giving up: [`GaConfig::max_epoch_count`].
     pub max_epochs: u32,
+    /// See [`GaConfig::mutation_rate`].
     pub mutation_rate: f32,
+    /// See [`GaConfig::elite_ratio`].
     pub elite_ratio: f32,
+    /// See [`GaConfig::offspring_ratio`].
     pub offspring_ratio: f32,
+    /// See [`GaConfig::min_diversity_ratio`].
     pub min_diversity_ratio: f32,
+    /// See [`GaConfig::selection_strategy`].
     pub selection_strategy: SelectionStrategy,
+    /// See [`GaConfig::tournament_size`].
     pub tournament_size: usize,
+    /// See [`GaConfig::local_search_rate`].
     pub local_search_rate: f32,
+    /// See [`GaConfig::local_search_attempts`].
     pub local_search_attempts: usize,
 }
 
@@ -90,6 +106,7 @@ impl Default for GaSettings {
 }
 
 impl GaSettings {
+    /// Adds the board size and seed, without validating the result.
     #[must_use]
     pub const fn to_config(self, size: u16, seed: u64) -> GaConfig {
         GaConfig::new(size, self.population, self.max_epochs, seed)
@@ -104,9 +121,12 @@ impl GaSettings {
     }
 }
 
+/// Why [`Run::start`] rejected a configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunError {
+    /// The genetic algorithm rejected its settings.
     Ga(GaConfigError),
+    /// Min-conflicts rejected its settings.
     MinConflicts(MinConflictsConfigError),
 }
 
@@ -124,6 +144,7 @@ impl Error for RunError {}
 /// What a run looks like between slices.
 #[derive(Debug, Clone)]
 pub struct Progress {
+    /// The algorithm behind the run.
     pub solver: Solver,
     /// GA epochs or min-conflicts repair passes completed; zero is the starting board.
     pub iteration: u32,
@@ -141,6 +162,7 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// Whether the run has stopped, for any reason.
     #[must_use]
     pub const fn is_finished(&self) -> bool {
         self.stop_reason.is_some()
@@ -150,6 +172,7 @@ impl Progress {
 /// One epoch or pass in a run's history, for charting how the search went.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sample {
+    /// The epoch or pass; zero is the starting board.
     pub iteration: u32,
     /// Conflicts on the best board found so far.
     pub best_conflicts: u32,
@@ -358,6 +381,7 @@ impl Run {
         }
     }
 
+    /// Where the run stands now, with a copy of the best board.
     #[must_use]
     pub fn progress(&self) -> Progress {
         let (iteration, restarts, board, stop_reason) = match &self.search {

@@ -2,41 +2,51 @@
 
 use std::{error::Error, fmt};
 
-/// Default board size, population, and epoch budget.
-///
-/// These live in the library rather than in the apps so the GUI, the CLI, the
-/// parameter sweep, and library users share one set of defaults.
-pub const DEFAULT_BOARD_SIZE: u16 = 18;
-pub const DEFAULT_POPULATION_SIZE: usize = 500;
-pub const DEFAULT_MAX_EPOCHS: u32 = 5_000;
+// The defaults live in the library rather than in the apps so the GUI, the CLI, the
+// parameter sweep, and library users share one set.
+//
+// They are a small population with high turnover. Measured on 2026-09-14 across board
+// sizes 8 to 100: 50 of 50 seeds solved at every size, matching the previous
+// 40,000/roulette defaults, while running 32x to 67x faster. See `benchmarks/README.md`
+// at the workspace root for the sweeps behind each value.
 
-/// A small population with high turnover.
+/// The board size the apps start with.
+pub const DEFAULT_BOARD_SIZE: u16 = 18;
+/// Default for [`GaConfig::initial_population`].
+pub const DEFAULT_POPULATION_SIZE: usize = 500;
+/// Default for [`GaConfig::max_epoch_count`].
+pub const DEFAULT_MAX_EPOCHS: u32 = 5_000;
+/// Default for [`GaConfig::mutation_rate`].
 ///
-/// Measured on 2026-09-14 across board sizes 8 to 100: 50 of 50 seeds solved at
-/// every size, matching the previous 40,000/roulette defaults, while running
-/// 32x to 67x faster. See `benchmarks/README.md` at the workspace root for the
-/// sweeps behind each value.
-///
-/// `DEFAULT_MUTATION_RATE` is deliberately not the fastest value measured: the
-/// stagnation boost multiplies it by `MUTATION_STAGNATION_BOOST_SCALE` and clamps at
-/// `MAX_ADAPTIVE_MUTATION_RATE`, so a higher base would saturate that ceiling and
-/// flatten the adaptive response.
+/// Deliberately not the fastest value measured. The rate climbs while the search is
+/// stuck, up to a ceiling of 0.6, and a higher base would hit that ceiling at once.
 pub const DEFAULT_MUTATION_RATE: f32 = 0.16;
+/// Default for [`GaConfig::elite_ratio`].
 pub const DEFAULT_ELITE_RATIO: f32 = 0.10;
+/// Default for [`GaConfig::offspring_ratio`].
 pub const DEFAULT_OFFSPRING_RATIO: f32 = 0.50;
+/// Default for [`GaConfig::min_diversity_ratio`].
 pub const DEFAULT_MIN_DIVERSITY_RATIO: f32 = 0.10;
+/// Default for [`GaConfig::selection_strategy`].
 pub const DEFAULT_SELECTION_STRATEGY: SelectionStrategy = SelectionStrategy::Tournament;
+/// Default for [`GaConfig::tournament_size`].
 pub const DEFAULT_TOURNAMENT_SIZE: usize = 3;
+/// Default for [`GaConfig::local_search_rate`], which turns local search off.
 pub const DEFAULT_LOCAL_SEARCH_RATE: f32 = 0.0;
+/// Default for [`GaConfig::local_search_attempts`].
 pub const DEFAULT_LOCAL_SEARCH_ATTEMPTS: usize = 8;
 
+/// How crossover picks each parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionStrategy {
+    /// Any board ahead of the worst can win, with odds that grow with the cube of its lead.
     Roulette,
+    /// The best of [`GaConfig::tournament_size`] boards drawn at random.
     Tournament,
 }
 
 impl SelectionStrategy {
+    /// Every strategy.
     pub const ALL: [Self; 2] = [Self::Roulette, Self::Tournament];
 }
 
@@ -49,32 +59,77 @@ impl fmt::Display for SelectionStrategy {
     }
 }
 
+/// Settings for a genetic algorithm run.
+///
+/// Ratios and rates go from 0 to 1. [`Self::new`] fills in the defaults for everything
+/// but the size, population, epoch limit and seed.
 #[derive(Debug, Clone, Copy)]
 pub struct GaConfig {
+    /// Queens, rows and columns on the board. At least 1.
     pub size: u16,
+    /// Boards in the starting population, and after every epoch. At least 1.
     pub initial_population: usize,
+    /// Epochs to run before giving up. At least 1.
+    ///
+    /// Also sets how long the best board may go without improving before a soft
+    /// restart: a twentieth of this, between 50 and 500 epochs.
     pub max_epoch_count: u32,
+    /// Starts the random generator. The same settings and seed repeat a run.
     pub seed: u64,
+    /// Chance that a board outside the elites has two random columns swapped each epoch.
+    ///
+    /// Rises to as much as four times this value while the search is stuck, but not
+    /// above 0.6 unless this value is already higher.
     pub mutation_rate: f32,
+    /// Share of the population protected as the best boards of an epoch.
+    ///
+    /// Elites skip mutation and always survive. The share falls to a quarter of this
+    /// value while the search is stuck, but not below 0.01 unless this value is.
     pub elite_ratio: f32,
+    /// Children bred each epoch, as a share of the population.
+    ///
+    /// Any value above zero breeds at least one; zero turns crossover off.
     pub offspring_ratio: f32,
+    /// Share of the population that must be distinct boards.
+    ///
+    /// Below it, random boards replace the worst ones, but never the elites. Zero
+    /// turns this off.
     pub min_diversity_ratio: f32,
+    /// How crossover picks each parent.
     pub selection_strategy: SelectionStrategy,
+    /// Boards drawn for each parent under [`SelectionStrategy::Tournament`]. At least 1.
+    ///
+    /// Larger values favor the best boards more. At the size of the population or
+    /// above, the best board is always picked.
     pub tournament_size: usize,
+    /// Share of the boards outside the elites that local search tries to improve each
+    /// epoch. Zero turns it off.
     pub local_search_rate: f32,
+    /// Random swaps that local search tries on each board, keeping those that remove
+    /// conflicts. Zero turns it off.
     pub local_search_attempts: usize,
 }
 
+/// Why [`GaConfig::validate`] rejected a configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GaConfigError {
+    /// [`GaConfig::size`] is zero.
     BoardSizeZero,
+    /// [`GaConfig::initial_population`] is zero.
     InitialPopulationZero,
+    /// [`GaConfig::max_epoch_count`] is zero.
     MaxEpochCountZero,
+    /// [`GaConfig::mutation_rate`] is not between 0 and 1.
     InvalidMutationRate,
+    /// [`GaConfig::elite_ratio`] is not between 0 and 1.
     InvalidEliteRatio,
+    /// [`GaConfig::offspring_ratio`] is not between 0 and 1.
     InvalidOffspringRatio,
+    /// [`GaConfig::min_diversity_ratio`] is not between 0 and 1.
     InvalidMinDiversityRatio,
+    /// [`GaConfig::local_search_rate`] is not between 0 and 1.
     InvalidLocalSearchRate,
+    /// [`GaConfig::tournament_size`] is zero.
     TournamentSizeZero,
 }
 
@@ -112,6 +167,7 @@ impl fmt::Display for GaConfigError {
 impl Error for GaConfigError {}
 
 impl GaConfig {
+    /// Creates a configuration with default tuning, without validating it.
     #[must_use]
     pub const fn new(
         size: u16,
@@ -148,48 +204,56 @@ impl GaConfig {
         Self::new(size, initial_population, max_epoch_count, seed).validated()
     }
 
+    /// Sets [`Self::mutation_rate`].
     #[must_use]
     pub const fn with_mutation_rate(mut self, mutation_rate: f32) -> Self {
         self.mutation_rate = mutation_rate;
         self
     }
 
+    /// Sets [`Self::elite_ratio`].
     #[must_use]
     pub const fn with_elite_ratio(mut self, elite_ratio: f32) -> Self {
         self.elite_ratio = elite_ratio;
         self
     }
 
+    /// Sets [`Self::offspring_ratio`].
     #[must_use]
     pub const fn with_offspring_ratio(mut self, offspring_ratio: f32) -> Self {
         self.offspring_ratio = offspring_ratio;
         self
     }
 
+    /// Sets [`Self::min_diversity_ratio`].
     #[must_use]
     pub const fn with_min_diversity_ratio(mut self, min_diversity_ratio: f32) -> Self {
         self.min_diversity_ratio = min_diversity_ratio;
         self
     }
 
+    /// Sets [`Self::selection_strategy`].
     #[must_use]
     pub const fn with_selection_strategy(mut self, selection_strategy: SelectionStrategy) -> Self {
         self.selection_strategy = selection_strategy;
         self
     }
 
+    /// Sets [`Self::tournament_size`].
     #[must_use]
     pub const fn with_tournament_size(mut self, tournament_size: usize) -> Self {
         self.tournament_size = tournament_size;
         self
     }
 
+    /// Sets [`Self::local_search_rate`].
     #[must_use]
     pub const fn with_local_search_rate(mut self, local_search_rate: f32) -> Self {
         self.local_search_rate = local_search_rate;
         self
     }
 
+    /// Sets [`Self::local_search_attempts`].
     #[must_use]
     pub const fn with_local_search_attempts(mut self, local_search_attempts: usize) -> Self {
         self.local_search_attempts = local_search_attempts;

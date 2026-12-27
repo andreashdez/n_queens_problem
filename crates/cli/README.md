@@ -20,28 +20,11 @@ A fixed seed reproduces a run with the same implementation and dependencies. Kee
 
 ## Library
 
-```rust
-use n_queens_problem::ga::{self, GaConfig, RunOptions};
+To call the solvers from Rust, use the `n_queens_problem` crate. Its API reference has examples:
 
-fn main() -> Result<(), ga::GaConfigError> {
-    let mut solver = ga::build_genetic_algorithm(GaConfig::new(18, 4_000, 200, 42))?;
-    let metrics = solver.run_algorithm_with_options(
-        RunOptions {
-            allow_unsolvable: false,
-            collect_history: false,
-            profile: true,
-        },
-        |snapshot| {
-            println!("epoch {}", snapshot.metrics().epoch());
-            true // return false to cancel after this completed epoch
-        },
-    );
-    println!("{}", metrics.stop_reason());
-    Ok(())
-}
+```bash
+cargo doc --open --no-deps -p n_queens_problem
 ```
-
-`min_conflicts::solve()` runs the non-evolutionary min-conflicts baseline on a single board.
 
 ## Benchmarks and tuning
 

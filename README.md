@@ -54,7 +54,7 @@ let result = min_conflicts::solve(MinConflictsConfig::new(8, 1_000, 42)).unwrap(
 println!("{} with {} conflicts", result.stop_reason(), result.best_chromosome().get_conflicts_sum());
 ```
 
-`ga::build_genetic_algorithm()` builds the genetic algorithm. `run::Run` steps either solver in time-boxed slices, which is how the app shows live progress. Run `cargo doc --open -p n_queens_problem` for the API reference.
+`ga::build_genetic_algorithm()` builds the genetic algorithm. `run::Run` steps either solver in time-boxed slices, which is how the app shows live progress. Run `cargo doc --open --no-deps -p n_queens_problem` for the API reference.
 
 ## License
 

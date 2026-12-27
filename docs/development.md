@@ -71,6 +71,8 @@ cargo test --locked --workspace --all-features
 cargo test --locked -p n_queens_problem_cli --all-features --examples
 ```
 
+Every public item in the solver library needs a doc comment; Clippy fails without one. The tests also run the Rust examples in those comments and in the main README.
+
 To test the browser build, run `trunk build --release` in `crates/gpui`, then this from the repository root:
 
 ```bash

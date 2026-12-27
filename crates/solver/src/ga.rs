@@ -5,6 +5,25 @@
 //! module: `crossover` for mating, `mutation`, `local_search`, `selection` for
 //! parent and survivor selection, and `diversity` for refreshes and soft restarts.
 //! `config` holds the public configuration and `metrics` the run metrics.
+//!
+//! ```
+//! use n_queens_problem::ga::{self, GaConfig, RunOptions, StopReason};
+//!
+//! let config = GaConfig::new(18, 500, 5_000, 42).with_local_search_rate(0.05);
+//! let mut solver = ga::build_genetic_algorithm(config)?;
+//! let options = RunOptions {
+//!     profile: true,
+//!     ..RunOptions::default()
+//! };
+//! let metrics = solver.run_algorithm_with_options(options, |snapshot| {
+//!     println!("epoch {}", snapshot.metrics().epoch());
+//!     true // Return false to cancel after this epoch.
+//! });
+//!
+//! assert_eq!(metrics.stop_reason(), StopReason::Solved);
+//! assert_eq!(solver.get_best_chromosome().get_conflicts_sum(), 0);
+//! # Ok::<(), ga::GaConfigError>(())
+//! ```
 
 use rand::SeedableRng;
 use rayon::prelude::*;
@@ -47,6 +66,11 @@ const MAX_ADAPTIVE_MUTATION_RATE: f32 = 0.60;
 const MIN_ADAPTIVE_ELITE_RATIO: f32 = 0.01;
 const MIN_ADAPTIVE_ELITE_RATIO_SCALE: f32 = 0.25;
 
+/// A population of boards and the settings that evolve it.
+///
+/// Create one with [`build_genetic_algorithm`]. Run it to the end with
+/// [`Self::run_algorithm`], or one epoch at a time with [`Self::start_run`] and
+/// [`Self::step_run`].
 pub struct GeneticAlgorithm {
     population: Vec<Chromosome>,
     best_chromosome: Option<Chromosome>,
@@ -95,11 +119,13 @@ pub struct GaRun {
 }
 
 impl GaRun {
+    /// The metrics so far. Their stop reason means nothing until the run is finished.
     #[must_use]
     pub const fn metrics(&self) -> &RunMetrics {
         &self.metrics
     }
 
+    /// Whether the run has stopped, for any reason.
     #[must_use]
     pub const fn is_finished(&self) -> bool {
         self.finished
@@ -113,6 +139,7 @@ impl GaRun {
         }
     }
 
+    /// Returns the metrics so far, consuming the run without stopping it first.
     #[must_use]
     pub fn into_metrics(self) -> RunMetrics {
         self.metrics
@@ -148,14 +175,19 @@ impl GeneticAlgorithm {
         }
     }
 
+    /// How many boards the population holds.
     pub const fn get_population_size(&self) -> usize {
         self.population.len()
     }
 
+    /// Runs until a solution, the epoch limit, or a board known to have no solution.
     pub fn run_algorithm(&mut self) -> RunMetrics {
         self.run_algorithm_with_progress(|_| true)
     }
 
+    /// Like [`Self::run_algorithm`], reporting epoch zero and each completed epoch.
+    ///
+    /// Returning false from `on_epoch` cancels the run.
     pub fn run_algorithm_with_progress<F>(&mut self, on_epoch: F) -> RunMetrics
     where
         F: FnMut(&EpochSnapshot) -> bool,
@@ -467,6 +499,7 @@ impl GeneticAlgorithm {
         })
     }
 
+    /// The board with the fewest conflicts seen so far, across restarts.
     pub fn get_best_chromosome(&self) -> &Chromosome {
         self.best_chromosome
             .as_ref()
