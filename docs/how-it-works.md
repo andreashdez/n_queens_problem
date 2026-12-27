@@ -50,19 +50,19 @@ Pass 1 swaps columns 2 and 7. That clears all three conflicts but creates a new 
 The genetic algorithm keeps a **population** of boards, 500 by default. They start out completely random. Each **epoch** makes new boards from the current ones, then cuts the population back to size:
 
 ```mermaid
-flowchart TD
-    S[500 random boards] --> C
-    C[Crossover: add 250 children] --> M[Mutation: random swaps]
-    M --> L[Local search: improving swaps, off by default]
-    L --> V[Survival: back to 500 boards]
-    V --> D[Diversity: add random boards if too few differ]
+flowchart LR
+    S[Random boards] --> C[Crossover]
+    C --> M[Mutation]
+    M --> L[Local search]
+    L --> V[Survival]
+    V --> D[Diversity]
     D -- solved --> E[Done]
     D -- not yet --> C
-    D -- stuck too long --> X[Restart: keep a few of the best, refill at random]
+    D -- stuck --> X[Restart]
     X --> C
 ```
 
-**Crossover** picks two parents and combines them. A parent is chosen by a **tournament**: draw three boards at random and take the one with the fewest conflicts. **Roulette** selection instead gives every board a chance that grows steeply as its conflicts fall.
+**Crossover** adds 250 children, each combining two parents. A parent is chosen by a **tournament**: draw three boards at random and take the one with the fewest conflicts. **Roulette** selection instead gives every board a chance that grows steeply as its conflicts fall.
 
 A child copies a run of columns from the first parent and takes the rest from the second. Plain copying could use a row twice, so a clashing row moves to a free column. This is called partially mapped crossover:
 
