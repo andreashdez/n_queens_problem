@@ -11,7 +11,7 @@ use gpui::{
 
 use super::{Dropdown, Hinted, NQueensApp, Panel, Row, driver::Phase, keys};
 use crate::gui::{
-    export,
+    export, help,
     theme::{BoardOptions, BoardTheme, QueenStyle, Theme, ThemeChoice},
     widgets::{beside_segmented, control},
 };
@@ -30,6 +30,7 @@ pub(super) enum Tool {
     CliCommand,
     Controls,
     Charts,
+    UserGuide,
     Theme(ThemeChoice),
     Board(BoardTheme),
     Style(QueenStyle),
@@ -39,13 +40,15 @@ pub(super) enum Tool {
 }
 
 impl Menu {
-    /// Overflow presents the same commands in the same order as the three menus.
+    /// Overflow presents the commands of the three menus and the Help button. The
+    /// appearance gallery comes last.
     pub(super) const fn items(self) -> &'static [Tool] {
         const ITEMS: &[Tool] = &[
             Tool::Csv,
             Tool::CliCommand,
             Tool::Controls,
             Tool::Charts,
+            Tool::UserGuide,
             Tool::Theme(ThemeChoice::System),
             Tool::Theme(ThemeChoice::Dark),
             Tool::Theme(ThemeChoice::Light),
@@ -63,7 +66,8 @@ impl Menu {
             Tool::Badges,
         ];
         let (export, view) = ITEMS.split_at(2);
-        let (panels, appearance) = view.split_at(2);
+        let (panels, view) = view.split_at(2);
+        let (_, appearance) = view.split_at(1);
         match self {
             Self::Export => export,
             Self::Panels => panels,
@@ -80,7 +84,7 @@ impl Tool {
 
     pub(super) fn checked(self, app: &NQueensApp) -> bool {
         match self {
-            Self::Csv | Self::CliCommand => false,
+            Self::Csv | Self::CliCommand | Self::UserGuide => false,
             Self::Controls => app.shows(Panel::Controls),
             Self::Charts => app.shows(Panel::Charts),
             Self::Theme(theme) => app.theme_choice == theme,
@@ -103,6 +107,7 @@ impl Tool {
             Self::CliCommand => app.copy_cli_command(cx),
             Self::Controls => app.toggle_panel(Panel::Controls, window, cx),
             Self::Charts => app.toggle_panel(Panel::Charts, window, cx),
+            Self::UserGuide => cx.open_url(help::USER_GUIDE),
             Self::Theme(theme) => app.select_theme(theme, cx),
             Self::Board(board) => app.select_board_theme(board, cx),
             Self::Style(style) => app.change_board_options(cx, |o| o.style = style),
@@ -130,6 +135,7 @@ impl Tool {
             ),
             Self::Controls => ("Show Controls", None),
             Self::Charts => ("Show Charts", None),
+            Self::UserGuide => ("User guide", Some("F1")),
             Self::Theme(ThemeChoice::System) => ("System", None),
             Self::Theme(ThemeChoice::Dark) => ("Dark", None),
             Self::Theme(ThemeChoice::Light) => ("Light", None),
@@ -273,7 +279,7 @@ impl NQueensApp {
         // Use the board, not the window: the stats stack and inspector take space
         // too. Every density has the same height, so measuring it cannot oscillate.
         let width = side.unwrap_or_default();
-        let wide = width >= px(840.0);
+        let wide = width >= px(900.0);
         let open = self.dropdown.and_then(|open| match open.which {
             Dropdown::Tools(menu) => Some(menu),
             _ => None,
@@ -305,6 +311,12 @@ impl NQueensApp {
                         .child(separator(theme))
                         .child(self.tool_menu(Menu::Panels, Menu::Panels, wide, theme, cx))
                         .child(self.tool_menu(Menu::Appearance, Menu::Appearance, wide, theme, cx))
+                        .child(
+                            tool_button(theme, "help", "Help", icons::HELP, true, false)
+                                .when(wide, |button| button.child("Help"))
+                                .hint(theme, "Open the user guide (F1)")
+                                .on_click(|_, _, cx| cx.open_url(help::USER_GUIDE)),
+                        )
                 }
             })
             .child(
@@ -366,7 +378,12 @@ impl NQueensApp {
                 "Appearance",
                 "Window theme, board, queens and display options",
             ),
-            Menu::More => ("more", icons::MORE, "More", "Export, panels and appearance"),
+            Menu::More => (
+                "more",
+                icons::MORE,
+                "More",
+                "Export, panels, user guide and appearance",
+            ),
         };
         let which = Dropdown::Tools(menu);
         let toggle = tool_button(theme, id, label, icon, true, self.is_open(which))

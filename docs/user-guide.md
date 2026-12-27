@@ -1,6 +1,6 @@
 # User guide
 
-How to use the N-Queens app, on the desktop or [in a browser](https://andreashdez.com/n_queens_problem/). Hover over any button or value to see what it does, its shortcut, or why it is disabled.
+How to use the N-Queens app, on the desktop or [in a browser](https://andreashdez.com/n_queens_problem/). Hover over any button or value to see what it does, its shortcut, or why it is disabled. **Help** in the toolbar, or F1, opens this guide.
 
 - [Run a search](#run-a-search)
 - [Change the settings](#change-the-settings)
@@ -169,6 +169,7 @@ On Windows and Linux, use Ctrl instead of ⌘.
 | ⌘0 | Fit the whole board |
 | ⌘E | Export CSV |
 | ⇧⌘C | Copy CLI command |
+| F1 | Open this guide |
 | ⌘Q | Quit (desktop only) |
 
 Everything works without a mouse. Tab reaches every control, and some have keys of their own while focused:
@@ -206,4 +207,4 @@ Delete a file to start over; in a browser, clear the site's data. Missing or inv
 
 - Searches run slower than on the desktop, because the solver shares one thread with the window. A batch runs one seed at a time.
 - **Export CSV** downloads the file instead of asking where to save it.
-- There is no menu bar. Every action has a button or a key.
+- There is no menu bar, but every action in it has a button or a key. **Help → How It Works** opens [this page](how-it-works.md).

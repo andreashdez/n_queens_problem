@@ -11,6 +11,7 @@ use super::{
 };
 use crate::gui::{
     command_key::CommandKey,
+    help,
     hints::StepHint,
     number_input,
     presets::Preset,
@@ -74,6 +75,8 @@ pub(super) mod actions {
             ToggleCharts,
             ExportCsv,
             CopyCliCommand,
+            OpenUserGuide,
+            OpenHowItWorks,
             ThemeSystem,
             ThemeDark,
             ThemeLight,
@@ -228,6 +231,7 @@ pub fn key_bindings(command_key: CommandKey) -> Vec<KeyBinding> {
             CopyCliCommand,
             Some(KEY_CONTEXT),
         ),
+        KeyBinding::new("f1", OpenUserGuide, Some(KEY_CONTEXT)),
         KeyBinding::new("up", HighlightPrevious, dropdown),
         KeyBinding::new("down", HighlightNext, dropdown),
         KeyBinding::new("left", HighlightLeft, dropdown),
@@ -323,6 +327,10 @@ pub fn menus() -> Vec<Menu> {
             MenuItem::action(board_item(BoardTheme::Maple), BoardMaple),
             MenuItem::action(board_item(BoardTheme::Graphite), BoardGraphite),
             MenuItem::action(board_item(BoardTheme::Midnight), BoardMidnight),
+        ]),
+        Menu::new("Help").items([
+            MenuItem::action("User Guide", OpenUserGuide),
+            MenuItem::action("How It Works", OpenHowItWorks),
         ]),
     ]
 }
@@ -471,6 +479,8 @@ impl NQueensApp {
                 root.on_action(cx.listener(|this, _: &CancelBatch, _, cx| this.cancel_batch(cx)))
             })
             .on_action(cx.listener(|this, _: &CopyCliCommand, _, cx| this.copy_cli_command(cx)))
+            .on_action(|_: &OpenUserGuide, _, cx| cx.open_url(help::USER_GUIDE))
+            .on_action(|_: &OpenHowItWorks, _, cx| cx.open_url(help::HOW_IT_WORKS))
             .map(|root| on_theme::<ThemeSystem>(root, ThemeChoice::System, cx))
             .map(|root| on_theme::<ThemeDark>(root, ThemeChoice::Dark, cx))
             .map(|root| on_theme::<ThemeLight>(root, ThemeChoice::Light, cx))

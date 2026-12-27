@@ -54,6 +54,10 @@ icon!(
     MORE,
     r#"<path stroke-width="4" d="M4 12h.1M12 12h.1M20 12h.1"/>"#
 );
+icon!(
+    HELP,
+    r#"<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.5 2.6C12.5 12.2 12 12.8 12 14m0 3.5h.01"/>"#
+);
 icon!(DOWN, r#"<path d="m6 9 6 6 6-6"/>"#);
 icon!(UP, r#"<path d="m6 15 6-6 6 6"/>"#);
 icon!(

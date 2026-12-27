@@ -946,11 +946,13 @@ fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
             slot("export");
             slot("panels");
             slot("appearance");
+            slot("help");
         }
         slot("focus-mode");
         playback
     };
-    cx.simulate_resize(gpui::size(px(1296.0), px(1400.0)));
+    // Just wide enough for labels, where they are the tightest.
+    cx.simulate_resize(gpui::size(px(1356.0), px(1400.0)));
     settle(cx);
     let wide = slots(cx);
     assert!(cx.debug_bounds("toolbar").unwrap().size.width >= px(840.0));
@@ -996,12 +998,71 @@ fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
     click("more", cx);
     cx.simulate_resize(gpui::size(px(1296.0), px(1400.0)));
     settle(cx);
-    click("dropdown-row-9", cx);
+    click("dropdown-row-10", cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.board_theme),
         BoardTheme::Slate
     );
     assert!(cx.debug_bounds("appearance").is_some());
+}
+
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn help_opens_the_guides_from_the_toolbar_the_menu_and_f1(cx: &mut TestAppContext) {
+    use crate::gui::help::{HOW_IT_WORKS, USER_GUIDE};
+    use keys::actions::{OpenHowItWorks, OpenUserGuide};
+
+    cx.update(|cx| {
+        cx.bind_keys(key_bindings(CommandKey::Command));
+        cx.set_reduce_motion(true);
+    });
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        NQueensApp::new_in_window(window, cx, None, &Saved::default())
+    });
+    let click = |name, cx: &mut VisualTestContext| {
+        let position = cx.debug_bounds(name).expect(name).center();
+        cx.simulate_click(position, Modifiers::none());
+        settle(cx);
+    };
+    // Opening the other page first shows that each way opens the user guide itself.
+    let other = |cx: &mut VisualTestContext| {
+        cx.dispatch_action(OpenHowItWorks);
+        assert_eq!(cx.opened_url().as_deref(), Some(HOW_IT_WORKS));
+    };
+    let opened = |cx: &VisualTestContext| cx.opened_url().as_deref() == Some(USER_GUIDE);
+
+    cx.simulate_resize(gpui::size(px(1220.0), px(920.0)));
+    settle(cx);
+    click("help", cx);
+    assert!(opened(cx), "the button");
+    other(cx);
+    cx.dispatch_action(OpenUserGuide);
+    assert!(opened(cx), "the menu");
+    other(cx);
+    cx.simulate_keystrokes("f1");
+    assert!(opened(cx), "F1");
+
+    // A run in Focus mode hides the button but not the shortcut.
+    app.update(cx, |app, cx| {
+        app.select_speed(Speed::Slow, cx);
+        app.run(cx);
+    });
+    cx.simulate_keystrokes("f");
+    settle(cx);
+    assert!(cx.debug_bounds("help").is_none());
+    other(cx);
+    cx.simulate_keystrokes("f1");
+    assert!(opened(cx), "F1 in Focus mode");
+    cx.simulate_keystrokes("f");
+
+    // A narrow toolbar moves it into More.
+    cx.simulate_resize(gpui::size(px(1160.0), px(540.0)));
+    settle(cx);
+    assert!(cx.debug_bounds("help").is_none());
+    other(cx);
+    click("more", cx);
+    click("dropdown-row-4", cx);
+    assert!(opened(cx), "the row in More");
 }
 
 #[gpui::test]

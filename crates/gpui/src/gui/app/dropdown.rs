@@ -92,7 +92,9 @@ impl Dropdown {
     /// Whether a line separates `row` from the one above it.
     const fn starts_group(self, row: usize) -> bool {
         match self {
-            Self::Tools(menu) => row > 0 && matches!(menu.items()[row], Tool::Controls),
+            Self::Tools(menu) => {
+                row > 0 && matches!(menu.items()[row], Tool::Controls | Tool::UserGuide)
+            }
             Self::History(_) => matches!(
                 HistoryAction::ALL[row],
                 HistoryAction::Seed | HistoryAction::Delete
