@@ -47,20 +47,7 @@ Pass 1 swaps columns 2 and 7. That clears all three conflicts but creates a new 
 
 ## The genetic algorithm
 
-The genetic algorithm keeps a **population** of boards, 500 by default. They start out completely random. Each **epoch** makes new boards from the current ones, then cuts the population back to size:
-
-```mermaid
-flowchart LR
-    S[Random boards] --> C[Crossover]
-    C --> M[Mutation]
-    M --> L[Local search]
-    L --> V[Survival]
-    V --> D[Diversity]
-    D -- solved --> E[Done]
-    D -- not yet --> C
-    D -- stuck --> X[Restart]
-    X --> C
-```
+The genetic algorithm keeps a **population** of boards, 500 by default. They start out completely random. Each **epoch** makes new boards from the current ones, then cuts the population back to size. It has five steps, in this order: crossover, mutation, local search, survival and diversity. Epochs repeat until a board is solved or the epoch limit runs out.
 
 **Crossover** adds 250 children, each combining two parents. A parent is chosen by a **tournament**: draw three boards at random and take the one with the fewest conflicts. **Roulette** selection instead gives every board a chance that grows steeply as its conflicts fall.
 
