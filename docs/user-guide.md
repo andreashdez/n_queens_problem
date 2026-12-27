@@ -23,7 +23,7 @@ How to use the N-Queens app, on the desktop or [in a browser](https://andreashde
 
 The same settings and seed always give the same run. The solver stops when it finds a solution or reaches its limit of epochs (genetic algorithm) or passes (min-conflicts).
 
-**Which solver?** Min-conflicts solves 5,000×5,000 in milliseconds. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
+**Which solver?** Min-conflicts solves 5,000×5,000 in milliseconds; [How it works](how-it-works.md#why-min-conflicts-is-so-much-faster) explains why. The genetic algorithm slows down as the board grows: with its default 5,000-epoch limit and seed 1, it solved 1,000×1,000 in 2,210 epochs but used up the limit on 5,000×5,000 after 28 s.
 
 While a search runs:
 
@@ -45,6 +45,8 @@ Click a value to type it, or use **−** and **+**. Enter rates as whole percent
 - **Algorithm**: selection, tournament size, population and epoch limit for the genetic algorithm; the pass limit for min-conflicts.
 - **Advanced**: the genetic algorithm's mutation rate, elite and offspring ratios, and minimum diversity.
 - **Local search**: how often the genetic algorithm tries to improve a board, and how many tries it gets. A rate of 0 % turns it off.
+
+[How it works](how-it-works.md#what-each-setting-does) explains what each genetic algorithm setting does.
 
 A blue dot marks a setting that differs from its default. Click the dot to restore that setting, or **Defaults** to restore all solver settings. **Defaults** keeps the solver, size and seed.
 

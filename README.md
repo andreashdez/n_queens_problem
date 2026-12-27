@@ -32,6 +32,7 @@ The app runs on macOS, on Linux and in a browser. CI builds and tests the Linux 
 ## Documentation
 
 - [User guide](docs/user-guide.md): settings, inspection, replay, batches, export, and keyboard shortcuts
+- [How it works](docs/how-it-works.md): both algorithms, followed step by step on real runs
 - [CLI](crates/cli/README.md): seeded experiments from the terminal
 - [Benchmarks](benchmarks/README.md): how the solver defaults were measured and chosen
 - [Development](docs/development.md): building, testing, and publishing
