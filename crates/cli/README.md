@@ -6,7 +6,7 @@ This is the command-line crate of the N-Queens workspace. It shares the solver l
 
 ## Get started
 
-You need Git and Rust with Cargo. The repository selects stable Rust through `rust-toolchain.toml`. The first build downloads and compiles dependencies.
+You need Git and Rust with Cargo. The repository pins the Rust version in `rust-toolchain.toml`. The first build downloads and compiles dependencies.
 
 ```bash
 cargo run --release --locked -p n_queens_problem_cli -- --size 18 --seed 42
@@ -49,12 +49,7 @@ Start with the shipped defaults. The [benchmark report](../../benchmarks/README.
 
 ## Development
 
-```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D clippy::pedantic -D clippy::nursery -D warnings
-cargo test --workspace --all-features
-cargo test -p n_queens_problem_cli --all-features --examples
-```
+See the [development guide](../../docs/development.md) for the workspace's checks.
 
 ## License
 
