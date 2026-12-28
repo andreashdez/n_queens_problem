@@ -1006,6 +1006,87 @@ fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("appearance").is_some());
 }
 
+/// The run that docs/how-it-works.md walks through.
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn each_step_says_which_queens_it_moved(cx: &mut TestAppContext) {
+    use super::explain::Room;
+
+    let (app, cx) = narrow_window(cx, 1000.0);
+    app.update(cx, |app, _| {
+        app.config = RunConfig::new(Solver::MinConflicts, 8, 138);
+    });
+    let shown = |cx: &mut VisualTestContext| {
+        app.read_with(cx, |app, _| {
+            (app.step_explanation(Room::Wide), app.moved_squares())
+        })
+    };
+    let step = |cx: &mut VisualTestContext| {
+        app.update(cx, NQueensApp::step);
+        settle(cx);
+    };
+    assert_eq!(shown(cx), (None, Vec::new()));
+    assert!(cx.debug_bounds("step-explanation").is_none());
+
+    step(cx);
+    let start = Some("Starting board · 3 conflicts".to_owned());
+    assert_eq!(shown(cx), (start.clone(), Vec::new()));
+    let line = bounds("inspection-status", cx);
+    let text = bounds("step-explanation", cx);
+    assert!(text.left() >= line.left() && text.right() <= line.right());
+
+    // Columns 2 and 7 trade rows 2 and 6, counting from one.
+    step(cx);
+    let first = (
+        Some("Pass 1: swapped columns 2 and 7 · 3 → 1 conflict".to_owned()),
+        vec![(1, 1), (1, 5), (6, 5), (6, 1)],
+    );
+    assert_eq!(shown(cx), first);
+
+    step(cx);
+    let second = (
+        Some("Pass 2: swapped columns 2 and 8 · 1 → 0 conflicts".to_owned()),
+        vec![(1, 5), (1, 7), (7, 7), (7, 5)],
+    );
+    assert_eq!(shown(cx), second);
+    assert_eq!(status(&app, cx), "Solved");
+
+    // The timeline explains earlier passes too, from the boards it kept.
+    for (iteration, expected) in [(1, first), (0, (start, Vec::new()))] {
+        app.update(cx, |app, cx| {
+            let sample = app.history[iteration];
+            app.inspect_sample(Some(sample), cx);
+        });
+        settle(cx);
+        assert_eq!(shown(cx), expected);
+    }
+    app.update(cx, |app, cx| app.inspect_sample(None, cx));
+    settle(cx);
+    assert_eq!(shown(cx), second);
+
+    // A queen's own details take the line while it is selected.
+    app.update(cx, |app, cx| app.inspect_column(1, cx));
+    settle(cx);
+    assert!(cx.debug_bounds("step-explanation").is_none());
+
+    // A playing run and the genetic algorithm explain nothing.
+    app.update(cx, |app, cx| {
+        app.selected_queen = None;
+        app.config.size = 200;
+        app.select_speed(Speed::Slow, cx);
+        app.run(cx);
+    });
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |app, _| app.is_playing()));
+    assert_eq!(shown(cx), (None, Vec::new()));
+    app.update(cx, |app, cx| {
+        app.reset(cx);
+        app.config = RunConfig::new(Solver::Ga, 8, 138);
+    });
+    step(cx);
+    assert_eq!(shown(cx), (None, Vec::new()));
+}
+
 /// Only a browser is this narrow. Every button stays, inside the bar and on screen.
 #[cfg(debug_assertions)]
 #[gpui::test]

@@ -351,6 +351,12 @@ impl NQueensApp {
             selected,
             options,
             attackers,
+            // A selection and the threats have colors of their own.
+            moved: if selected.is_none() && !shaded {
+                self.moved_squares()
+            } else {
+                Vec::new()
+            },
             overlays: self.overlays,
             hovered,
             theme,

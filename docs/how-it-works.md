@@ -128,7 +128,7 @@ Every random choice in a run comes from one generator started from the seed, and
 
 These links open the app with the settings filled in.
 
-- **Watch a repair.** [Open the 8×8 board](https://andreashdez.com/n_queens_problem/?solver=min-conflicts&size=8&seed=138) from this page, then press **Step** three times: the starting board, pass 1, pass 2.
+- **Watch a repair.** [Open the 8×8 board](https://andreashdez.com/n_queens_problem/?solver=min-conflicts&size=8&seed=138) from this page, then press **Step** three times: the starting board, pass 1, pass 2. The line under the board names the columns each pass swapped, and yellow squares mark the move.
 - **Watch the default run.** [Open 18×18 with seed 42](https://andreashdez.com/n_queens_problem/?size=18&seed=42) and press **Run**. The best count drops at the epochs in the table above.
 - **Watch a restart.** [Open 100×100 with seed 11](https://andreashdez.com/n_queens_problem/?size=100&seed=11), choose **Max** speed and press **Run**. It gets stuck at one conflict, restarts at epoch 399, and solves the board at epoch 531. Zoom in on the chart to find the marker.
 - **Test a setting.** One run proves little. Run a [batch](user-guide.md#run-a-batch) of 50 seeds, change one setting, and compare the success rate and median epochs.

@@ -53,6 +53,8 @@ const HEAT_ALPHAS: [u32; 5] = [0x70, 0x94, 0xb8, 0xdc, 0xff];
 const MIN_RING: f32 = 8.0;
 /// A conflict-count badge's diameter relative to its square.
 const BADGE_SCALE: f32 = 0.26;
+/// Where queens moved from and to in the pass on screen, on every board theme.
+const MOVED: u32 = 0x00f2_c230;
 /// Above this size only the inspected queen's connections are drawn.
 pub const MAX_CONNECTION_SIZE: u16 = 64;
 /// The fewest squares across a zoomed-in board.
@@ -189,6 +191,8 @@ pub struct BoardView {
     pub selected: Option<usize>,
     /// The inspector's list of attacking columns for the current selection.
     pub attackers: Vec<usize>,
+    /// The squares that the pass on screen moved queens from and to.
+    pub moved: Vec<(usize, usize)>,
     pub overlays: Overlays,
     /// The square under the pointer, as `(column, row)`.
     pub hovered: Option<(usize, usize)>,
@@ -249,6 +253,10 @@ impl BoardView {
             self.paint_checker(&columns, &rows, side, &square, window);
         }
 
+        if side >= MIN_QUEEN_SQUARE {
+            let moved = self.moved.iter().copied().filter(in_view);
+            paint_moved(moved.map(|(column, row)| square(column, row)), window);
+        }
         let positions = self.positions();
         if self.overlays.threats && !positions.is_empty() && threats::visible(view) {
             threats::paint(positions, view, side, square, window);
@@ -577,6 +585,12 @@ impl BoardView {
                 paint_rects(cells, rgba(color), window);
             }
         }
+    }
+}
+
+fn paint_moved(squares: impl Iterator<Item = Bounds<Pixels>>, window: &mut Window) {
+    for square in squares {
+        window.paint_quad(fill(square, rgb(MOVED).alpha(0.5)));
     }
 }
 

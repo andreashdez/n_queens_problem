@@ -276,10 +276,14 @@ pub struct MinConflictsSearch {
     started_at: Instant,
     passes: u32,
     swaps: u64,
+    /// The latest pass's swaps, kept to reuse its memory.
+    pass_swaps: Vec<(u16, u16)>,
     restarts: u32,
     last_restart_pass: Option<u32>,
     best_rows: Vec<u16>,
     best_attacking_pairs: u64,
+    /// The pass that found the best rows.
+    best_pass: u32,
     stop_reason: Option<StopReason>,
 }
 
@@ -305,10 +309,12 @@ impl MinConflictsSearch {
             rng,
             best_rows: board.rows.clone(),
             best_attacking_pairs: board.attacking_pairs,
+            best_pass: 0,
             board,
             started_at,
             passes: 0,
             swaps: 0,
+            pass_swaps: Vec::new(),
             restarts: 0,
             last_restart_pass: None,
             stop_reason: None,
@@ -339,7 +345,8 @@ impl MinConflictsSearch {
         self.passes += 1;
 
         let pass_start_pairs = self.board.attacking_pairs;
-        self.swaps += self.board.repair_pass(&mut self.rng);
+        self.board.repair_pass(&mut self.rng, &mut self.pass_swaps);
+        self.swaps += self.pass_swaps.len() as u64;
         self.record_best();
         if self.board.attacking_pairs != 0 && self.board.attacking_pairs == pass_start_pairs {
             self.restarts += 1;
@@ -392,6 +399,20 @@ impl MinConflictsSearch {
         &self.best_rows
     }
 
+    /// The pairs of columns whose rows the latest pass swapped to reach
+    /// [`Self::best_rows`], in order.
+    ///
+    /// Empty if that pass did not find the best rows, as when it repairs a new board
+    /// that is still worse, and if the best rows are a greedy start board.
+    #[must_use]
+    pub fn best_swaps(&self) -> &[(u16, u16)] {
+        if self.best_pass == self.passes {
+            &self.pass_swaps
+        } else {
+            &[]
+        }
+    }
+
     /// The metrics after the latest pass, with a copy of the best board.
     #[must_use]
     pub fn snapshot(&self) -> PassSnapshot {
@@ -424,6 +445,7 @@ impl MinConflictsSearch {
         if self.board.attacking_pairs < self.best_attacking_pairs {
             self.best_rows.clone_from(&self.board.rows);
             self.best_attacking_pairs = self.board.attacking_pairs;
+            self.best_pass = self.passes;
         }
     }
 
@@ -552,10 +574,11 @@ impl Board {
         self.place(two);
     }
 
-    /// Visits every column once and returns the number of improving swaps applied.
-    fn repair_pass(&mut self, rng: &mut SeedRng) -> u64 {
+    /// Visits every column once and replaces `swaps` with the improving swaps applied.
+    fn repair_pass(&mut self, rng: &mut SeedRng, swaps: &mut Vec<(u16, u16)>) {
         let size = self.rows.len();
-        let mut swaps = 0;
+        let column = |x| u16::try_from(x).expect("a board has at most u16::MAX columns");
+        swaps.clear();
         for x in 0..size {
             if !self.is_attacked(x) {
                 continue;
@@ -570,7 +593,7 @@ impl Board {
                 let before = self.attacking_pairs;
                 self.swap(x, partner);
                 if self.attacking_pairs < before {
-                    swaps += 1;
+                    swaps.push((column(x), column(partner)));
                     break;
                 }
                 self.swap(x, partner);
@@ -580,8 +603,6 @@ impl Board {
                 break;
             }
         }
-
-        swaps
     }
 }
 
@@ -729,6 +750,55 @@ mod tests {
         assert!(running.step());
         assert_eq!(running.stop_reason(), None);
         assert_eq!(running.into_result().stop_reason(), StopReason::Cancelled);
+    }
+
+    #[test]
+    fn the_reported_swaps_lead_from_the_last_board_to_the_best() {
+        let (mut reported, mut hidden, mut restarted) = (0, 0, 0);
+        for seed in 0..200 {
+            let mut search = MinConflictsSearch::new(MinConflictsConfig::new(8, 50, seed)).unwrap();
+            assert_eq!(search.best_swaps(), []);
+            loop {
+                let mut rows = search.board.rows.clone();
+                let before = search.metrics();
+                if !search.step() {
+                    break;
+                }
+                let after = search.metrics();
+                let improved = after.best_conflicts_sum() < before.best_conflicts_sum();
+                let restart = after.restarts() > before.restarts();
+                assert_eq!(!search.best_swaps().is_empty(), improved && !restart);
+                if improved && !restart {
+                    for &(one, two) in search.best_swaps() {
+                        rows.swap(one.into(), two.into());
+                    }
+                    assert_eq!(rows, search.best_rows(), "seed {seed}");
+                    reported += 1;
+                } else if restart {
+                    restarted += 1;
+                } else {
+                    hidden += 1;
+                }
+            }
+        }
+        assert!(
+            reported > 0 && hidden > 0 && restarted > 0,
+            "covers each kind of pass"
+        );
+    }
+
+    /// The run that docs/how-it-works.md follows.
+    #[test]
+    fn the_documented_run_swaps_the_documented_columns() {
+        let mut search = MinConflictsSearch::new(MinConflictsConfig::new(8, 1_000, 138)).unwrap();
+        let mut passes = Vec::new();
+        while search.step() {
+            passes.push((
+                search.metrics().current_conflicts_sum(),
+                search.best_swaps().to_vec(),
+            ));
+        }
+        assert_eq!(passes, [(1, vec![(1, 6)]), (0, vec![(1, 7)])]);
     }
 
     #[test]

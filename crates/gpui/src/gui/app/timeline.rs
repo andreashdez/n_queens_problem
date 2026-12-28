@@ -36,7 +36,10 @@ impl Timeline {
         {
             return;
         }
-        let bytes = size_of::<Progress>() + 32 + progress.board.get_positions().len() * 6;
+        let bytes = size_of::<Progress>()
+            + 32
+            + progress.board.get_positions().len() * 6
+            + progress.swaps.len() * 4;
         let capacity = (CACHE_BYTES / bytes).max(1);
         while self.boards.len() >= capacity {
             self.boards.pop_front();

@@ -253,6 +253,7 @@ impl SavedRun {
             iteration_limit: self.iteration_limit,
             restarts: self.restarts,
             board,
+            swaps: Vec::new(),
             stop_reason,
             elapsed: Duration::try_from_secs_f64(self.elapsed_seconds).unwrap_or_default(),
         };

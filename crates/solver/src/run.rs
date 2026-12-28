@@ -154,6 +154,12 @@ pub struct Progress {
     pub restarts: u32,
     /// The best board found so far.
     pub board: Chromosome,
+    /// The pairs of columns whose rows the latest min-conflicts pass swapped to reach
+    /// `board`, in order.
+    ///
+    /// Empty if `board` came from an earlier pass or is a greedy start board, and for
+    /// the genetic algorithm, whose best boards are bred rather than repaired.
+    pub swaps: Vec<(u16, u16)>,
     /// `None` while the run can still make progress.
     pub stop_reason: Option<StopReason>,
     /// Time spent building and stepping the solver. Time while nobody steps it,
@@ -384,13 +390,14 @@ impl Run {
     /// Where the run stands now, with a copy of the best board.
     #[must_use]
     pub fn progress(&self) -> Progress {
-        let (iteration, restarts, board, stop_reason) = match &self.search {
+        let (iteration, restarts, board, swaps, stop_reason) = match &self.search {
             Search::Ga(state) => {
                 let latest = state.run.metrics().epochs().last();
                 (
                     latest.map_or(0, ga::EpochMetrics::epoch),
                     latest.map_or(0, ga::EpochMetrics::restart_count),
                     state.algorithm.get_best_chromosome().clone(),
+                    Vec::new(),
                     state
                         .run
                         .is_finished()
@@ -403,6 +410,7 @@ impl Run {
                     metrics.pass(),
                     metrics.restarts(),
                     Chromosome::new_unchecked(search.best_rows().to_vec()),
+                    search.best_swaps().to_vec(),
                     search.stop_reason(),
                 )
             }
@@ -413,6 +421,7 @@ impl Run {
             iteration_limit: self.iteration_limit,
             restarts,
             board,
+            swaps,
             stop_reason,
             elapsed: self.elapsed,
         }

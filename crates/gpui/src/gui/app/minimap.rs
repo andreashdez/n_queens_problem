@@ -65,6 +65,7 @@ impl NQueensApp {
             progress: self.displayed().cloned(),
             selected: None,
             attackers: Vec::new(),
+            moved: Vec::new(),
             overlays: board::Overlays::default(),
             hovered: None,
             theme,

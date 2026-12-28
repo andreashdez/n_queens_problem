@@ -17,6 +17,7 @@ mod conflicts;
 mod custom_presets;
 mod driver;
 mod dropdown;
+mod explain;
 mod field;
 mod history_panel;
 mod inspector;

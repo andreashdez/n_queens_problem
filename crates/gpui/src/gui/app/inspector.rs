@@ -7,7 +7,11 @@ use std::rc::Rc;
 use gpui::{Context, Div, FontWeight, Pixels, Role, div, point, prelude::*, px, rgb};
 use n_queens_problem::run::Progress;
 
-use super::{NQueensApp, toolbar::TOOLBAR_HEIGHT};
+use super::{
+    NQueensApp,
+    explain::{self, Room},
+    toolbar::TOOLBAR_HEIGHT,
+};
 use crate::gui::{
     board::{self, Viewport, threats},
     hints::Hinted,
@@ -230,6 +234,18 @@ impl NQueensApp {
         };
         // A narrow line has room beside these for only one other thing.
         let crowded = narrow && (selected.is_some() || result.is_some());
+        let room = match (narrow, result.is_some()) {
+            (false, _) => Room::Wide,
+            (true, false) => Room::Narrow,
+            (true, true) => Room::Tight,
+        };
+        // Takes the place of the legend, and gives way on a narrow line to the square
+        // under the pointer or the key to the threats.
+        let explanation = self.step_explanation(room).filter(|_| {
+            selected.is_none() && !(narrow && (hovered.is_some() || self.overlays.threats))
+        });
+        let explained = explanation.is_some();
+        let legend = selected.is_none() && !explained && !self.overlays.threats;
         let line = div()
             .debug_selector(|| "inspection-status".to_owned())
             .flex()
@@ -244,10 +260,10 @@ impl NQueensApp {
                 self.overlays.threats && !(crowded && hovered.is_some()),
                 |line| line.child(self.threat_key().debug_selector(|| "threat-key".to_owned())),
             )
-            .when(
-                !self.overlays.threats && selected.is_none() && !(crowded && hovered.is_some()),
-                |line| line.children(self.queen_legend()),
-            )
+            .when(legend && !(crowded && hovered.is_some()), |line| {
+                line.children(self.queen_legend())
+            })
+            .children(explanation.map(|text| explain::line(text, theme)))
             .when_some(selected, |line, (column, row)| {
                 line.child(self.selection_line(column, row, attackers, narrow, theme, cx))
             })
@@ -260,7 +276,7 @@ impl NQueensApp {
                 )
             })
             .when(
-                selected.is_none() && hovered.is_none() && !crowded,
+                selected.is_none() && hovered.is_none() && !crowded && !explained,
                 |line| {
                     line.child(
                         div()
@@ -269,7 +285,7 @@ impl NQueensApp {
                     )
                 },
             );
-        let hint = if result.is_some() {
+        let hint = if result.is_some() || explained {
             None
         } else if has_keys && selected.is_none() && !narrow {
             Some(if self.viewport().is_full() {

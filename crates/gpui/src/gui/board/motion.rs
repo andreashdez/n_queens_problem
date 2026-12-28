@@ -191,6 +191,7 @@ mod tests {
             restarts: 0,
             stop_reason: (board.get_conflicts_sum() == 0).then_some(StopReason::Solved),
             board,
+            swaps: Vec::new(),
             elapsed: Duration::ZERO,
         })
     }
