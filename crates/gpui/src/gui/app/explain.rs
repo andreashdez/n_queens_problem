@@ -1,14 +1,15 @@
-//! What the pass on screen did, in words and on the board.
+//! What the epoch or pass on screen did, in words and on the board.
 //!
-//! The board shows the best rows found so far. After a restart the solver repairs
+//! The board shows the best rows found so far. After a restart min-conflicts repairs
 //! another board, which stays out of sight until it beats those, so only a pass that
-//! led to the board on screen names its columns.
+//! led to the board on screen names its columns. The genetic algorithm breeds its best
+//! boards instead of moving queens, so an epoch describes the population.
 
 use gpui::{Div, Role, Stateful, div, prelude::*, rgb};
-use n_queens_problem::{Solver, run::Sample};
+use n_queens_problem::run::Sample;
 
 use super::NQueensApp;
-use crate::gui::theme::Theme;
+use crate::gui::{theme::Theme, widgets::group_digits};
 
 /// Where on the line under the board the text has to fit.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,23 +21,25 @@ pub(super) enum Room {
 }
 
 impl NQueensApp {
-    /// Describes the min-conflicts pass on screen. A playing run says nothing, as its
-    /// text would change too often to read.
+    /// Describes the epoch or pass on screen. A playing run says nothing, as its text
+    /// would change too often to read.
     pub(super) fn step_explanation(&self, room: Room) -> Option<String> {
-        if self.config.solver != Solver::MinConflicts
-            || (self.is_playing() && !self.timeline.inspecting())
-        {
+        if self.is_playing() && !self.timeline.inspecting() {
             return None;
         }
         let iteration = self.displayed_iteration()?;
-        // Saved runs keep only some samples, and an explanation needs two in a row.
+        // Saved runs keep only some samples, and a change needs two in a row.
         let index = self
             .history
             .binary_search_by_key(&iteration, |sample| sample.iteration)
             .ok()?;
         let before = index.checked_sub(1).map(|index| &self.history[index]);
         let before = before.filter(|before| before.iteration + 1 == iteration);
-        explain(&self.history[index], before, self.displayed_swaps(), room)
+        let now = &self.history[index];
+        now.diversity.map_or_else(
+            || explain_pass(now, before, self.displayed_swaps(), room),
+            |distinct| Some(explain_epoch(now, distinct, before, room)),
+        )
     }
 
     /// The column swaps that led to the board on screen, if its pass made any.
@@ -80,7 +83,67 @@ pub(super) fn line(text: String, theme: &Theme) -> Stateful<Div> {
         .child(text)
 }
 
-fn explain(
+const fn conflicts(count: u32) -> &'static str {
+    if count == 1 { "conflict" } else { "conflicts" }
+}
+
+/// Describes an epoch by the best board, the average and the share of distinct boards,
+/// `distinct`. Without the epoch before, it cannot say what changed.
+fn explain_epoch(now: &Sample, distinct: f32, before: Option<&Sample>, room: Room) -> String {
+    let best = now.best_conflicts;
+    let unit = conflicts(best);
+    let average = format!("{:.1}", now.average_conflicts);
+    let distinct = format!("{:.0}% distinct", distinct * 100.0);
+    if now.iteration == 0 {
+        return match room {
+            Room::Wide => format!(
+                "Random starting boards · best {best} {unit}, average {average} · {distinct}"
+            ),
+            Room::Narrow => format!("Random boards · best {best}, average {average} · {distinct}"),
+            Room::Tight => format!("Start · best {best} {unit}"),
+        };
+    }
+    let epoch = format!("Epoch {}", group_digits(now.iteration));
+    let Some(before) = before else {
+        return match room {
+            Room::Wide => {
+                format!("{epoch} · best {best} {unit}, average {average} · {distinct} boards")
+            }
+            Room::Narrow => format!("{epoch} · best {best}, average {average} · {distinct}"),
+            Room::Tight => format!("Best {best} · {distinct}"),
+        };
+    };
+    if best < before.best_conflicts {
+        let change = format!("{} → {best} {unit}", before.best_conflicts);
+        return match room {
+            Room::Wide => {
+                format!("{epoch}: new best, {change} · average {average} · {distinct} boards")
+            }
+            Room::Narrow => format!("{epoch}: new best, {change} · {distinct}"),
+            Room::Tight => format!("New best · {change}"),
+        };
+    }
+    let from = format!("{:.1}", before.average_conflicts);
+    let change = if from == average {
+        average.clone()
+    } else {
+        format!("{from} → {average}")
+    };
+    match (now.restarted, room) {
+        (true, Room::Wide) => {
+            format!("{epoch}: stuck, so added random boards · average {change} conflicts")
+        }
+        (true, Room::Narrow) => format!("{epoch}: stuck, added random boards · average {average}"),
+        (true, Room::Tight) => format!("Restarted · average {average}"),
+        (false, Room::Wide) => {
+            format!("{epoch}: no new best · average {change} conflicts · {distinct} boards")
+        }
+        (false, Room::Narrow) => format!("{epoch}: no new best · average {average} · {distinct}"),
+        (false, Room::Tight) => format!("No new best · {distinct}"),
+    }
+}
+
+fn explain_pass(
     now: &Sample,
     before: Option<&Sample>,
     swaps: &[(u16, u16)],
@@ -99,16 +162,17 @@ fn explain(
         return Some(format!("{name} · {count} {unit}"));
     }
     let before = before?;
+    let number = group_digits(now.iteration);
     let pass = if tight {
         String::new()
     } else {
-        format!("Pass {}: ", now.iteration)
+        format!("Pass {number}: ")
     };
     let found_best = now.best_conflicts < before.best_conflicts;
     // The board on screen stays as it was, which needs saying.
     let shown = match room {
         _ if found_best => String::new(),
-        Room::Wide => format!(" · showing the best, with {}", now.best_conflicts),
+        Room::Wide => format!(" · showing the best ({})", now.best_conflicts),
         Room::Narrow => format!(", best {}", now.best_conflicts),
         Room::Tight => String::new(),
     };
@@ -116,7 +180,7 @@ fn explain(
     Some(if now.restarted {
         match room {
             Room::Wide => {
-                format!("{pass}no swap helped, so a new board with {count} {unit}{shown}")
+                format!("{pass}no swap helped, new board with {count} {unit}{shown}")
             }
             Room::Narrow => format!("{pass}no swap helped, new board · {count} {unit}{shown}"),
             Room::Tight => format!("New board · {count} {unit}"),
@@ -139,7 +203,7 @@ fn explain(
             Some(swapped) => format!("{pass}{swapped} · {change}"),
             None if tight => change,
             // A run from the history has no record of its swaps.
-            None => format!("Pass {} · {change}", now.iteration),
+            None => format!("Pass {number} · {change}"),
         }
     })
 }
@@ -181,7 +245,71 @@ mod tests {
 
     fn texts(now: Sample, before: Option<Sample>, swaps: &[(u16, u16)]) -> [String; 3] {
         [Room::Wide, Room::Narrow, Room::Tight]
-            .map(|room| explain(&now, before.as_ref(), swaps, room).unwrap())
+            .map(|room| explain_pass(&now, before.as_ref(), swaps, room).unwrap())
+    }
+
+    fn epoch_texts(now: Sample, distinct: f32, before: Option<Sample>) -> [String; 3] {
+        [Room::Wide, Room::Narrow, Room::Tight]
+            .map(|room| explain_epoch(&now, distinct, before.as_ref(), room))
+    }
+
+    #[test]
+    fn an_epoch_says_whether_the_best_board_improved() {
+        assert_eq!(
+            epoch_texts(sample(0, 11.71, 5, false), 1.0, None),
+            [
+                "Random starting boards · best 5 conflicts, average 11.7 · 100% distinct",
+                "Random boards · best 5, average 11.7 · 100% distinct",
+                "Start · best 5 conflicts"
+            ]
+        );
+        let before = Some(sample(22, 7.36, 2, false));
+        assert_eq!(
+            epoch_texts(sample(23, 7.31, 1, false), 0.89, before),
+            [
+                "Epoch 23: new best, 2 → 1 conflict · average 7.3 · 89% distinct boards",
+                "Epoch 23: new best, 2 → 1 conflict · 89% distinct",
+                "New best · 2 → 1 conflict"
+            ]
+        );
+        assert_eq!(
+            epoch_texts(sample(23, 7.31, 2, false), 0.89, before),
+            [
+                "Epoch 23: no new best · average 7.4 → 7.3 conflicts · 89% distinct boards",
+                "Epoch 23: no new best · average 7.3 · 89% distinct",
+                "No new best · 89% distinct"
+            ]
+        );
+        // An average that looks the same did not visibly change.
+        assert_eq!(
+            epoch_texts(sample(23, 7.38, 2, false), 0.89, before)[0],
+            "Epoch 23: no new best · average 7.4 conflicts · 89% distinct boards"
+        );
+    }
+
+    #[test]
+    fn a_restart_of_the_population_says_so() {
+        let stuck = Some(sample(1_398, 9.88, 1, false));
+        assert_eq!(
+            epoch_texts(sample(1_399, 64.09, 1, true), 0.998, stuck),
+            [
+                "Epoch 1\u{202f}399: stuck, so added random boards · average 9.9 → 64.1 conflicts",
+                "Epoch 1\u{202f}399: stuck, added random boards · average 64.1",
+                "Restarted · average 64.1"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_epoch_after_a_gap_claims_no_change() {
+        assert_eq!(
+            epoch_texts(sample(531, 4.77, 0, false), 0.77, None),
+            [
+                "Epoch 531 · best 0 conflicts, average 4.8 · 77% distinct boards",
+                "Epoch 531 · best 0, average 4.8 · 77% distinct",
+                "Best 0 · 77% distinct"
+            ]
+        );
     }
 
     #[test]
@@ -232,7 +360,7 @@ mod tests {
         assert_eq!(
             texts(sample(6, 4.0, 1, true), stuck, &[]),
             [
-                "Pass 6: no swap helped, so a new board with 4 conflicts · showing the best, with 1",
+                "Pass 6: no swap helped, new board with 4 conflicts · showing the best (1)",
                 "Pass 6: no swap helped, new board · 4 conflicts, best 1",
                 "New board · 4 conflicts"
             ]
@@ -241,7 +369,7 @@ mod tests {
         assert_eq!(
             texts(sample(7, 2.0, 1, false), restarted, &[]),
             [
-                "Pass 7: repaired the new board, 4 → 2 conflicts · showing the best, with 1",
+                "Pass 7: repaired the new board, 4 → 2 conflicts · showing the best (1)",
                 "Pass 7: repaired the new board · 4 → 2, best 1",
                 "New board · 4 → 2"
             ]
@@ -249,14 +377,14 @@ mod tests {
         // The greedy board that replaces a stuck one can be the best yet.
         assert_eq!(
             texts(sample(6, 0.0, 0, true), stuck, &[])[0],
-            "Pass 6: no swap helped, so a new board with 0 conflicts"
+            "Pass 6: no swap helped, new board with 0 conflicts"
         );
     }
 
     #[test]
-    fn a_gap_in_the_samples_explains_nothing() {
+    fn a_pass_after_a_gap_explains_nothing() {
         assert_eq!(
-            explain(&sample(9, 1.0, 1, false), None, &[], Room::Wide),
+            explain_pass(&sample(9, 1.0, 1, false), None, &[], Room::Wide),
             None
         );
     }

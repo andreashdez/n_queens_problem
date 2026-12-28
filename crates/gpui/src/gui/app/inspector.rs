@@ -235,9 +235,11 @@ impl NQueensApp {
         // A narrow line has room beside these for only one other thing.
         let crowded = narrow && (selected.is_some() || result.is_some());
         let room = match (narrow, result.is_some()) {
-            (false, _) => Room::Wide,
-            (true, false) => Room::Narrow,
             (true, true) => Room::Tight,
+            (true, false) => Room::Narrow,
+            // The buttons after a run take about 190 of these pixels.
+            (false, true) if width < px(620.0) => Room::Narrow,
+            (false, _) => Room::Wide,
         };
         // Takes the place of the legend, and gives way on a narrow line to the square
         // under the pointer or the key to the threats.
@@ -285,8 +287,11 @@ impl NQueensApp {
                     )
                 },
             );
-        let hint = if result.is_some() || explained {
+        let hint = if result.is_some() || (explained && (narrow || hovered.is_some())) {
             None
+        } else if explained {
+            // The explanation leaves room for only the short form.
+            self.inspection_hint(false, false, true)
         } else if has_keys && selected.is_none() && !narrow {
             Some(if self.viewport().is_full() {
                 "Arrows move · Enter inspects a queen"

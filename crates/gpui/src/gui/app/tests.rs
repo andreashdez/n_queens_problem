@@ -1081,14 +1081,54 @@ fn each_step_says_which_queens_it_moved(cx: &mut TestAppContext) {
         assert_eq!(app.step_explanation(Room::Wide), None);
         assert_eq!(app.moved_squares(), []);
     });
+}
 
-    // The genetic algorithm breeds its boards.
-    app.update(cx, |app, cx| {
-        app.reset(cx);
-        app.config = RunConfig::new(Solver::Ga, 8, 138);
+/// The default run, which docs/how-it-works.md lists epoch by epoch.
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn each_step_says_how_the_population_changed(cx: &mut TestAppContext) {
+    use super::explain::Room;
+
+    let (app, cx) = narrow_window(cx, 1000.0);
+    app.update(cx, |app, _| {
+        app.config = RunConfig::new(Solver::Ga, 18, 42);
     });
-    step(cx);
-    assert_eq!(shown(cx), (None, Vec::new()));
+    let shown = |cx: &mut VisualTestContext| {
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.moved_squares(), [], "no queen moves, boards are bred");
+            app.step_explanation(Room::Wide)
+        })
+    };
+    let expected = [
+        "Random starting boards · best 5 conflicts, average 11.7 · 100% distinct",
+        "Epoch 1: new best, 5 → 4 conflicts · average 11.0 · 100% distinct boards",
+    ];
+    for text in expected {
+        app.update(cx, NQueensApp::step);
+        settle(cx);
+        assert_eq!(shown(cx).as_deref(), Some(text));
+        let line = bounds("inspection-status", cx);
+        let text = bounds("step-explanation", cx);
+        assert!(text.left() >= line.left() && text.right() <= line.right());
+    }
+    app.update(cx, NQueensApp::step);
+    settle(cx);
+    let flat = shown(cx).unwrap();
+    assert!(flat.starts_with("Epoch 2: no new best · "), "{flat}");
+
+    app.update(cx, |app, cx| {
+        let sample = app.history[1];
+        app.inspect_sample(Some(sample), cx);
+    });
+    settle(cx);
+    assert_eq!(shown(cx).as_deref(), Some(expected[1]));
+
+    app.update(cx, |app, cx| {
+        app.inspect_sample(None, cx);
+        app.run(cx);
+        assert!(app.is_playing());
+        assert_eq!(app.step_explanation(Room::Wide), None);
+    });
 }
 
 /// Only a browser is this narrow. Every button stays, inside the bar and on screen.

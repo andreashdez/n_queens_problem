@@ -28,7 +28,9 @@ The same settings and seed always give the same run. The solver stops when it fi
 While a search runs:
 
 - **Pause**, **Resume** and **Step** let you watch one epoch or pass at a time. Step on a new run shows its starting board.
-- With min-conflicts, the line under the board says what the last pass did, such as *Pass 1: swapped columns 2 and 7 · 3 → 1 conflict*. Yellow squares show where those queens moved from and to. Both appear while the run is paused or over, and for a pass you pick on the timeline. When no swap helps, the solver starts a new board, but you keep seeing the best one until the new board beats it.
+- The line under the board says what the last epoch or pass did. It appears while the run is paused or over, and for a point you pick on the timeline.
+    - **Genetic algorithm:** whether the best board improved, and how the population changed. For example, *Epoch 4: new best, 4 → 3 conflicts · average 9.6 · 97% distinct boards*.
+    - **Min-conflicts:** which columns were swapped, such as *Pass 1: swapped columns 2 and 7 · 3 → 1 conflict*. Yellow squares show where those queens moved from and to. When no swap helps, the solver starts a new board, but you keep seeing the best one until the new board beats it.
 - The speed menu limits playback to 10, 100 or 1,000 steps per second. **Max** removes the limit. The app starts at 10 the first time and then remembers your choice.
 - **Stop** ends the run and keeps its board. **Reset** clears the board. Either way the run is kept in the history.
 
