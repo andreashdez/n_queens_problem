@@ -1052,7 +1052,7 @@ fn each_step_says_which_queens_it_moved(cx: &mut TestAppContext) {
     assert_eq!(status(&app, cx), "Solved");
 
     // The timeline explains earlier passes too, from the boards it kept.
-    for (iteration, expected) in [(1, first), (0, (start, Vec::new()))] {
+    for (iteration, expected) in [(1, first.clone()), (0, (start, Vec::new()))] {
         app.update(cx, |app, cx| {
             let sample = app.history[iteration];
             app.inspect_sample(Some(sample), cx);
@@ -1069,16 +1069,20 @@ fn each_step_says_which_queens_it_moved(cx: &mut TestAppContext) {
     settle(cx);
     assert!(cx.debug_bounds("step-explanation").is_none());
 
-    // A playing run and the genetic algorithm explain nothing.
+    // Once a paused run plays again, its last pass has nothing to say. Look before the
+    // driver takes a step, as how far it gets depends on the machine.
+    app.update(cx, NQueensApp::reset);
+    step(cx);
+    step(cx);
+    assert_eq!(shown(cx), first);
     app.update(cx, |app, cx| {
-        app.selected_queen = None;
-        app.config.size = 200;
-        app.select_speed(Speed::Slow, cx);
         app.run(cx);
+        assert!(app.is_playing());
+        assert_eq!(app.step_explanation(Room::Wide), None);
+        assert_eq!(app.moved_squares(), []);
     });
-    cx.run_until_parked();
-    assert!(app.read_with(cx, |app, _| app.is_playing()));
-    assert_eq!(shown(cx), (None, Vec::new()));
+
+    // The genetic algorithm breeds its boards.
     app.update(cx, |app, cx| {
         app.reset(cx);
         app.config = RunConfig::new(Solver::Ga, 8, 138);
