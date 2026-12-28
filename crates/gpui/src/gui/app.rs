@@ -53,6 +53,8 @@ use self::{
     panels::{BOTH_EDGES, PADDING, Panel, SIDEBAR_GAP},
     timeline::Timeline,
 };
+#[cfg(any(test, target_family = "wasm"))]
+use super::link;
 use super::{
     board::{BoardMotion, Overlays, Viewport},
     chart::{Samples, Shown, Span},
@@ -144,6 +146,9 @@ struct ChartView {
 
 pub struct NQueensApp {
     config: RunConfig,
+    /// The settings that a link opened, and the reader's own, which stay saved until
+    /// the reader changes something.
+    linked: Option<(RunConfig, SavedConfig)>,
     speed: Speed,
     /// The latest progress of a run with the current settings; `None` until one starts.
     /// Shared with the board's canvas, so painting a frame copies no board.
@@ -315,6 +320,16 @@ impl NQueensApp {
         }
     }
 
+    /// Starts from the run that the page's `address` links to, if it does.
+    #[cfg(any(test, target_family = "wasm"))]
+    pub fn with_link(mut self, address: &str) -> Self {
+        if let Some(config) = link::parse(address, &(MIN_BOARD_SIZE..=MAX_BOARD_SIZE)) {
+            self.linked = Some((config, SavedConfig::from(&self.config)));
+            self.config = config;
+        }
+        self
+    }
+
     /// The app with default settings, saving nothing.
     #[cfg(test)]
     fn new(cx: &mut Context<Self>) -> Self {
@@ -325,6 +340,7 @@ impl NQueensApp {
         cx.default_global::<Hints>();
         Self {
             config: saved.run.config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE),
+            linked: None,
             speed: Speed::from_name(&saved.speed).unwrap_or(Speed::Slow),
             progress: None,
             error: None,
@@ -421,8 +437,12 @@ impl NQueensApp {
 
     /// What the settings file should hold now.
     fn saved(&self) -> Saved {
+        let run = match &self.linked {
+            Some((linked, own)) if *linked == self.config => own.clone(),
+            _ => SavedConfig::from(&self.config),
+        };
         Saved {
-            run: SavedConfig::from(&self.config),
+            run,
             speed: self.speed.name().to_owned(),
             theme: self.theme_choice.name().to_owned(),
             board_theme: self.board_theme.label().to_ascii_lowercase(),

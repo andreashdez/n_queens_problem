@@ -11,7 +11,7 @@ use gpui::{
 
 use super::{Dropdown, Hinted, NQueensApp, Panel, Row, driver::Phase, keys};
 use crate::gui::{
-    export, help,
+    export, help, link,
     theme::{BoardOptions, BoardTheme, QueenStyle, Theme, ThemeChoice},
     widgets::{beside_segmented, control},
 };
@@ -27,6 +27,7 @@ pub(super) enum Menu {
 #[derive(Clone, Copy)]
 pub(super) enum Tool {
     Csv,
+    Link,
     CliCommand,
     Controls,
     Charts,
@@ -45,6 +46,7 @@ impl Menu {
     pub(super) const fn items(self) -> &'static [Tool] {
         const ITEMS: &[Tool] = &[
             Tool::Csv,
+            Tool::Link,
             Tool::CliCommand,
             Tool::Controls,
             Tool::Charts,
@@ -65,7 +67,7 @@ impl Menu {
             Tool::Guides,
             Tool::Badges,
         ];
-        let (export, view) = ITEMS.split_at(2);
+        let (export, view) = ITEMS.split_at(3);
         let (panels, view) = view.split_at(2);
         let (_, appearance) = view.split_at(1);
         match self {
@@ -84,7 +86,7 @@ impl Tool {
 
     pub(super) fn checked(self, app: &NQueensApp) -> bool {
         match self {
-            Self::Csv | Self::CliCommand | Self::UserGuide => false,
+            Self::Csv | Self::Link | Self::CliCommand | Self::UserGuide => false,
             Self::Controls => app.shows(Panel::Controls),
             Self::Charts => app.shows(Panel::Charts),
             Self::Theme(theme) => app.theme_choice == theme,
@@ -104,6 +106,7 @@ impl Tool {
     ) {
         match self {
             Self::Csv => app.export_csv(window, cx),
+            Self::Link => app.copy_link(cx),
             Self::CliCommand => app.copy_cli_command(cx),
             Self::Controls => app.toggle_panel(Panel::Controls, window, cx),
             Self::Charts => app.toggle_panel(Panel::Charts, window, cx),
@@ -129,6 +132,7 @@ impl Tool {
                 };
                 (label, Some(app.command_key.pick("⌘E", "Ctrl+E")))
             }
+            Self::Link => ("Copy link", None),
             Self::CliCommand => (
                 "Copy CLI command",
                 Some(app.command_key.pick("⇧⌘C", "Ctrl+Shift+C")),
@@ -241,6 +245,11 @@ impl NQueensApp {
         .detach();
     }
 
+    /// Copies a link that opens the browser app with the current settings.
+    pub(super) fn copy_link(&self, cx: &gpui::App) {
+        cx.write_to_clipboard(ClipboardItem::new_string(link::to_run(&self.config)));
+    }
+
     /// Copies the command that runs the current settings with the command-line crate.
     pub(super) fn copy_cli_command(&self, cx: &gpui::App) {
         cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(&self.config)));
@@ -280,6 +289,8 @@ impl NQueensApp {
         // too. Every density has the same height, so measuring it cannot oscillate.
         let width = side.unwrap_or_default();
         let wide = width >= px(900.0);
+        // On a phone, Run is only an icon, so that every button fits.
+        let tight = width < px(400.0);
         let open = self.dropdown.and_then(|open| match open.which {
             Dropdown::Tools(menu) => Some(menu),
             _ => None,
@@ -293,7 +304,7 @@ impl NQueensApp {
         };
         toolbar_row(theme)
             .debug_selector(|| "toolbar".to_owned())
-            .child(self.playback_controls(wide, theme, cx))
+            .child(self.playback_controls(wide, tight, theme, cx))
             .child(div().flex_1())
             .when(!self.focus_mode, |row| {
                 if overflow {
@@ -362,8 +373,8 @@ impl NQueensApp {
                 icons::EXPORT,
                 "Export",
                 self.command_key.pick(
-                    "Export CSV (⌘E) or copy CLI command (⇧⌘C)",
-                    "Export CSV (Ctrl+E) or copy CLI command (Ctrl+Shift+C)",
+                    "Export CSV (⌘E), copy a link, or copy CLI command (⇧⌘C)",
+                    "Export CSV (Ctrl+E), copy a link, or copy CLI command (Ctrl+Shift+C)",
                 ),
             ),
             Menu::Panels => (

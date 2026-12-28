@@ -3,23 +3,25 @@
 use gpui::{ClipboardItem, Context, PromptLevel, Window};
 
 use super::{NQueensApp, Row};
-use crate::gui::{app::ChartTab, export, history::Entry};
+use crate::gui::{app::ChartTab, export, history::Entry, link};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::gui::app) enum HistoryAction {
     Show,
     Rerun,
     Seed,
+    Link,
     Command,
     Csv,
     Delete,
 }
 
 impl HistoryAction {
-    pub(in crate::gui::app) const ALL: [Self; 6] = [
+    pub(in crate::gui::app) const ALL: [Self; 7] = [
         Self::Show,
         Self::Rerun,
         Self::Seed,
+        Self::Link,
         Self::Command,
         Self::Csv,
         Self::Delete,
@@ -30,6 +32,7 @@ impl HistoryAction {
             Self::Show => "Show on board",
             Self::Rerun => "Rerun",
             Self::Seed => "Copy seed",
+            Self::Link => "Copy link",
             Self::Command => "Copy CLI command",
             Self::Csv => "Export CSV…",
             Self::Delete => "Delete this run…",
@@ -63,6 +66,9 @@ impl HistoryAction {
             Self::Rerun => app.rerun(id, cx),
             Self::Seed => {
                 cx.write_to_clipboard(ClipboardItem::new_string(entry.config.seed.to_string()));
+            }
+            Self::Link => {
+                cx.write_to_clipboard(ClipboardItem::new_string(link::to_run(&entry.config)));
             }
             Self::Command => cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(
                 &entry.config,

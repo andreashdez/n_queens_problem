@@ -13,7 +13,7 @@ How to use the N-Queens app, on the desktop or [in a browser](https://andreashde
 - [Export and reproduce a run](#export-and-reproduce-a-run)
 - [Arrange the window](#arrange-the-window)
 - [Change the appearance](#change-the-appearance)
-- Reference: [keyboard shortcuts](#keyboard-shortcuts), [CSV export](#csv-export), [saved files](#saved-files), [browser differences](#browser-differences)
+- Reference: [keyboard shortcuts](#keyboard-shortcuts), [links](#links), [CSV export](#csv-export), [saved files](#saved-files), [browser differences](#browser-differences)
 
 ## Run a search
 
@@ -109,7 +109,7 @@ Runs saved by an older version of the solver can take a different path when repl
 
 To compare two runs, pick **A** on one and **B** on another. This opens **Compare A/B**, which overlays both runs, lists the settings that differ, and warns when the board sizes or solvers don't match. A dash means a setting does not apply, or that the run had already ended at that point. The board does not change while you compare.
 
-A row's **…** menu copies its seed or CLI command, exports it as CSV, or deletes it. **Clear** deletes the whole history. Neither touches the board.
+A row's **…** menu copies its seed, a link or its CLI command, exports it as CSV, or deletes it. **Clear** deletes the whole history. Neither touches the board.
 
 ## Run a batch
 
@@ -126,6 +126,7 @@ The summary keeps describing the settings the batch started with, even if you ch
 ## Export and reproduce a run
 
 - **Export CSV** saves the run on the board once it has finished or is paused. See [CSV export](#csv-export) for the columns.
+- **Copy link** copies a link that opens the browser app with the same settings and seed, ready to run. See [Links](#links).
 - **Copy CLI command** copies a command that repeats the run. Paste it in a checkout of this repository; the same seed gives the same result. See the [CLI README](https://github.com/andreashdez/n_queens_problem/blob/main/crates/cli/README.md).
 
 ## Arrange the window
@@ -182,6 +183,23 @@ Everything works without a mouse. Tab reaches every control, and some have keys 
 | Table of differences between two runs | ↑ and ↓ scroll |
 
 Controls, statistics, the board and the charts have names and values for screen readers such as VoiceOver.
+
+## Links
+
+A link opens the browser app with a run's settings filled in. Press **Run** to start it. For example, [this link](https://andreashdez.com/n_queens_problem/?solver=min-conflicts&size=8&seed=138) opens an 8×8 board that min-conflicts solves in two passes:
+
+```text
+https://andreashdez.com/n_queens_problem/?solver=min-conflicts&size=8&seed=138
+```
+
+You can write one yourself. The parameters are the [command line's](https://github.com/andreashdez/n_queens_problem/blob/main/crates/cli/README.md) options:
+
+- **Both solvers**: `solver` (`ga` or `min-conflicts`), `size`, `seed`, and `epochs`, which is the pass limit for min-conflicts.
+- **Genetic algorithm**: `population`, `selection` (`tournament` or `roulette`), `tournament-size`, `mutation-rate`, `elite-ratio`, `offspring-ratio`, `min-diversity-ratio`, `local-search-rate` and `local-search-attempts`. Rates and ratios go from 0 to 1.
+
+Anything you leave out takes its default. Values outside the range that the app's own fields accept are ignored.
+
+Opening a link does not replace your saved settings until you change one of the run's settings.
 
 ## CSV export
 

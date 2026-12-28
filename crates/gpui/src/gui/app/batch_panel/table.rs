@@ -15,6 +15,7 @@ use crate::gui::{
     },
     export,
     hints::Hinted,
+    link,
     widgets::{control, format_elapsed, group_digits, selection_bar},
 };
 
@@ -109,18 +110,20 @@ pub(in crate::gui::app) enum BatchAction {
     Load,
     Run,
     Seed,
+    Link,
     Command,
 }
 
 impl BatchAction {
-    pub(in crate::gui::app) const ALL: [Self; 4] =
-        [Self::Load, Self::Run, Self::Seed, Self::Command];
+    pub(in crate::gui::app) const ALL: [Self; 5] =
+        [Self::Load, Self::Run, Self::Seed, Self::Link, Self::Command];
 
     fn row(self) -> Row {
         let label = match self {
             Self::Load => "Load settings and seed",
             Self::Run => "Run on board",
             Self::Seed => "Copy seed",
+            Self::Link => "Copy link",
             Self::Command => "Copy CLI command",
         };
         Row {
@@ -132,7 +135,7 @@ impl BatchAction {
     pub(in crate::gui::app) const fn enabled(self, app: &NQueensApp) -> bool {
         match self {
             Self::Load | Self::Run => app.is_idle(),
-            Self::Seed | Self::Command => true,
+            Self::Seed | Self::Link | Self::Command => true,
         }
     }
 
@@ -152,6 +155,10 @@ impl BatchAction {
                 app.run(cx);
             }
             Self::Seed => cx.write_to_clipboard(ClipboardItem::new_string(seed.to_string())),
+            Self::Link => {
+                let link = link::to_run(&RunConfig { seed, ..config });
+                cx.write_to_clipboard(ClipboardItem::new_string(link));
+            }
             Self::Command => {
                 cx.write_to_clipboard(ClipboardItem::new_string(export::cli_command(&RunConfig {
                     seed,

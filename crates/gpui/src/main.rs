@@ -86,7 +86,14 @@ fn main() {
                 app_id: Some(APP_ID.into()),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| NQueensApp::new_in_window(window, cx, store, &saved)),
+            move |window, cx| {
+                cx.new(|cx| {
+                    let app = NQueensApp::new_in_window(window, cx, store, &saved);
+                    #[cfg(target_family = "wasm")]
+                    let app = app.with_link(&web::address().unwrap_or_default());
+                    app
+                })
+            },
         );
         // gpui 0.3 opens windows asynchronously.
         cx.spawn(async move |cx| {

@@ -13,6 +13,7 @@ impl NQueensApp {
     pub(super) fn playback_controls(
         &self,
         wide: bool,
+        tight: bool,
         theme: &'static Theme,
         cx: &Context<Self>,
     ) -> Div {
@@ -65,7 +66,7 @@ impl NQueensApp {
             .flex_shrink_0()
             .items_center()
             .gap(px(3.0))
-            .child(self.primary(theme, cx))
+            .child(self.primary(tight, theme, cx))
             .child(
                 tool_button(theme, "step", "Step", icons::STEP, can_step, false)
                     .when(wide, |button| button.child("Step"))
@@ -87,7 +88,7 @@ impl NQueensApp {
             .child(self.speed_picker(theme, cx))
     }
 
-    fn primary(&self, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
+    fn primary(&self, tight: bool, theme: &'static Theme, cx: &Context<Self>) -> Stateful<Div> {
         let (icon, label, hint) = match self.phase {
             Phase::Idle => (
                 icons::PLAY,
@@ -112,12 +113,12 @@ impl NQueensApp {
         };
         let enabled = self.can_step() || (self.is_playing() && self.request.is_none());
         button_base(theme, "primary", label, enabled)
-            .w(px(94.0))
+            .w(px(if tight { 44.0 } else { 94.0 }))
             .bg(rgb(theme.accent))
             .text_color(rgb(theme.on_accent))
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon.paint(theme.on_accent))
-            .child(label)
+            .when(!tight, |button| button.child(label))
             .hint(theme, hint)
             .when(!enabled, |button| button.opacity(0.5))
             .when(enabled, |button| {

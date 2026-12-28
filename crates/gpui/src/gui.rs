@@ -9,6 +9,7 @@ mod export;
 mod help;
 mod hints;
 mod history;
+mod link;
 mod number_input;
 mod presets;
 mod settings;

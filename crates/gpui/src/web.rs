@@ -1,4 +1,4 @@
-//! What the app needs from a browser: startup, saved files, and downloads.
+//! What the app needs from a browser: startup, its address, saved files, and downloads.
 //!
 //! The app is single-threaded there, so the page needs neither nightly Rust nor
 //! cross-origin isolation headers.
@@ -21,6 +21,11 @@ pub fn prefers_reduced_motion() -> bool {
                 .flatten()
         })
         .is_some_and(|query| query.matches())
+}
+
+/// The page's full address.
+pub fn address() -> Option<String> {
+    web_sys::window()?.location().href().ok()
 }
 
 /// Hands `csv` to the browser as a file to download, named `name`.

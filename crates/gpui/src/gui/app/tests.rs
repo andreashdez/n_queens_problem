@@ -993,17 +993,52 @@ fn toolbar_fits_the_board_and_keeps_playback_in_place(cx: &mut TestAppContext) {
         ThemeChoice::Dark
     );
     click("more", cx);
-    click("dropdown-row-2", cx);
+    click("dropdown-row-3", cx);
     assert!(cx.debug_bounds("controls-panel").is_none());
     click("more", cx);
     cx.simulate_resize(gpui::size(px(1296.0), px(1400.0)));
     settle(cx);
-    click("dropdown-row-10", cx);
+    click("dropdown-row-11", cx);
     assert_eq!(
         app.read_with(cx, |app, _| app.board_theme),
         BoardTheme::Slate
     );
     assert!(cx.debug_bounds("appearance").is_some());
+}
+
+/// Only a browser is this narrow. Every button stays, inside the bar and on screen.
+#[cfg(debug_assertions)]
+#[gpui::test]
+fn the_toolbar_fits_a_phone(cx: &mut TestAppContext) {
+    let (app, cx) = narrow_window(cx, 844.0);
+    for width in [360.0, 375.0, 390.0, 412.0, 430.0] {
+        cx.simulate_resize(gpui::size(px(width), px(844.0)));
+        settle(cx);
+        let bar = bounds("toolbar", cx);
+        let mut right = bar.left().max(px(0.0));
+        let end = bar.right().min(px(width));
+        for name in [
+            "primary",
+            "step",
+            "stop",
+            "reset",
+            "speed",
+            "panels",
+            "more",
+            "focus-mode",
+        ] {
+            let button = bounds(name, cx);
+            assert!(
+                button.left() >= right && button.right() <= end,
+                "{name} at {width}: {button:?} in {bar:?}"
+            );
+            right = button.right();
+        }
+    }
+    cx.simulate_resize(gpui::size(px(360.0), px(844.0)));
+    settle(cx);
+    click("primary", cx);
+    assert!(app.read_with(cx, |app, _| app.progress.is_some()));
 }
 
 #[cfg(debug_assertions)]
@@ -1061,7 +1096,7 @@ fn help_opens_the_guides_from_the_toolbar_the_menu_and_f1(cx: &mut TestAppContex
     assert!(cx.debug_bounds("help").is_none());
     other(cx);
     click("more", cx);
-    click("dropdown-row-4", cx);
+    click("dropdown-row-5", cx);
     assert!(opened(cx), "the row in More");
 }
 
@@ -1143,17 +1178,19 @@ fn dropdowns_take_the_arrows_and_close_on_esc_or_a_click_away(cx: &mut TestAppCo
         Solver::MinConflicts
     );
 
-    // With no run to export, the export menu opens on Copy CLI command, and ↑ does not
-    // reach the dimmed Export CSV.
+    // With no run to export, the export menu opens on Copy link, and ↑ does not reach
+    // the dimmed Export CSV.
     open(Dropdown::Tools(Menu::Export), cx);
     assert_eq!(highlight(cx), Some(1));
     cx.simulate_keystrokes("up enter");
     assert_eq!(highlight(cx), None);
+    let copied = |cx: &VisualTestContext| cx.read_from_clipboard().and_then(|item| item.text());
+    let expected = app.read_with(cx, |app, _| crate::gui::link::to_run(&app.config));
+    assert_eq!(copied(cx), Some(expected));
+    open(Dropdown::Tools(Menu::Export), cx);
+    cx.simulate_keystrokes("down enter");
     let expected = app.read_with(cx, |app, _| crate::gui::export::cli_command(&app.config));
-    assert_eq!(
-        cx.read_from_clipboard().and_then(|item| item.text()),
-        Some(expected)
-    );
+    assert_eq!(copied(cx), Some(expected));
 
     // A click elsewhere in the window closes a list too.
     open(Dropdown::Speed, cx);
@@ -1679,6 +1716,55 @@ fn open_with_store<'a>(
 }
 
 #[gpui::test]
+fn a_link_opens_its_run_without_replacing_the_saved_settings(cx: &mut TestAppContext) {
+    let directory = std::env::temp_dir().join(format!("n_queens_link_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let path = directory.join("settings.json");
+    let (app, cx) = open_with_store(cx, &path);
+    let own = app.read_with(cx, |app, _| app.config);
+    let saved_run = || {
+        Store::new(path.clone())
+            .load()
+            .run
+            .config(MIN_BOARD_SIZE..=MAX_BOARD_SIZE)
+    };
+
+    // `with_link` consumes the app, as at startup, so build a second one to move in.
+    let linked = cx.update(|_, cx| {
+        let saved = app.read(cx).saved();
+        cx.new(|cx| {
+            let mut app = NQueensApp::from_saved(cx, &saved)
+                .with_link("https://example.com/?solver=ga&size=8&seed=138");
+            app.store = Some(Store::new(path.clone()));
+            app
+        })
+    });
+    let expected = RunConfig::new(Solver::Ga, 8, 138);
+    linked.read_with(cx, |app, _| {
+        assert_eq!(app.config, expected);
+        assert!(app.is_idle(), "a link does not start its run");
+    });
+
+    // Running it and changing another preference save the reader's own settings.
+    linked.update(cx, |app, cx| {
+        app.run(cx);
+        app.select_speed(Speed::Fast, cx);
+    });
+    cx.executor().advance_clock(SAVE_DELAY);
+    cx.run_until_parked();
+    assert_eq!(saved_run(), own);
+    assert_eq!(Store::new(path.clone()).load().speed, Speed::Fast.name());
+
+    // Changing the run makes the linked settings the reader's own.
+    linked.update(cx, |app, cx| app.resize(Direction::Up, cx));
+    cx.executor().advance_clock(SAVE_DELAY);
+    cx.run_until_parked();
+    let changed = saved_run();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(changed, RunConfig::new(Solver::Ga, 9, 138));
+}
+
+#[gpui::test]
 fn finished_runs_are_saved_and_load_in_the_next_window(cx: &mut TestAppContext) {
     let directory =
         std::env::temp_dir().join(format!("n_queens_app_history_{}", std::process::id()));
@@ -1714,7 +1800,7 @@ fn finished_runs_are_saved_and_load_in_the_next_window(cx: &mut TestAppContext) 
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn history_actions_target_the_row_without_replacing_the_board(cx: &mut TestAppContext) {
-    use crate::gui::export;
+    use crate::gui::{export, link};
 
     let (app, cx) = narrow_window(cx, 1000.0);
     app.update(cx, |app, cx| app.show_side_tab(SideTab::History, cx));
@@ -1748,9 +1834,12 @@ fn history_actions_target_the_row_without_replacing_the_board(cx: &mut TestAppCo
     assert_eq!(clipboard(cx), u64::MAX.to_string());
     click("more-1", cx);
     click("dropdown-row-3", cx);
-    assert_eq!(clipboard(cx), export::cli_command(&first));
+    assert_eq!(clipboard(cx), link::to_run(&first));
     click("more-1", cx);
     click("dropdown-row-4", cx);
+    assert_eq!(clipboard(cx), export::cli_command(&first));
+    click("more-1", cx);
+    click("dropdown-row-5", cx);
     let path = std::env::temp_dir().join(format!(
         "n_queens_history_export_{}.csv",
         std::process::id()
@@ -1779,12 +1868,12 @@ fn deleting_history_asks_first_and_keeps_the_board_and_newer_runs(cx: &mut TestA
     click("pick-A-1", cx);
     click("pick-B-2", cx);
     click("more-2", cx);
-    click("dropdown-row-5", cx);
+    click("dropdown-row-6", cx);
     cx.simulate_prompt_answer("Cancel");
     settle(cx);
     assert_eq!(app.read_with(cx, |app, _| app.runs.len()), 2);
     click("more-2", cx);
-    click("dropdown-row-5", cx);
+    click("dropdown-row-6", cx);
     cx.simulate_prompt_answer("Delete");
     settle(cx);
     app.read_with(cx, |app, _| {
@@ -2631,6 +2720,12 @@ fn batch_filters_keep_the_original_results_and_row_actions_use_full_seeds(cx: &m
     );
     click(more, cx);
     click("dropdown-row-3", cx);
+    assert_eq!(
+        cx.read_from_clipboard().unwrap().text().unwrap(),
+        crate::gui::link::to_run(&config)
+    );
+    click(more, cx);
+    click("dropdown-row-4", cx);
     assert_eq!(
         cx.read_from_clipboard().unwrap().text().unwrap(),
         crate::gui::export::cli_command(&config)

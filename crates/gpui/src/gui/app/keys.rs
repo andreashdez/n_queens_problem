@@ -74,6 +74,7 @@ pub(super) mod actions {
             ToggleControls,
             ToggleCharts,
             ExportCsv,
+            CopyLink,
             CopyCliCommand,
             OpenUserGuide,
             OpenHowItWorks,
@@ -137,7 +138,7 @@ pub(super) struct StepSidebar(pub(super) Direction);
 pub use actions::Quit;
 use actions::{
     BoardGraphite, BoardMaple, BoardMidnight, BoardSage, BoardSlate, BoardWalnut, CancelBatch,
-    CloseDropdown, CopyCliCommand, ExportCsv, FocusNext, FocusPrevious, HighlightLeft,
+    CloseDropdown, CopyCliCommand, CopyLink, ExportCsv, FocusNext, FocusPrevious, HighlightLeft,
     HighlightNext, HighlightPrevious, HighlightRight, LargerBoard, NewSeed, NextAttackedQueen,
     NextQueen, NextRestart, NextSample, NextTab, OpenHowItWorks, OpenUserGuide, PickHighlighted,
     PresetDemo, PresetHugeBoard, PresetHybrid, PresetLargeBoard, PresetMinConflicts,
@@ -268,7 +269,10 @@ pub fn menus() -> Vec<Menu> {
     vec![
         Menu::new("N-Queens").items([MenuItem::action("Quit N-Queens", Quit)]),
         Menu::new("File").items([MenuItem::action("Export CSV…", ExportCsv)]),
-        Menu::new("Edit").items([MenuItem::action("Copy CLI Command", CopyCliCommand)]),
+        Menu::new("Edit").items([
+            MenuItem::action("Copy Link", CopyLink),
+            MenuItem::action("Copy CLI Command", CopyCliCommand),
+        ]),
         Menu::new("Run").items([
             MenuItem::action("Run, Pause, or Resume", ToggleRun),
             MenuItem::action("Step", StepOnce),
@@ -479,6 +483,7 @@ impl NQueensApp {
             .when(self.batch.can_cancel(), |root| {
                 root.on_action(cx.listener(|this, _: &CancelBatch, _, cx| this.cancel_batch(cx)))
             })
+            .on_action(cx.listener(|this, _: &CopyLink, _, cx| this.copy_link(cx)))
             .on_action(cx.listener(|this, _: &CopyCliCommand, _, cx| this.copy_cli_command(cx)))
             .on_action(|_: &OpenUserGuide, _, cx| cx.open_url(help::USER_GUIDE))
             .on_action(|_: &OpenHowItWorks, _, cx| cx.open_url(help::HOW_IT_WORKS))

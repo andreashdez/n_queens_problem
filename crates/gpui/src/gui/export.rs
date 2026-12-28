@@ -118,35 +118,48 @@ pub fn export_directory() -> PathBuf {
     if downloads.is_dir() { downloads } else { home }
 }
 
-/// The command that runs `config` with the command-line crate, from a checkout of
-/// this workspace. Every value is a number or a fixed word, so nothing needs shell
-/// quoting. Min-conflicts leaves out the GA flags, which the CLI rejects for it.
-pub fn cli_command(config: &RunConfig) -> String {
-    let prefix = "cargo run --release --locked -p n_queens_problem_cli --";
+/// The command line's options for `config`, which links use too. Every value is a
+/// number or a fixed word, so nothing needs quoting. Min-conflicts leaves out the GA
+/// options, which the CLI rejects for it.
+pub fn options(config: &RunConfig) -> Vec<(&'static str, String)> {
     match config.solver {
-        Solver::MinConflicts => format!(
-            "{prefix} --solver min-conflicts --size {} --epochs {} --seed {}",
-            config.size, config.max_passes, config.seed
-        ),
+        Solver::MinConflicts => vec![
+            ("solver", config.solver.to_string()),
+            ("size", config.size.to_string()),
+            ("epochs", config.max_passes.to_string()),
+            ("seed", config.seed.to_string()),
+        ],
         Solver::Ga => {
             let ga = &config.ga;
-            format!(
-                "{prefix} --size {} --population {} --epochs {} --seed {} --mutation-rate {} --elite-ratio {} --offspring-ratio {} --min-diversity-ratio {} --selection {} --tournament-size {} --local-search-rate {} --local-search-attempts {}",
-                config.size,
-                ga.population,
-                ga.max_epochs,
-                config.seed,
-                ga.mutation_rate,
-                ga.elite_ratio,
-                ga.offspring_ratio,
-                ga.min_diversity_ratio,
-                ga.selection_strategy,
-                ga.tournament_size,
-                ga.local_search_rate,
-                ga.local_search_attempts,
-            )
+            vec![
+                ("size", config.size.to_string()),
+                ("population", ga.population.to_string()),
+                ("epochs", ga.max_epochs.to_string()),
+                ("seed", config.seed.to_string()),
+                ("mutation-rate", ga.mutation_rate.to_string()),
+                ("elite-ratio", ga.elite_ratio.to_string()),
+                ("offspring-ratio", ga.offspring_ratio.to_string()),
+                ("min-diversity-ratio", ga.min_diversity_ratio.to_string()),
+                ("selection", ga.selection_strategy.to_string()),
+                ("tournament-size", ga.tournament_size.to_string()),
+                ("local-search-rate", ga.local_search_rate.to_string()),
+                (
+                    "local-search-attempts",
+                    ga.local_search_attempts.to_string(),
+                ),
+            ]
         }
     }
+}
+
+/// The command that runs `config` with the command-line crate, from a checkout of
+/// this workspace.
+pub fn cli_command(config: &RunConfig) -> String {
+    let mut command = "cargo run --release --locked -p n_queens_problem_cli --".to_owned();
+    for (name, value) in options(config) {
+        let _ = write!(command, " --{name} {value}");
+    }
+    command
 }
 
 #[cfg(test)]
